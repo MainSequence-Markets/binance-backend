@@ -1,0 +1,78 @@
+# Journal
+
+## Implemented
+
+- Bootstrapped the local toolchain with the MainSequence CLI and built the project `.venv` with `mainsequence project build_local_venv --path .`.
+- Added `src/assets/binance_spot.py` to plan and later register Binance SPOT currencies and spot pairs without relying on FIGI.
+- Standardized Binance-scoped unique identifiers as `<ASSET>__BINANCE` for currencies and `<BASE>/<QUOTE>__BINANCE` for spot pairs.
+- Added a pricing-configuration model that records `asset_kind`, `base_asset`, `quote_asset`, Binance symbol metadata, and QuantLib currency metadata when a QuantLib currency exists or can be proxied.
+- Added `build_single_spot_pair_registration_plan(...)` and `scripts/register_single_spot_asset.py` for targeted test registration of a single pair such as `BTC/USDT`.
+- Executed a live BTC/USDT registration and confirmed the following MainSequence `Asset` ids:
+  - `BTC__BINANCE` -> `94338`
+  - `USDT__BINANCE` -> `94339`
+  - `BTC/USDT__BINANCE` -> `94340`
+- Added `src/assets/binance_options.py` to build Binance options-venue currency assets and option contracts as custom MainSequence `Asset` objects.
+- Standardized Binance options unique identifiers as `<ASSET>__BINANCE_OPTIONS` for options-venue currencies and `<BASE>/<QUOTE>_<EXPIRY>_<STRIKE>_<SIDE>__BINANCE_OPTIONS` for option contracts.
+- Added `build_single_option_registration_plan(...)` and `scripts/register_single_option.py` for targeted test registration of a single Binance option contract.
+- Added `src/assets/binance_usdm_futures.py` to build Binance USDM futures-venue currency assets and perpetual assets as custom MainSequence `Asset` objects.
+- Standardized Binance USDM futures unique identifiers as `<ASSET>__BINANCE_FUTURES` for futures-venue currencies and `<BASE>/<QUOTE>__BINANCE_FUTURES` for perpetuals.
+- Added `build_single_usdm_perpetual_registration_plan(...)` and `scripts/register_single_usdm_future.py` for targeted test registration of a single contract such as `BTC/USDT`.
+- Added futures pricing configuration fields for `base_asset`, `quote_asset`, `margin_asset`, `contract_type`, and an optional spot reference unique identifier.
+- Refreshed the project token and verified the new USDM futures flow locally without hitting the registry.
+- Confirmed the focused dry-run for `BTC/USDT` produces:
+  - `BTC__BINANCE_FUTURES`
+  - `USDT__BINANCE_FUTURES`
+  - `BTC/USDT__BINANCE_FUTURES`
+  - `spot_reference_unique_identifier = BTC/USDT__BINANCE`
+- Confirmed the full live Binance USDM plan currently builds `642` futures-venue currency assets and `673` perpetual assets from `exchangeInfo`.
+- Verified locally that the full live Binance options plan currently builds `7` options-venue currencies and `1516` tradable option contracts from `exchangeInfo`.
+- Verified locally that a focused dry-run option preview produces an options contract unique identifier such as `BTC/USDT_260327_100000_C__BINANCE_OPTIONS`.
+- Added `src/assets/binance_usdm_delivery_futures.py` to build active Binance USD-M dated futures (`CURRENT_QUARTER` and `NEXT_QUARTER`) with expiry-aware unique identifiers.
+- Added `src/assets/binance_coinm_futures.py` to build active Binance COIN-M perpetual and dated futures in a separate venue namespace.
+- Added focused test runners:
+  - `scripts/register_single_usdm_delivery_future.py`
+  - `scripts/register_single_coinm_future.py`
+- Verified locally that the full live plan builders currently produce:
+  - `12` Binance USD-M futures currencies and `4` active dated futures
+  - `29` Binance COIN-M futures currencies, `28` active perpetuals, and `10` active dated futures
+- Verified that `mainsequence` version `3.15.4` documents `mainsequence.instruments` around rates and fixed income rather than futures or perpetuals.
+- Added project documentation pages under `docs/` plus a minimal `mkdocs.yml`, and updated the root `README.md` with the docs map.
+
+## Failed
+
+- Initial SDK inspection could not proceed because the local environment did not have `python` or the `mainsequence` CLI available on `PATH`.
+- The first MainSequence CLI install attempt failed while downloading the `quantlib` wheel because of a transient DNS lookup error against `files.pythonhosted.org`.
+- The first live BTC/USDT registry attempt used the `asset_currency_pair` endpoint and failed with a server-side `500`. That path was removed after clarifying that spot pairs should be normal `Asset` objects in this project.
+
+## Failed Due to Possible MainSequence Issue
+
+- The current SDK exposes `Asset` and `AssetCurrencyPair`, but it does not expose a first-class FX or crypto spot instrument model comparable to the fixed-income helpers under `mainsequence.instruments`.
+- Because of that gap, the project currently stores Binance-specific pricing configuration as connector-owned JSON rather than as a rebuildable SDK instrument type.
+- The `asset_currency_pair` endpoint responded with a generic `500` instead of a validation-level client error when it received the wrong spot-pair payload shape. Suggested SDK and backend improvement: return a serializer-level `4xx` response with actionable field errors for unsupported payloads.
+- Suggested SDK improvement: add a supported FX or crypto spot instrument model plus a helper equivalent to `add_instrument_pricing_details_from_ms_instrument(...)` so custom spot assets can round-trip through `current_pricing_detail` without connector-specific payload contracts.
+- The SDK exposes `AssetFutureUSDM`, but it still depends on `AssetCurrencyPair`, which does not match the simpler custom-asset registry path already validated for this connector. Suggested SDK improvement: add a first-class helper that can materialize a futures instrument from venue-scoped custom assets without requiring a separate `AssetCurrencyPair` registry object.
+- The installed MainSequence SDK does not expose a documented options instrument model or option-specific constants for Binance options. Suggested SDK improvement: add a first-class option asset model or document the recommended custom-asset path for crypto options, including exchange-code and security-type conventions.
+- The current constants surface exposes `BINANCE_FUTURES_EV_SYMBOL` for Binance futures, but it does not expose a separate COIN-M exchange constant. Suggested SDK improvement: expose a distinct COIN-M venue constant if the platform intends to differentiate USD-M and COIN-M exchange codes at the asset layer.
+- The official instruments knowledge base currently emphasizes bonds, swaps, and positions, and does not document a futures or perpetual pricing model. Suggested SDK improvement: either document a supported futures path or explicitly state that futures/perpetual pricing is not yet part of `mainsequence.instruments`.
+
+## Current Tasks Snapshot
+
+- Repeat the Binance asset registration flow in a dedicated test namespace before rolling out the full SPOT universe.
+- Confirm the exact backend serializer contract for custom spot-pair `Asset` registration beyond the BTC/USDT case, especially the `snapshot` and `venue_specific_properties` fields.
+- Decide whether the custom pricing configuration should be attached immediately through `current_pricing_detail` or wait for an SDK-native spot instrument type.
+- Validate a focused Binance USDM futures registration in a dedicated test namespace before rolling out the full perpetual universe.
+- Confirm the exact backend serializer contract for perpetual custom `Asset` registration with MainSequence futures constants and venue-specific metadata.
+- Decide whether USDM perpetuals should remain custom `Asset` objects or migrate to `AssetFutureUSDM` once the SDK supports a plain-asset currency-pair workflow.
+- Validate a focused Binance options registration in a dedicated test namespace before rolling out the full options universe.
+- Confirm the exact backend serializer contract for custom option `Asset` registration, especially the local `security_type = OPTION` convention and the reuse of `BINANCE_EV_SYMBOL`.
+- Validate a focused Binance USD-M dated-future registration in a dedicated test namespace before rolling out the full delivery-futures universe.
+- Validate a focused Binance COIN-M registration in a dedicated test namespace before rolling out the full COIN-M universe.
+- Confirm whether COIN-M should keep reusing `BINANCE_FUTURES_EV_SYMBOL` or move to a dedicated MainSequence exchange constant once one exists.
+- Expand the docs once real DataNodes and dashboards are implemented beyond the current scaffold.
+
+## Error Resolution Check
+
+- Missing local Python and CLI tooling: resolved by installing `uv`, provisioning Python `3.11.15`, installing the MainSequence CLI, and building the local `.venv`.
+- QuantLib wheel download failure: resolved by retrying the install after the transient DNS issue cleared.
+- First live registry attempt failed because the wrong MainSequence object type was used for the spot pair. The implementation was then corrected to use normal custom `Asset` registration for `BTC/USDT__BINANCE`.
+- After the object-type correction, the live BTC/USDT registry run succeeded and the three expected `Asset` objects were visible through `Asset.filter_with_asset_class(...)`.

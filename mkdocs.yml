@@ -1,0 +1,9 @@
+site_name: Binance Connectors
+
+nav:
+  - Home: index.md
+  - DataNodes: data_nodes.md
+  - Markets: markets.md
+  - Instruments: instruments.md
+  - Dashboards: dashboards.md
+  - Operations: operations.md
