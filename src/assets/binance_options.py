@@ -4,11 +4,17 @@ import datetime as dt
 import json
 from enum import StrEnum
 from typing import Any
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..http_utils import fetch_json
+from ..settings import (
+    BINANCE_OPTIONS_EXCHANGE_INFO_URL,
+    BINANCE_OPTIONS_MARKET_TYPE,
+    BINANCE_OPTIONS_UID_SUFFIX,
+    BINANCE_OPTIONS_VENUE,
+    DEFAULT_OPTION_SECURITY_TYPE,
+)
 from .binance_spot import (
     QuantLibCurrencyDescriptor,
     build_spot_pair_unique_identifier,
@@ -21,13 +27,6 @@ from .binance_usdm_futures import (
     _resolve_quantlib_currency,
     _timestamp_ms_to_utc,
 )
-
-
-BINANCE_OPTIONS_EXCHANGE_INFO_URL = "https://eapi.binance.com/eapi/v1/exchangeInfo"
-BINANCE_OPTIONS_VENUE = "BINANCE_OPTIONS"
-BINANCE_OPTIONS_MARKET_TYPE = "OPTIONS"
-BINANCE_OPTIONS_UID_SUFFIX = "__BINANCE_OPTIONS"
-DEFAULT_OPTION_SECURITY_TYPE = "OPTION"
 
 
 class BinanceOptionsAssetKind(StrEnum):
@@ -366,14 +365,7 @@ def build_option_unique_identifier(
 def fetch_binance_options_exchange_info(
     url: str = BINANCE_OPTIONS_EXCHANGE_INFO_URL,
 ) -> dict[str, Any]:
-    request = Request(url, headers={"User-Agent": "mainsequence-binance-connectors"})
-    try:
-        with urlopen(request) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except HTTPError as exc:
-        raise RuntimeError(f"Binance options exchangeInfo request failed with HTTP {exc.code}") from exc
-    except URLError as exc:
-        raise RuntimeError(f"Binance options exchangeInfo request failed: {exc.reason}") from exc
+    return fetch_json(url, source_name="Binance options exchangeInfo")
 
 
 def load_binance_options_underlyings(

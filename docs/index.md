@@ -1,23 +1,49 @@
 # Binance Connectors
 
-This project is preparing MainSequence assets and data flows for Binance market integrations.
+This repository is a MainSequence project for modeling Binance market identities and preparing registration flows for Binance assets.
 
-Right now the implemented domain logic is focused on Binance SPOT asset registration and Binance USDM perpetual registration:
+The current implementation is focused on asset registration helpers, not on production market-data ingestion yet.
 
-- venue-scoped currency assets such as `BTC__BINANCE`
-- venue-scoped spot pair assets such as `BTC/USDT__BINANCE`
-- options-venue currency assets such as `BTC__BINANCE_OPTIONS`
-- option contract assets such as `BTC/USDT_260327_100000_C__BINANCE_OPTIONS`
-- futures-venue currency assets such as `BTC__BINANCE_FUTURES`
-- USDM perpetual assets such as `BTC/USDT__BINANCE_FUTURES`
-- USD-M dated futures such as `BTC/USDT_260626__BINANCE_FUTURES`
-- COIN-M futures assets such as `BTC/USD__BINANCE_COIN_FUTURES` and `BTC/USD_260626__BINANCE_COIN_FUTURES`
-- connector-owned pricing configuration that records whether the asset is a currency, spot pair, USD-M future, or COIN-M future and how it maps to QuantLib when possible
+## What Exists Today
 
-Use the pages below for the current state of the project:
+- Binance spot venue currencies and spot pairs
+- Binance options venue currencies and option contracts
+- Binance USD-M perpetual futures
+- Binance USD-M delivery futures
+- Binance COIN-M perpetual and delivery futures
+- Focused registration scripts for one-contract or one-pair dry runs
+- A minimal dashboard scaffold and a DataNode scaffold
 
-- [DataNodes](data_nodes.md)
+## What Does Not Exist Yet
+
+- Production Binance DataNodes
+- Shared scheduled jobs in `scheduled_jobs.yaml`
+- Binance-specific dashboards beyond the scaffold app
+- A verified SDK-native instrument layer for crypto spot, options, or futures
+
+## Documentation Guide
+
+- [Agents](agents.md)
+- [Project Structure](project_structure.md)
+- [Settings](settings.md)
 - [Markets](markets.md)
 - [Instruments](instruments.md)
+- [DataNodes](data_nodes.md)
 - [Dashboards](dashboards.md)
 - [Operations](operations.md)
+
+## Current Working Model
+
+The repository keeps Binance asset identity explicit and venue-scoped.
+
+Examples:
+
+- `BTC__BINANCE`
+- `BTC/USDT__BINANCE`
+- `BTC__BINANCE_OPTIONS`
+- `BTC/USDT_260327_100000_C__BINANCE_OPTIONS`
+- `BTC__BINANCE_FUTURES`
+- `BTC/USDT__BINANCE_FUTURES`
+- `BTC/USD__BINANCE_COIN_FUTURES`
+
+Pricing metadata is connector-owned and can include QuantLib-compatible currency metadata when the symbol can be mapped cleanly.

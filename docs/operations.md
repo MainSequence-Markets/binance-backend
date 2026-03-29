@@ -2,89 +2,70 @@
 
 ## Local Environment
 
-The local environment was prepared with the MainSequence CLI:
+The repository is intended to be used through the project virtual environment and the MainSequence CLI.
+
+Typical setup:
 
 ```bash
 mainsequence project build_local_venv --path .
 uv sync
 ```
 
-## Before Validation
+## Before Any Live Validation
 
-Before any backend validation or registration run:
+Run:
 
 ```bash
-mainsequence project refresh_token
+mainsequence project current --debug
+mainsequence project refresh_token --path .
 ```
 
-Then verify the relevant platform objects through the CLI:
+Those checks confirm the selected project context and refresh the local token before backend operations.
 
-- assets
-- data nodes
-- updates
-- jobs
-- dashboards
-- portfolios
+## macOS SSL Notes
 
-## Binance SPOT Registration
+The Binance fetch helpers use a shared SSL context builder in `src/http_utils.py`.
 
-The registration code has been executed successfully for the focused `BTC/USDT` test case.
+On macOS, the code prefers:
 
-For a single-pair test, use:
+- `MAINSEQUENCE_SSL_CA_FILE`
+- `SSL_CERT_FILE`
+- `REQUESTS_CA_BUNDLE`
+- otherwise the local `.venv` `certifi` bundle when available
 
-```bash
-./.venv/bin/python scripts/register_single_spot_asset.py --pair BTC/USDT
-```
+This exists because Python.org macOS interpreters often fail certificate validation when they are run outside the project virtual environment.
 
-To actually register it later, opt in explicitly:
+## Focused Registration Scripts
+
+The repository currently includes targeted scripts for one-pair or one-contract checks:
 
 ```bash
-./.venv/bin/python scripts/register_single_spot_asset.py --pair BTC/USDT --execute
-```
-
-Recommended first run:
-
-1. Refresh the token.
-2. Build the registration plan from Binance `exchangeInfo`.
-3. Run the registration in a test namespace first when expanding beyond the current `BTC/USDT` check.
-4. Verify the created `Asset` objects in MainSequence before any larger rollout.
-
-## Binance Options Registration
-
-For a single-contract preview, use:
-
-```bash
+./.venv/bin/python scripts/register_single_spot_asset.py --top-n 100
 ./.venv/bin/python scripts/register_single_option.py --symbol BTC-260327-100000-C
-```
-
-## Binance USDM Futures Registration
-
-For a single-contract preview, use:
-
-```bash
 ./.venv/bin/python scripts/register_single_usdm_future.py --pair BTC/USDT
-```
-
-To actually register it later, opt in explicitly:
-
-```bash
-./.venv/bin/python scripts/register_single_usdm_future.py --pair BTC/USDT --execute
-```
-
-The USDM futures payload builder uses MainSequence `MARKETS_CONSTANTS`, so load the project token environment before generating payloads or running the script in execute mode.
-
-## Binance USD-M Delivery Futures
-
-For a single-contract preview, use:
-
-```bash
 ./.venv/bin/python scripts/register_single_usdm_delivery_future.py --contract BTCUSDT_260626
-```
-
-## Binance COIN-M Futures
-
-For a single-contract preview, use:
-
-```bash
 ./.venv/bin/python scripts/register_single_coinm_future.py --contract BTCUSD_PERP
 ```
+
+For the spot top-market-cap workflow:
+
+```bash
+./.venv/bin/python scripts/register_single_spot_asset.py --top-n 100
+```
+
+## Validation Rules
+
+- `scripts/register_single_spot_asset.py` executes registration immediately; it does not have a dry-run flag.
+- Verify created assets or updates through the MainSequence CLI instead of assuming success.
+- Use isolated namespaces first for future DataNode work.
+- Keep explicit records of the exact command and outcome when a validation fails.
+- For Binance website data pulls, prefer the website API used by the overview page instead of scraping the WAF-challenged HTML directly.
+- The market-cap extractor is a library function in `src/extractors/market_cap.py`; it is not exposed as a project script.
+- The market-cap extractor persists state through MainSequence `Artifact.upload_file(...)` in the `BinanceConnectors` bucket rather than writing long-lived local CSV files.
+- The default artifact name is stable per extraction size, for example `market_cap_top_100.csv`; the extractor deletes the previous artifact with that logical name before uploading the refreshed state.
+- `scripts/register_single_spot_asset.py` now builds a plan for the top-N market-cap base assets that have a Binance SPOT `USDT` quote pair.
+
+## Known Gaps
+
+- Shared recurring jobs are not documented yet because `scheduled_jobs.yaml` does not exist.
+- Dashboard release operations are not active yet because the repository only contains the scaffold app.

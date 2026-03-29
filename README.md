@@ -1,17 +1,23 @@
 # binance-connectors
 
-MainSequence project scaffolding for Binance integrations, currently focused on registering Binance SPOT assets, Binance Options contracts, Binance USD-M perpetual and dated futures, and Binance COIN-M futures as custom MainSequence assets.
+MainSequence project scaffolding for Binance integrations, currently focused on registering Binance spot assets, Binance options contracts, Binance USD-M perpetual and delivery futures, and Binance COIN-M futures as custom MainSequence assets.
+
+The repository also includes a Binance website-data extractor that can persist the latest top-N market-cap state as a MainSequence Artifact in the `BinanceConnectors` bucket.
 
 ## Documentation Map
 
 Project documentation lives under `docs/`:
 
-- `docs/index.md`: project overview
-- `docs/data_nodes.md`: current DataNode state
-- `docs/markets.md`: Binance asset registration design
+- `docs/index.md`: project overview and current scope
+- `docs/agents.md`: agent contract files and repo-local skill entrypoint
+- `docs/project_structure.md`: repository layout and major code paths
+- `docs/settings.md`: shared settings and constant conventions
+- `docs/markets.md`: Binance asset identity and registration flows
 - `docs/instruments.md`: pricing configuration and QuantLib mapping
-- `docs/dashboards.md`: dashboard status
+- `docs/data_nodes.md`: current DataNode state and future workflow
+- `docs/dashboards.md`: dashboard status and release expectations
 - `docs/operations.md`: local setup and validation workflow
+- `docs/SUMMARY.md`: docs table of contents
 
 ## Quickstart
 
@@ -20,14 +26,15 @@ mainsequence project build_local_venv --path .
 uv sync
 ```
 
-The Binance SPOT asset implementation lives in `src/assets/binance_spot.py`.
+## Code Areas
 
-The Binance options implementation lives in `src/assets/binance_options.py`.
+- Spot assets: `src/assets/binance_spot.py`
+- Options assets: `src/assets/binance_options.py`
+- USD-M futures: `src/assets/binance_usdm_futures.py`
+- USD-M delivery futures: `src/assets/binance_usdm_delivery_futures.py`
+- COIN-M futures: `src/assets/binance_coinm_futures.py`
+- Market-cap extractor: `src/extractors/market_cap.py`
+- Shared settings: `src/settings.py`
+- Repo-local MainSequence skill: `.agents/skills/mainsequence-project/SKILL.md`
 
-The Binance USDM futures implementation lives in `src/assets/binance_usdm_futures.py`.
-
-The Binance USD-M delivery futures implementation lives in `src/assets/binance_usdm_delivery_futures.py`.
-
-The Binance COIN-M futures implementation lives in `src/assets/binance_coinm_futures.py`.
-
-These changes implement registration plans and focused one-contract scripts, but do not execute the registry unless `--execute` is passed explicitly.
+These changes implement registration plans and focused scripts. Some scripts still gate backend writes behind `--execute`, but `scripts/register_single_spot_asset.py` now executes immediately.

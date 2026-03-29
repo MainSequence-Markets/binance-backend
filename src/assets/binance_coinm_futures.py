@@ -4,11 +4,19 @@ import datetime as dt
 import json
 from enum import StrEnum
 from typing import Any
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..http_utils import fetch_json
+from ..settings import (
+    BINANCE_COINM_FUTURES_EXCHANGE_INFO_URL,
+    BINANCE_COINM_FUTURES_MARKET_TYPE,
+    BINANCE_COINM_FUTURES_TYPE,
+    BINANCE_COINM_FUTURES_UID_SUFFIX,
+    BINANCE_COINM_FUTURES_VENUE,
+    COINM_DELIVERY_CONTRACT_TYPES,
+    COINM_PERPETUAL_CONTRACT_TYPE,
+)
 from .binance_spot import QuantLibCurrencyDescriptor
 from .binance_usdm_futures import (
     _load_mainsequence_client,
@@ -16,15 +24,6 @@ from .binance_usdm_futures import (
     _resolve_quantlib_currency,
     _timestamp_ms_to_utc,
 )
-
-
-BINANCE_COINM_FUTURES_EXCHANGE_INFO_URL = "https://dapi.binance.com/dapi/v1/exchangeInfo"
-BINANCE_COINM_FUTURES_VENUE = "BINANCE_COIN_FUTURES"
-BINANCE_COINM_FUTURES_MARKET_TYPE = "COINM"
-BINANCE_COINM_FUTURES_UID_SUFFIX = "__BINANCE_COIN_FUTURES"
-BINANCE_COINM_FUTURES_TYPE = "COIN_MARGINED"
-COINM_PERPETUAL_CONTRACT_TYPE = "PERPETUAL"
-COINM_DELIVERY_CONTRACT_TYPES = {"CURRENT_QUARTER", "NEXT_QUARTER"}
 
 
 class BinanceCoinmAssetKind(StrEnum):
@@ -334,14 +333,7 @@ def build_coinm_delivery_future_unique_identifier(
 def fetch_binance_coinm_futures_exchange_info(
     url: str = BINANCE_COINM_FUTURES_EXCHANGE_INFO_URL,
 ) -> dict[str, Any]:
-    request = Request(url, headers={"User-Agent": "mainsequence-binance-connectors"})
-    try:
-        with urlopen(request) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except HTTPError as exc:
-        raise RuntimeError(f"Binance COIN-M exchangeInfo request failed with HTTP {exc.code}") from exc
-    except URLError as exc:
-        raise RuntimeError(f"Binance COIN-M exchangeInfo request failed: {exc.reason}") from exc
+    return fetch_json(url, source_name="Binance COIN-M exchangeInfo")
 
 
 def load_binance_coinm_symbols(exchange_info: dict[str, Any]) -> list[BinanceCoinmSymbol]:

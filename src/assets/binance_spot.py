@@ -4,42 +4,26 @@ import datetime as dt
 import json
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
 import QuantLib as ql
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..extractors.market_cap import extract_market_cap_symbols
+from ..http_utils import fetch_json
+from ..settings import (
+    BINANCE_EXCHANGE_CODE,
+    BINANCE_MARKET_TYPE,
+    BINANCE_SPOT_EXCHANGE_INFO_URL,
+    BINANCE_UID_SUFFIX,
+    BINANCE_VENUE,
+    DEFAULT_CRYPTO_MARKET_SECTOR,
+    DEFAULT_CRYPTO_SECURITY_TYPE,
+    DEFAULT_CRYPTO_SECURITY_TYPE_2,
+    SPOT_QUANTLIB_CURRENCY_ALIASES,
+)
+
 if TYPE_CHECKING:
     import mainsequence.client as msc
-
-
-BINANCE_SPOT_EXCHANGE_INFO_URL = (
-    "https://api.binance.com/api/v3/exchangeInfo?permissions=%5B%22SPOT%22%5D"
-)
-BINANCE_VENUE = "BINANCE"
-BINANCE_EXCHANGE_CODE = "BINANCE"
-BINANCE_MARKET_TYPE = "SPOT"
-BINANCE_UID_SUFFIX = "__BINANCE"
-
-# Keep these values explicit and local until the exact backend convention is
-# validated against a logged-in MainSequence environment.
-DEFAULT_CRYPTO_SECURITY_TYPE = "CRYPTO"
-DEFAULT_CRYPTO_SECURITY_TYPE_2 = "CRYPTO"
-DEFAULT_CRYPTO_MARKET_SECTOR = "Crypto"
-
-# QuantLib has no dedicated stablecoin classes, so we use the closest fiat
-# proxy only for pricing metadata. The MainSequence unique_identifier keeps the
-# real Binance asset code.
-QUANTLIB_CURRENCY_ALIASES: dict[str, str] = {
-    "BUSD": "USD",
-    "DAI": "USD",
-    "FDUSD": "USD",
-    "PYUSD": "USD",
-    "TUSD": "USD",
-    "USDP": "USD",
-    "USDT": "USD",
-}
 
 
 class BinanceAssetKind(StrEnum):
@@ -263,19 +247,12 @@ def build_spot_pair_unique_identifier(base_asset_symbol: str, quote_asset_symbol
 
 
 def fetch_binance_spot_exchange_info(url: str = BINANCE_SPOT_EXCHANGE_INFO_URL) -> dict[str, Any]:
-    request = Request(url, headers={"User-Agent": "mainsequence-binance-connectors"})
-    try:
-        with urlopen(request) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except HTTPError as exc:
-        raise RuntimeError(f"Binance exchangeInfo request failed with HTTP {exc.code}") from exc
-    except URLError as exc:
-        raise RuntimeError(f"Binance exchangeInfo request failed: {exc.reason}") from exc
+    return fetch_json(url, source_name="Binance exchangeInfo")
 
 
 def _resolve_quantlib_currency(asset_symbol: str) -> QuantLibCurrencyDescriptor | None:
     requested_code = asset_symbol.upper()
-    resolved_code = QUANTLIB_CURRENCY_ALIASES.get(requested_code, requested_code)
+    resolved_code = SPOT_QUANTLIB_CURRENCY_ALIASES.get(requested_code, requested_code)
     class_name = f"{resolved_code}Currency"
     currency_constructor = getattr(ql, class_name, None)
     if currency_constructor is None:
@@ -363,11 +340,11 @@ def load_binance_spot_symbols(exchange_info: dict[str, Any]) -> list[BinanceSpot
     return sorted(spot_symbols, key=lambda item: item.symbol)
 
 
-def build_binance_spot_registration_plan(
-    exchange_info: dict[str, Any] | None = None,
+def build_spot_registration_plan_for_symbols(
+    spot_symbols: list[BinanceSpotSymbol],
 ) -> BinanceSpotRegistrationPlan:
-    exchange_info = exchange_info or fetch_binance_spot_exchange_info()
-    spot_symbols = load_binance_spot_symbols(exchange_info)
+    if not spot_symbols:
+        raise ValueError("At least one Binance SPOT symbol is required to build a registration plan.")
 
     currency_symbols = sorted(
         {
@@ -389,6 +366,14 @@ def build_binance_spot_registration_plan(
         for symbol in spot_symbols
     ]
     return BinanceSpotRegistrationPlan(currencies=currencies, spot_pairs=spot_pairs)
+
+
+def build_binance_spot_registration_plan(
+    exchange_info: dict[str, Any] | None = None,
+) -> BinanceSpotRegistrationPlan:
+    exchange_info = exchange_info or fetch_binance_spot_exchange_info()
+    spot_symbols = load_binance_spot_symbols(exchange_info)
+    return build_spot_registration_plan_for_symbols(spot_symbols)
 
 
 def build_single_spot_pair_registration_plan(
@@ -428,6 +413,37 @@ def build_single_spot_pair_registration_plan(
         currencies=currencies,
         spot_pairs=[spot_pair],
     )
+
+
+def build_top_market_cap_spot_registration_plan(
+    *,
+    top_n: int = 100,
+    quote_asset: str = "USDT",
+    exchange_info: dict[str, Any] | None = None,
+) -> BinanceSpotRegistrationPlan:
+    target_quote_asset = quote_asset.upper()
+    market_cap_entries = extract_market_cap_symbols(top_n=top_n)
+    market_cap_rank_by_symbol = {
+        entry.symbol.upper(): entry.rank for entry in market_cap_entries
+    }
+
+    exchange_info = exchange_info or fetch_binance_spot_exchange_info()
+    spot_symbols = load_binance_spot_symbols(exchange_info)
+    selected_symbols = [
+        symbol
+        for symbol in spot_symbols
+        if symbol.quote_asset.upper() == target_quote_asset
+        and symbol.base_asset.upper() in market_cap_rank_by_symbol
+    ]
+    selected_symbols.sort(key=lambda symbol: market_cap_rank_by_symbol[symbol.base_asset.upper()])
+
+    if not selected_symbols:
+        raise ValueError(
+            f"No Binance SPOT symbols matched the top {top_n} market-cap assets with quote asset "
+            f"{target_quote_asset}."
+        )
+
+    return build_spot_registration_plan_for_symbols(selected_symbols)
 
 
 def _load_mainsequence_client() -> Any:

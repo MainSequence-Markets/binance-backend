@@ -6,10 +6,13 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .binance_usdm_futures import (
+from ..settings import (
     BINANCE_FUTURES_MARKET_TYPE,
     BINANCE_FUTURES_TYPE,
     BINANCE_FUTURES_VENUE,
+    USDM_DELIVERY_CONTRACT_TYPES,
+)
+from .binance_usdm_futures import (
     BinanceUsdmCurrencyAssetDefinition,
     QuantLibCurrencyDescriptor,
     _build_currency_definition,
@@ -23,9 +26,6 @@ from .binance_usdm_futures import (
     load_binance_usdm_asset_info,
 )
 from .binance_spot import fetch_binance_spot_exchange_info
-
-
-USDM_DELIVERY_CONTRACT_TYPES = {"CURRENT_QUARTER", "NEXT_QUARTER"}
 
 
 class BinanceUsdmDeliveryAssetKind(StrEnum):

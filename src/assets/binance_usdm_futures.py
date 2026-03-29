@@ -4,12 +4,20 @@ import datetime as dt
 import json
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
-from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
 import QuantLib as ql
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..http_utils import fetch_json
+from ..settings import (
+    BINANCE_FUTURES_MARKET_TYPE,
+    BINANCE_FUTURES_TYPE,
+    BINANCE_FUTURES_UID_SUFFIX,
+    BINANCE_FUTURES_VENUE,
+    BINANCE_USDM_FUTURES_EXCHANGE_INFO_URL,
+    FUTURES_QUANTLIB_CURRENCY_ALIASES,
+    PERPETUAL_CONTRACT_TYPE,
+)
 from .binance_spot import (
     QuantLibCurrencyDescriptor,
     build_spot_pair_unique_identifier,
@@ -19,25 +27,6 @@ from .binance_spot import (
 
 if TYPE_CHECKING:
     import mainsequence.client as msc
-
-
-BINANCE_USDM_FUTURES_EXCHANGE_INFO_URL = "https://fapi.binance.com/fapi/v1/exchangeInfo"
-BINANCE_FUTURES_VENUE = "BINANCE_FUTURES"
-BINANCE_FUTURES_MARKET_TYPE = "USDM"
-BINANCE_FUTURES_UID_SUFFIX = "__BINANCE_FUTURES"
-BINANCE_FUTURES_TYPE = "U_MARGINED"
-PERPETUAL_CONTRACT_TYPE = "PERPETUAL"
-
-QUANTLIB_CURRENCY_ALIASES: dict[str, str] = {
-    "BUSD": "USD",
-    "DAI": "USD",
-    "FDUSD": "USD",
-    "PYUSD": "USD",
-    "TUSD": "USD",
-    "USDC": "USD",
-    "USDP": "USD",
-    "USDT": "USD",
-}
 
 
 class BinanceUsdmAssetKind(StrEnum):
@@ -305,14 +294,7 @@ def build_usdm_perpetual_unique_identifier(base_asset_symbol: str, quote_asset_s
 def fetch_binance_usdm_futures_exchange_info(
     url: str = BINANCE_USDM_FUTURES_EXCHANGE_INFO_URL,
 ) -> dict[str, Any]:
-    request = Request(url, headers={"User-Agent": "mainsequence-binance-connectors"})
-    try:
-        with urlopen(request) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except HTTPError as exc:
-        raise RuntimeError(f"Binance USDM exchangeInfo request failed with HTTP {exc.code}") from exc
-    except URLError as exc:
-        raise RuntimeError(f"Binance USDM exchangeInfo request failed: {exc.reason}") from exc
+    return fetch_json(url, source_name="Binance USDM exchangeInfo")
 
 
 def _load_markets_constants() -> Any:
@@ -337,7 +319,7 @@ def _timestamp_ms_to_utc(timestamp_ms: int | None) -> dt.datetime | None:
 
 def _resolve_quantlib_currency(asset_symbol: str) -> QuantLibCurrencyDescriptor | None:
     requested_code = asset_symbol.upper()
-    resolved_code = QUANTLIB_CURRENCY_ALIASES.get(requested_code, requested_code)
+    resolved_code = FUTURES_QUANTLIB_CURRENCY_ALIASES.get(requested_code, requested_code)
     class_name = f"{resolved_code}Currency"
     currency_constructor = getattr(ql, class_name, None)
     if currency_constructor is None:

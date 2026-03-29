@@ -1,8 +1,10 @@
 # Current Tasks
 
 - Refresh the project token with `mainsequence project refresh_token` before any backend validation or registration run.
+- Validate the market-cap artifact flow against a logged-in MainSequence environment, including bucket creation and artifact upload in `BinanceConnectors`.
 - Repeat the Binance spot asset registration in a dedicated test namespace before running the full SPOT universe.
 - Confirm whether the backend accepts the connector-owned pricing configuration payload exactly as modeled in `src/assets/binance_spot.py`.
+- Decide whether the top-100 market-cap extractor should be documented as a manual workflow only or promoted into a scheduled job later.
 - Validate whether the chosen security-type literals should be tightened to match organization-specific MainSequence conventions for crypto assets.
 - Validate a focused Binance options registration before running the full options universe.
 - Confirm whether the backend accepts the custom option `Asset` payload shape in `src/assets/binance_options.py`, especially `security_type = OPTION`, `security_type_2 = CALL | PUT`, and the reuse of `BINANCE_EV_SYMBOL`.
@@ -17,3 +19,4 @@
 - Confirm whether `mainsequence.instruments` is expected to gain a documented futures/perpetual model or whether custom asset payloads are the intended long-term path.
 - Replace the temporary spot-pricing payload with an SDK-native instrument model if MainSequence adds first-class FX or crypto spot support.
 - Re-evaluate whether USDM perpetuals should migrate to `AssetFutureUSDM` if the SDK adds a way to register them without an `AssetCurrencyPair` dependency.
+- Keep `docs/` and `README.md` aligned as new DataNodes, dashboards, or operational workflows are added.

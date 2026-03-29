@@ -1,101 +1,84 @@
 # Instruments
 
-## Pricing Configuration
+## Pricing Configuration Model
 
-The connector defines a pricing configuration for every planned Binance asset.
+The connector defines a pricing configuration payload for every planned Binance asset it builds.
 
-Each configuration records:
+Depending on the asset class, that payload records:
 
-- `asset_kind`: `currency`, `spot`, `option`, `usdm_future`, `usdm_delivery_future`, `coinm_perpetual`, or `coinm_delivery_future`
+- `asset_kind`
+- `unique_identifier`
 - `base_asset`
 - `quote_asset`
+- `margin_asset` or `settle_asset` when relevant
 - Binance venue and symbol metadata
-- QuantLib currency metadata when a matching currency class exists
+- optional QuantLib-compatible currency metadata
 
-For currencies:
+## Why The Project Uses Connector-Owned Payloads
 
-- `base_asset` points to the currency asset itself
-- `quote_asset` is `null`
+The repository currently stores pricing details in a connector-owned JSON shape because the installed MainSequence SDK does not yet expose a documented first-class instrument model for:
 
-For spot pairs:
+- crypto spot pairs
+- Binance options
+- Binance futures and perpetuals
 
-- `base_asset` points to the registered base-currency unique identifier
-- `quote_asset` points to the registered quote-currency unique identifier
+The current implementation therefore treats the payload as project-level metadata rather than as a stable SDK-native instrument contract.
 
 ## QuantLib Mapping
 
-The project uses QuantLib as an optional normalization layer, not as the source of identity.
+QuantLib is used as an optional normalization layer for currency metadata only.
 
 Rules:
 
+- Asset identity remains Binance- and venue-specific.
 - If QuantLib exposes a matching currency class, the connector records that metadata.
-- Known stablecoins such as `USDT` are proxied to `USD` only inside the QuantLib metadata.
-- The MainSequence unique identifier always stays venue-true, for example `USDT__BINANCE`.
+- Some stablecoins are proxied to `USD` only inside the QuantLib metadata layer.
+- That proxying does not change the MainSequence asset identifier.
+
+Examples:
+
+- `USDT__BINANCE` remains `USDT__BINANCE`
+- its QuantLib metadata may resolve through `USDCurrency`
+
+## Spot Pricing Configuration
+
+Spot pricing payloads currently record:
+
+- `asset_kind = currency | spot`
+- base and quote asset references
+- Binance symbol metadata
+- QuantLib base and quote currency metadata when available
+
+## Options Pricing Configuration
+
+Options pricing payloads currently record:
+
+- `asset_kind = currency | option`
+- base, quote, and settlement asset references
+- underlying symbol and optional spot reference
+- strike, expiry, side, unit, and Binance risk-limit fields
+
+The installed SDK does not currently expose a documented option-specific instrument layer for this workflow.
+
+## USD-M Futures Pricing Configuration
+
+USD-M perpetual and delivery-future payloads currently record:
+
+- `asset_kind = usdm_future | usdm_delivery_future`
+- base, quote, and margin asset references
+- Binance contract metadata such as symbol, contract type, delivery date, and onboard date
+- optional spot reference metadata
+- QuantLib base, quote, and margin currency metadata when available
+
+## COIN-M Futures Pricing Configuration
+
+COIN-M payloads follow the same pattern with:
+
+- venue-specific currency identities
+- perpetual or delivery classification
+- contract size
+- contract status and maturity metadata when relevant
 
 ## Current Limitation
 
-MainSequence currently ships fixed-income instrument helpers, but this project did not find a first-class SDK instrument model for FX or crypto spot assets.
-
-Because of that:
-
-- the connector prepares a custom pricing payload shape
-- the registration function can attach that payload later through `current_pricing_detail`
-- no registry execution was performed in this change
-
-This should be revalidated once a native SDK instrument model exists for spot assets.
-
-## Binance Options Pricing Configuration
-
-The options connector defines a dedicated pricing configuration for:
-
-- options-venue currency assets
-- option contract assets
-
-For option contracts, each configuration records:
-
-- `base_asset`
-- `quote_asset`
-- `settle_asset`
-- `underlying_symbol`
-- `underlying_spot_reference_unique_identifier` when a matching spot pair exists
-- `option_side`
-- `strike_price`
-- `expiry_date`
-- contract unit and exchange risk limits such as margin and liquidation fee fields
-
-The current implementation stores Binance options as custom `Asset` objects. The installed MainSequence SDK does not currently expose a documented options instrument model or option-specific exchange/security constants.
-
-## Binance USDM Futures Pricing Configuration
-
-The USDM futures connector defines a dedicated pricing configuration for:
-
-- futures-venue currency assets
-- perpetual contract assets
-
-For perpetuals, each configuration records:
-
-- `asset_kind`: `usdm_future`
-- `base_asset`
-- `quote_asset`
-- `margin_asset`
-- Binance contract metadata such as `binance_symbol` and `contract_type`
-- an optional `spot_reference_unique_identifier` when the matching spot pair exists
-- QuantLib metadata for base, quote, and margin currencies when available
-
-The current implementation stores perpetuals as custom `Asset` objects even though the SDK exposes `AssetFutureUSDM`, because the native futures object still requires `AssetCurrencyPair` and this project is currently keeping the registry flow on plain custom assets.
-
-## Dated Futures and COIN-M
-
-The new futures flows extend the same pattern:
-
-- USD-M dated futures record `maturity_code`, `delivery_date`, and `onboard_date`
-- COIN-M contracts record the same fields plus `contract_size`
-- COIN-M contracts use venue-specific currency assets such as `BTC__BINANCE_COIN_FUTURES`, which stay distinct from both spot and USD-M futures currencies
-
-## MainSequence SDK Scope Check
-
-As of the installed `mainsequence` package version `3.15.4`, the documented `mainsequence.instruments` layer is still centered on rates and fixed-income workflows. The exported instrument models currently cover bonds, swaps, and positions, not futures or perpetual crypto contracts.
-
-The SDK does expose `AssetFutureUSDM` in `mainsequence.client.models_vam`, but that is an asset ORM model rather than a documented `mainsequence.instruments` pricing model, and it still requires `AssetCurrencyPair`.
-
-The project did not find a comparable `AssetOption` or `mainsequence.instruments` option model in the installed package.
+The project has not yet validated a long-term SDK-native migration path for these payloads. If MainSequence later ships first-class crypto or futures instrument helpers, this project should re-evaluate the custom payload layer.

@@ -76,3 +76,22 @@
 - QuantLib wheel download failure: resolved by retrying the install after the transient DNS issue cleared.
 - First live registry attempt failed because the wrong MainSequence object type was used for the spot pair. The implementation was then corrected to use normal custom `Asset` registration for `BTC/USDT__BINANCE`.
 - After the object-type correction, the live BTC/USDT registry run succeeded and the three expected `Asset` objects were visible through `Asset.filter_with_asset_class(...)`.
+
+## 2026-03-29
+
+- Verified that `AGENTS.md` and `.agents/skills/mainsequence-project/SKILL.md` match their canonical scaffold copies.
+- Added the missing Astro scaffold files: `astro/brief.md`, `astro/record.md`, and `astro/status.md`.
+- Refactored shared Binance connector constants and QuantLib alias maps into `src/settings.py` and updated the asset modules to import from that settings module.
+- Added `src/http_utils.py` so Binance fetches share one SSL-aware HTTP path, including a macOS fallback to the local `.venv` `certifi` bundle and CA-bundle env overrides.
+- Added `src/extractors/market_cap.py` to fetch Binance website product data, estimate USD market cap, and persist top-N symbol snapshots as MainSequence Artifacts.
+- Expanded the project documentation under `docs/` with a clearer project map, structure page, settings page, agent-contract page, and `docs/SUMMARY.md`.
+- Updated `README.md` and `mkdocs.yml` to match the current documentation layout.
+- Verified the refactor with `python3 -m py_compile` and successful imports from `./.venv/bin/python`.
+- Verified that both `python3` and `./.venv/bin/python` resolve the shared fetch helper to the project venv `certifi` bundle on this machine.
+- Verified that the extractor wrote a 100-row CSV snapshot after handling Binance’s compressed website API responses.
+- Refactored `scripts/register_single_spot_asset.py` so it now fetches the top-N market-cap assets, filters to Binance SPOT pairs quoted in `USDT`, and registers only the currencies needed by that filtered pair set.
+- Verified a live dry run with `--top-n 10`; it matched 9 spot pairs and built the corresponding 10 currency assets, including the shared `USDT` quote currency.
+- Removed the `--execute` flag from `scripts/register_single_spot_asset.py`; the script now always performs the registration path after building the filtered top-N plan.
+- Replaced the old local CSV persistence path in the market-cap extractor with a MainSequence Artifact flow that creates or reuses a `BinanceConnectors` bucket and uploads the latest state CSV through `Artifact.upload_file(...)`.
+- Changed the artifact naming logic so market-cap state uses a stable logical name per extraction size, such as `market_cap_top_100.csv`, and replaces the previous artifact instead of keeping dated versions.
+- No live MainSequence backend validation was run as part of this documentation and settings refactor.
