@@ -15,7 +15,7 @@
 - Asset registration helpers: `src/assets/`
 - Extractors: `src/extractors/`
 - DataNode scaffold: `src/data_nodes/`
-- Focused registration scripts: `scripts/`
+- Shared asset registration script and other operational entrypoints: `scripts/`
 - Optional local scratch data: `data/`
 - Dashboard scaffold: `dashboards/sample_app/`
 - Agent scaffold: `agents/example_agent/`
@@ -29,6 +29,7 @@
 - Binance USD-M delivery futures
 - Binance COIN-M perpetual and delivery futures
 - Binance website market-cap extraction for top-N symbol state stored in MainSequence Artifacts
+- Shared top-N asset registration via `scripts/register_asset.py` for spot and USDM perpetual workflows
 
 ## Operational Notes
 

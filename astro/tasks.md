@@ -1,6 +1,19 @@
 # Current Tasks
 
 - Refresh the project token with `mainsequence project refresh_token` before any backend validation or registration run.
+- Validate the recent `JSONDecodeError` during MainSequence asset lookup and determine whether the JWT refresh endpoint is returning a non-JSON success response or an HTML/proxy response.
+- Improve local diagnostics for MainSequence lookup failures so the real failing URL, status code, content type, and body snippet are visible when the SDK raises a generic JSON decode error.
+- Validate `scripts/register_asset.py --asset-class spot` against a logged-in MainSequence environment when the market-cap state is loaded from the artifact.
+- Validate `scripts/register_asset.py --asset-class usdm-future` against a logged-in MainSequence environment and confirm it only creates trading top-market-cap futures that are missing.
+- Validate the new MainSequence asset lookup step in the Binance spot registration flow so existing assets are resolved by `unique_identifier` before any create call.
+- Refactor the legacy Binance time-series DataNodes from the external `data-connectors` checkout into the current config-driven MainSequence `DataNode` architecture.
+- Split the migration into explicit node/config pairs for pre-aggregated klines versus trade-derived bars instead of keeping one legacy base class with mixed responsibilities.
+- Replace legacy asset-model assumptions (`AssetCurrencyPair`, `AssetFutureUSDM`, `_ARGS_IGNORE_IN_STORAGE_HASH`) with custom-asset lookup based on the Binance asset metadata now persisted in this repository.
+- Define `DataNodeConfiguration` models for Binance bar nodes, marking asset-universe fields as `update_only` and operational knobs as runtime-only or env-driven.
+- Reuse only the legacy pure data-fetch and bar-aggregation logic that is still framework-agnostic; drop old SDK glue and old repo-specific helper assumptions.
+- Add `get_table_metadata()` and `get_column_metadata()` to the migrated nodes so the resulting tables are production-quality.
+- Validate the first migrated Binance DataNode in an isolated `hash_namespace(...)` before any non-namespaced run.
+- Decide whether pricing-details attachment should continue to apply to all resolved spot assets or only to newly created ones when `--attach-pricing-details` is used.
 - Validate the market-cap artifact flow against a logged-in MainSequence environment, including bucket creation and artifact upload in `BinanceConnectors`.
 - Repeat the Binance spot asset registration in a dedicated test namespace before running the full SPOT universe.
 - Confirm whether the backend accepts the connector-owned pricing configuration payload exactly as modeled in `src/assets/binance_spot.py`.

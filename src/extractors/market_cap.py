@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import io
 from datetime import datetime, timezone
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -238,16 +239,99 @@ def _default_market_cap_artifact_name(top_n: int) -> str:
     return f"{DEFAULT_MARKET_CAP_ARTIFACT_PREFIX}_top_{top_n}.csv"
 
 
+def _coerce_artifact_content_to_text(content: Any) -> str:
+    if hasattr(content, "read"):
+        raw_content = content.read()
+    elif hasattr(content, "getvalue"):
+        raw_content = content.getvalue()
+    else:
+        raw_content = content
+
+    if isinstance(raw_content, (bytes, bytearray)):
+        return bytes(raw_content).decode("utf-8")
+
+    if isinstance(raw_content, str):
+        potential_path = Path(raw_content)
+        if potential_path.exists():
+            return potential_path.read_text(encoding="utf-8")
+        return raw_content
+
+    raise RuntimeError(
+        "Unsupported Artifact content type for market-cap state. Expected a readable stream, "
+        "bytes, or a string path."
+    )
+
+
+def _parse_market_cap_entries_csv(csv_text: str) -> list[MarketCapEntry]:
+    reader = csv.DictReader(io.StringIO(csv_text))
+    entries: list[MarketCapEntry] = []
+
+    for row in reader:
+        rank_text = str(row.get("rank") or "").strip()
+        symbol = str(row.get("symbol") or "").strip().upper()
+        if not rank_text or not symbol:
+            continue
+
+        price_usd = _parse_decimal(row.get("price_usd"))
+        circulating_supply = _parse_decimal(row.get("circulating_supply"))
+        market_cap_usd = _parse_decimal(row.get("market_cap_usd"))
+        if price_usd is None or circulating_supply is None or market_cap_usd is None:
+            raise RuntimeError(
+                f"Market-cap artifact row for {symbol} is missing numeric pricing fields."
+            )
+
+        entries.append(
+            MarketCapEntry(
+                rank=int(rank_text),
+                symbol=symbol,
+                asset_name=str(row.get("asset_name") or symbol),
+                selected_pair=str(row.get("selected_pair") or symbol),
+                quote_asset=str(row.get("quote_asset") or "").upper(),
+                price_usd=price_usd,
+                circulating_supply=circulating_supply,
+                market_cap_usd=market_cap_usd,
+            )
+        )
+
+    if not entries:
+        raise RuntimeError("Market-cap artifact did not contain any rows.")
+
+    return sorted(entries, key=lambda entry: entry.rank)
+
+
+def load_market_cap_state_artifact(
+    *,
+    top_n: int = 100,
+    bucket_name: str = DEFAULT_MARKET_CAP_BUCKET_NAME,
+    artifact_name: str | None = None,
+) -> list[MarketCapEntry]:
+    from mainsequence.client import Artifact
+
+    artifact_filename = artifact_name or _default_market_cap_artifact_name(top_n)
+    artifact = Artifact.get_or_none(
+        name=artifact_filename,
+        bucket_name=bucket_name,
+    )
+    if artifact is None:
+        raise RuntimeError(
+            f"Market-cap artifact {artifact_filename!r} was not found in bucket "
+            f"{bucket_name!r}. Run with force_refresh enabled to rebuild it."
+        )
+
+    return _parse_market_cap_entries_csv(_coerce_artifact_content_to_text(artifact.content))
+
+
 def upload_market_cap_state_artifact(
     *,
     top_n: int = 100,
     bucket_name: str = DEFAULT_MARKET_CAP_BUCKET_NAME,
     artifact_name: str | None = None,
     created_by_resource_name: str = DEFAULT_MARKET_CAP_CREATED_BY_RESOURCE_NAME,
+    entries: list[MarketCapEntry] | None = None,
 ) -> Any:
     from mainsequence.client import Artifact
 
-    entries = extract_market_cap_symbols(top_n=top_n)
+    entries = entries or extract_market_cap_symbols(top_n=top_n)
     extracted_at = datetime.now(timezone.utc).isoformat()
     bucket = get_or_create_market_cap_bucket(bucket_name=bucket_name)
     artifact_filename = artifact_name or _default_market_cap_artifact_name(top_n)
@@ -280,3 +364,29 @@ def upload_market_cap_state_artifact(
     finally:
         if temp_path is not None:
             temp_path.unlink(missing_ok=True)
+
+
+def get_market_cap_entries(
+    *,
+    top_n: int = 100,
+    force_refresh: bool = False,
+    bucket_name: str = DEFAULT_MARKET_CAP_BUCKET_NAME,
+    artifact_name: str | None = None,
+    created_by_resource_name: str = DEFAULT_MARKET_CAP_CREATED_BY_RESOURCE_NAME,
+) -> list[MarketCapEntry]:
+    if force_refresh:
+        entries = extract_market_cap_symbols(top_n=top_n)
+        upload_market_cap_state_artifact(
+            top_n=top_n,
+            bucket_name=bucket_name,
+            artifact_name=artifact_name,
+            created_by_resource_name=created_by_resource_name,
+            entries=entries,
+        )
+        return entries
+
+    return load_market_cap_state_artifact(
+        top_n=top_n,
+        bucket_name=bucket_name,
+        artifact_name=artifact_name,
+    )

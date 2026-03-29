@@ -11,7 +11,7 @@ The current implementation is focused on asset registration helpers, not on prod
 - Binance USD-M perpetual futures
 - Binance USD-M delivery futures
 - Binance COIN-M perpetual and delivery futures
-- Focused registration scripts for one-contract or one-pair dry runs
+- A shared top-N asset registration script for spot and USD-M perpetual workflows
 - A minimal dashboard scaffold and a DataNode scaffold
 
 ## What Does Not Exist Yet
@@ -26,6 +26,7 @@ The current implementation is focused on asset registration helpers, not on prod
 - [Agents](agents.md)
 - [Project Structure](project_structure.md)
 - [Settings](settings.md)
+- [Asset Registration](asset_registration.md)
 - [Markets](markets.md)
 - [Instruments](instruments.md)
 - [DataNodes](data_nodes.md)
@@ -47,3 +48,5 @@ Examples:
 - `BTC/USD__BINANCE_COIN_FUTURES`
 
 Pricing metadata is connector-owned and can include QuantLib-compatible currency metadata when the symbol can be mapped cleanly.
+
+See [Asset Registration](asset_registration.md) for the exact registration workflow and the asset metadata that is persisted in MainSequence.

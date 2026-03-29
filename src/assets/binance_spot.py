@@ -232,6 +232,24 @@ class BinanceSpotRegistrationPlan(BaseModel):
         return configs
 
 
+class BinanceSpotRegistrationResolution(BaseModel):
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    existing_currency_ids_by_unique_identifier: dict[str, int | None] = Field(default_factory=dict)
+    missing_currencies: list[BinanceCurrencyAssetDefinition] = Field(default_factory=list)
+    existing_spot_pair_ids_by_unique_identifier: dict[str, int | None] = Field(default_factory=dict)
+    missing_spot_pairs: list[BinanceSpotPairAssetDefinition] = Field(default_factory=list)
+    existing_assets_by_unique_identifier: dict[str, Any] = Field(default_factory=dict, exclude=True)
+
+    def summary(self) -> dict[str, int]:
+        return {
+            "existing_currency_assets": len(self.existing_currency_ids_by_unique_identifier),
+            "currency_assets_to_create": len(self.missing_currencies),
+            "existing_spot_pairs": len(self.existing_spot_pair_ids_by_unique_identifier),
+            "spot_pairs_to_create": len(self.missing_spot_pairs),
+        }
+
+
 def _normalize_pair_selector(pair: str) -> tuple[str, str]:
     normalized_pair = pair.strip().upper()
     normalized_binance_symbol = normalized_pair.replace("/", "")
@@ -452,6 +470,62 @@ def _load_mainsequence_client() -> Any:
     return msc
 
 
+def _query_existing_assets_by_unique_identifier(
+    unique_identifiers: list[str],
+    *,
+    timeout: float | None = None,
+) -> dict[str, Any]:
+    if not unique_identifiers:
+        return {}
+
+    msc = _load_mainsequence_client()
+    query_identifiers = sorted(set(unique_identifiers))
+    existing_assets = msc.Asset.query(
+        unique_identifier__in=query_identifiers,
+        per_page=min(500, len(query_identifiers)),
+        timeout=timeout,
+    )
+    return {asset.unique_identifier: asset for asset in existing_assets}
+
+
+def resolve_binance_spot_registration_plan(
+    plan: BinanceSpotRegistrationPlan,
+    *,
+    timeout: float | None = None,
+) -> BinanceSpotRegistrationResolution:
+    existing_assets_by_uid = _query_existing_assets_by_unique_identifier(
+        [asset.unique_identifier for asset in plan.currencies]
+        + [asset.unique_identifier for asset in plan.spot_pairs],
+        timeout=timeout,
+    )
+
+    existing_currency_ids_by_uid: dict[str, int | None] = {}
+    missing_currencies: list[BinanceCurrencyAssetDefinition] = []
+    for currency in plan.currencies:
+        existing_asset = existing_assets_by_uid.get(currency.unique_identifier)
+        if existing_asset is None:
+            missing_currencies.append(currency)
+            continue
+        existing_currency_ids_by_uid[currency.unique_identifier] = existing_asset.id
+
+    existing_spot_pair_ids_by_uid: dict[str, int | None] = {}
+    missing_spot_pairs: list[BinanceSpotPairAssetDefinition] = []
+    for spot_pair in plan.spot_pairs:
+        existing_asset = existing_assets_by_uid.get(spot_pair.unique_identifier)
+        if existing_asset is None:
+            missing_spot_pairs.append(spot_pair)
+            continue
+        existing_spot_pair_ids_by_uid[spot_pair.unique_identifier] = existing_asset.id
+
+    return BinanceSpotRegistrationResolution(
+        existing_currency_ids_by_unique_identifier=existing_currency_ids_by_uid,
+        missing_currencies=missing_currencies,
+        existing_spot_pair_ids_by_unique_identifier=existing_spot_pair_ids_by_uid,
+        missing_spot_pairs=missing_spot_pairs,
+        existing_assets_by_unique_identifier=existing_assets_by_uid,
+    )
+
+
 def apply_binance_pricing_configurations(
     *,
     assets_by_unique_identifier: dict[str, Any],
@@ -477,21 +551,56 @@ def register_binance_spot_assets(
     timeout: float | None = None,
     attach_pricing_details: bool = False,
     pricing_details_date: dt.datetime | None = None,
+    registration_resolution: BinanceSpotRegistrationResolution | None = None,
 ) -> dict[str, dict[str, Any]]:
     msc = _load_mainsequence_client()
     plan = plan or build_binance_spot_registration_plan()
-
-    currency_assets = msc.Asset.batch_get_or_register_custom_assets(
-        [asset.to_mainsequence_payload() for asset in plan.currencies],
+    registration_resolution = registration_resolution or resolve_binance_spot_registration_plan(
+        plan,
         timeout=timeout,
     )
-    currencies_by_uid = {asset.unique_identifier: asset for asset in currency_assets}
 
-    spot_pair_assets = msc.Asset.batch_get_or_register_custom_assets(
-        [asset.to_mainsequence_payload() for asset in plan.spot_pairs],
-        timeout=timeout,
+    existing_currencies_by_uid = {
+        unique_identifier: registration_resolution.existing_assets_by_unique_identifier[unique_identifier]
+        for unique_identifier in registration_resolution.existing_currency_ids_by_unique_identifier
+    }
+    existing_spot_pairs_by_uid = {
+        unique_identifier: registration_resolution.existing_assets_by_unique_identifier[unique_identifier]
+        for unique_identifier in registration_resolution.existing_spot_pair_ids_by_unique_identifier
+    }
+
+    created_currency_assets = (
+        msc.Asset.batch_get_or_register_custom_assets(
+            [asset.to_mainsequence_payload() for asset in registration_resolution.missing_currencies],
+            timeout=timeout,
+        )
+        if registration_resolution.missing_currencies
+        else []
     )
-    spot_pairs_by_uid = {asset.unique_identifier: asset for asset in spot_pair_assets}
+    created_currencies_by_uid = {
+        asset.unique_identifier: asset for asset in created_currency_assets
+    }
+
+    created_spot_pair_assets = (
+        msc.Asset.batch_get_or_register_custom_assets(
+            [asset.to_mainsequence_payload() for asset in registration_resolution.missing_spot_pairs],
+            timeout=timeout,
+        )
+        if registration_resolution.missing_spot_pairs
+        else []
+    )
+    created_spot_pairs_by_uid = {
+        asset.unique_identifier: asset for asset in created_spot_pair_assets
+    }
+
+    currencies_by_uid = {
+        **existing_currencies_by_uid,
+        **created_currencies_by_uid,
+    }
+    spot_pairs_by_uid = {
+        **existing_spot_pairs_by_uid,
+        **created_spot_pairs_by_uid,
+    }
 
     if attach_pricing_details:
         assets_by_uid = {
@@ -508,4 +617,8 @@ def register_binance_spot_assets(
     return {
         "currencies": currencies_by_uid,
         "spot_pairs": spot_pairs_by_uid,
+        "existing_currencies": existing_currencies_by_uid,
+        "created_currencies": created_currencies_by_uid,
+        "existing_spot_pairs": existing_spot_pairs_by_uid,
+        "created_spot_pairs": created_spot_pairs_by_uid,
     }

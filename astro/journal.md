@@ -54,6 +54,7 @@
 - The installed MainSequence SDK does not expose a documented options instrument model or option-specific constants for Binance options. Suggested SDK improvement: add a first-class option asset model or document the recommended custom-asset path for crypto options, including exchange-code and security-type conventions.
 - The current constants surface exposes `BINANCE_FUTURES_EV_SYMBOL` for Binance futures, but it does not expose a separate COIN-M exchange constant. Suggested SDK improvement: expose a distinct COIN-M venue constant if the platform intends to differentiate USD-M and COIN-M exchange codes at the asset layer.
 - The official instruments knowledge base currently emphasizes bonds, swaps, and positions, and does not document a futures or perpetual pricing model. Suggested SDK improvement: either document a supported futures path or explicitly state that futures/perpetual pricing is not yet part of `mainsequence.instruments`.
+- A live asset lookup failed with `requests.exceptions.JSONDecodeError` while `make_request()` was handling `Asset.query(...)`. Source inspection shows `make_request()` does not parse the asset-query response body itself; the most likely failing JSON parse is `JWTAuthProvider.refresh()` on the auth refresh response. Suggested SDK improvement: log the actual failing URL, status code, content type, and first bytes of the response body when auth refresh or request parsing fails, instead of attributing the error to the outer asset-query URL.
 
 ## Current Tasks Snapshot
 
@@ -94,4 +95,17 @@
 - Removed the `--execute` flag from `scripts/register_single_spot_asset.py`; the script now always performs the registration path after building the filtered top-N plan.
 - Replaced the old local CSV persistence path in the market-cap extractor with a MainSequence Artifact flow that creates or reuses a `BinanceConnectors` bucket and uploads the latest state CSV through `Artifact.upload_file(...)`.
 - Changed the artifact naming logic so market-cap state uses a stable logical name per extraction size, such as `market_cap_top_100.csv`, and replaces the previous artifact instead of keeping dated versions.
+- Refactored the Binance spot registration flow so it first queries MainSequence by `unique_identifier`, previews the existing-versus-missing split, and only registers the missing currency and spot-pair assets.
+- Verified the new lookup-first registration flow locally with a fake MainSequence client: one existing currency stayed in the existing set, one missing currency was created, and the missing spot pair was created.
+- Added artifact-backed market-cap state loading so the registration workflows can read `market_cap_top_<N>.csv` from MainSequence by default and only refresh from Binance when explicitly requested.
+- Added `scripts/register_asset.py` as the canonical top-N asset registration entrypoint, with `spot` and `usdm-future` modes plus a `--force-refresh-top-n-market-cap-state` flag.
+- Refactored Binance USDM perpetual registration so it filters to trading futures whose pairs are present in the selected top-market-cap spot universe, queries MainSequence for existing futures assets first, and only registers the missing futures currencies and perpetuals.
+- Replaced the old spot and USDM entrypoints with thin compatibility wrappers around `scripts/register_asset.py`.
+- Adjusted `scripts/register_asset.py` so both asset classes now no-op cleanly when the filtered top-N market set is empty instead of raising from the plan builder.
+- Removed the temporary shim scripts `scripts/register_single_spot_asset.py` and `scripts/register_single_usdm_future.py` so `scripts/register_asset.py` is the only top-N spot/USDM registration entrypoint.
+- Verified the new market-cap artifact CSV parse helper locally.
+- Verified the new lookup-first USDM futures registration flow locally with a fake MainSequence client: one existing futures currency stayed in the existing set, one missing futures currency was created, and the missing perpetual was created.
 - No live MainSequence backend validation was run as part of this documentation and settings refactor.
+- Began the Binance DataNode migration analysis by reading the latest MainSequence `knowledge/data_nodes.md`, current SDK `DataNode` and `DataNodeConfiguration` code paths, and the legacy Binance time-series implementation in the external `data-connectors` checkout.
+- Identified the main migration gaps: removed `_ARGS_IGNORE_IN_STORAGE_HASH`, strict `config=` construction, required separation between dataset meaning and updater scope, missing table/column metadata, and legacy dependence on old asset classes such as `AssetCurrencyPair` and `AssetFutureUSDM`.
+- Confirmed that the legacy Binance node logic itself is split between two useful data paths that can be migrated independently: pre-aggregated kline downloads and raw-trade aggregation into time or imbalance bars.

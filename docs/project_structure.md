@@ -6,7 +6,7 @@
 - `src/extractors/`: Binance website-data extraction helpers
 - `src/data_nodes/`: DataNode scaffold code
 - `src/settings.py`: shared Binance connector constants and QuantLib alias settings
-- `scripts/`: focused one-pair and one-contract registration entrypoints
+- `scripts/`: operational registration entrypoints, including the shared top-N asset registration script
 - `data/`: optional local data scratch space
 - `dashboards/`: dashboard scaffold code
 - `agents/`: agent scaffold code
@@ -40,9 +40,9 @@ These files build the in-memory registration plans and the connector-owned prici
 
 `src/extractors/market_cap.py` pulls Binance website product data, builds a top-N symbol ranking by estimated USD market capitalization, and can persist the latest state as a stable MainSequence Artifact in the `BinanceConnectors` bucket.
 
-### Focused Scripts
+### Registration Scripts
 
-The `scripts/` directory is for narrow operational entrypoints that exercise one registration path at a time. They are useful for dry runs and targeted live checks before attempting broader rollout.
+The `scripts/` directory now centers on `scripts/register_asset.py`, which registers top-N Binance spot assets or top-N Binance USDM perpetuals from the persisted market-cap artifact state.
 
 ## Current Implementation Boundaries
 

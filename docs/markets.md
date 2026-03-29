@@ -4,6 +4,8 @@
 
 The repository currently models Binance assets as explicit custom MainSequence `Asset` objects grouped by venue and market type.
 
+For the exact registration sequence and the fields persisted on each asset family, see [Asset Registration](asset_registration.md).
+
 ## Spot Assets
 
 Spot support lives in `src/assets/binance_spot.py`.
@@ -15,11 +17,13 @@ The current spot identity model separates:
 
 Registration flow:
 
-1. Fetch Binance spot `exchangeInfo`.
-2. Build the deduplicated currency universe from base and quote assets.
-3. Register venue currencies.
-4. Register spot pairs.
-5. Attach connector-owned pricing metadata if needed.
+1. Load the persisted top-N market-cap state artifact, or refresh it explicitly when requested.
+2. Fetch Binance spot `exchangeInfo` and keep only quote-constrained spot pairs whose base asset is in that top-N market-cap set.
+3. Build the deduplicated currency universe from those selected spot pairs.
+4. Query MainSequence for already-registered spot currencies and pairs by `unique_identifier`.
+5. Register only the missing venue currencies.
+6. Register only the missing spot pairs.
+7. Attach connector-owned pricing details if needed.
 
 ## Options Assets
 
@@ -34,9 +38,10 @@ Registration flow:
 
 1. Fetch Binance options `exchangeInfo`.
 2. Read options wallet assets and underlying contract metadata.
-3. Register options-venue currencies.
-4. Register option contracts with strike, expiry, and side metadata.
+3. Build options-venue currencies and option contracts with strike, expiry, side, and settlement metadata.
+4. Register options-venue currencies and option contracts.
 5. Attach an underlying spot reference when a matching spot pair exists.
+6. Attach connector-owned pricing details if needed.
 
 ## USD-M Futures Assets
 
@@ -53,10 +58,14 @@ The model keeps futures assets separate from spot identities:
 
 Registration flow:
 
-1. Fetch Binance USD-M futures `exchangeInfo`.
-2. Reuse spot `exchangeInfo` to identify optional spot references.
-3. Register venue-scoped futures currencies.
-4. Register perpetual or delivery contracts.
+1. Load the persisted top-N market-cap state artifact, or refresh it explicitly when requested.
+2. Fetch Binance spot `exchangeInfo` and determine the top-N spot pairs for the chosen quote asset.
+3. Fetch Binance USD-M futures `exchangeInfo` and keep only trading perpetuals whose base/quote pair matches that top-N spot set.
+4. Build the venue-scoped futures currency universe from those selected perpetuals and preserve optional spot references.
+5. Query MainSequence for already-registered futures currencies and perpetuals by `unique_identifier`.
+6. Register only the missing futures currencies.
+7. Register only the missing perpetual contracts.
+8. Attach connector-owned pricing details if needed.
 
 ## COIN-M Futures Assets
 
@@ -74,6 +83,7 @@ Registration flow:
 2. Filter tradable perpetual and delivery contracts.
 3. Build the venue currency universe from base, quote, and margin assets.
 4. Register currencies and contracts as custom assets.
+5. Attach connector-owned pricing details if needed.
 
 ## Unique Identifier Rules
 

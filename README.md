@@ -12,6 +12,7 @@ Project documentation lives under `docs/`:
 - `docs/agents.md`: agent contract files and repo-local skill entrypoint
 - `docs/project_structure.md`: repository layout and major code paths
 - `docs/settings.md`: shared settings and constant conventions
+- `docs/asset_registration.md`: registration workflow and persisted asset metadata
 - `docs/markets.md`: Binance asset identity and registration flows
 - `docs/instruments.md`: pricing configuration and QuantLib mapping
 - `docs/data_nodes.md`: current DataNode state and future workflow
@@ -34,7 +35,8 @@ uv sync
 - USD-M delivery futures: `src/assets/binance_usdm_delivery_futures.py`
 - COIN-M futures: `src/assets/binance_coinm_futures.py`
 - Market-cap extractor: `src/extractors/market_cap.py`
+- Shared top-N asset registration script: `scripts/register_asset.py`
 - Shared settings: `src/settings.py`
 - Repo-local MainSequence skill: `.agents/skills/mainsequence-project/SKILL.md`
 
-These changes implement registration plans and focused scripts. Some scripts still gate backend writes behind `--execute`, but `scripts/register_single_spot_asset.py` now executes immediately.
+The canonical asset entrypoint is `scripts/register_asset.py`, and the market-cap universe is read from the persisted MainSequence Artifact by default unless the refresh flag is used.
