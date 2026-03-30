@@ -23,7 +23,8 @@ Registration flow:
 4. Query MainSequence for already-registered spot currencies and pairs by `unique_identifier`.
 5. Register only the missing venue currencies.
 6. Register only the missing spot pairs.
-7. Attach connector-owned pricing details if needed.
+7. Refresh `BINANCE__TOP_<N>_MCAP_SPOT` with the resolved spot-pair asset ids.
+8. Attach connector-owned pricing details if needed.
 
 ## Options Assets
 
@@ -65,7 +66,17 @@ Registration flow:
 5. Query MainSequence for already-registered futures currencies and perpetuals by `unique_identifier`.
 6. Register only the missing futures currencies.
 7. Register only the missing perpetual contracts.
-8. Attach connector-owned pricing details if needed.
+8. Refresh `BINANCE__TOP_<N>_MCAP_USDM_FUTURE` with the resolved perpetual asset ids.
+9. Attach connector-owned pricing details if needed.
+
+## Top-N Categories
+
+The shared top-N workflows maintain a current-state `AssetCategory` per asset family:
+
+- `BINANCE__TOP_<N>_MCAP_SPOT`
+- `BINANCE__TOP_<N>_MCAP_USDM_FUTURE`
+
+These categories store the currently selected registered tradable assets for the chosen top-N scope. They do not store venue currencies, and they are refreshed in place rather than versioned by extraction date.
 
 ## COIN-M Futures Assets
 

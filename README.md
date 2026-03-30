@@ -2,7 +2,7 @@
 
 MainSequence project scaffolding for Binance integrations, currently focused on registering Binance spot assets, Binance options contracts, Binance USD-M perpetual and delivery futures, and Binance COIN-M futures as custom MainSequence assets.
 
-The repository also includes a Binance website-data extractor that can persist the latest top-N market-cap state as a MainSequence Artifact in the `BinanceConnectors` bucket.
+The repository also includes a Binance website-data extractor that persists the latest top-N market-cap state as a MainSequence Artifact in the `BinanceConnectors` bucket, shared top-N `AssetCategory` maintenance for spot and USD-M perpetual universes, and first-pass Binance bar DataNodes that resolve those registered assets from category-backed universes and read raw Binance Vision files for spot pairs and USD-M perpetuals.
 
 ## Documentation Map
 
@@ -15,7 +15,7 @@ Project documentation lives under `docs/`:
 - `docs/asset_registration.md`: registration workflow and persisted asset metadata
 - `docs/markets.md`: Binance asset identity and registration flows
 - `docs/instruments.md`: pricing configuration and QuantLib mapping
-- `docs/data_nodes.md`: current DataNode state and future workflow
+- `docs/data_nodes.md`: current DataNode implementation, supported asset metadata, and raw-file mirror workflow
 - `docs/dashboards.md`: dashboard status and release expectations
 - `docs/operations.md`: local setup and validation workflow
 - `docs/SUMMARY.md`: docs table of contents
@@ -23,9 +23,12 @@ Project documentation lives under `docs/`:
 ## Quickstart
 
 ```bash
+cp .env.example .env
 mainsequence project build_local_venv --path .
 uv sync
 ```
+
+The repository now tracks a commit-safe `.env.example` with placeholders for MainSequence auth, optional raw-file mirror settings, and Binance bar runtime controls. Keep real tokens and credentials only in the local `.env`.
 
 ## Code Areas
 
@@ -35,8 +38,19 @@ uv sync
 - USD-M delivery futures: `src/assets/binance_usdm_delivery_futures.py`
 - COIN-M futures: `src/assets/binance_coinm_futures.py`
 - Market-cap extractor: `src/extractors/market_cap.py`
+- Top-market-cap universe and asset categories: `src/market_universe.py`
+- Binance bar DataNodes: `src/data_nodes/binance_bars.py`
+- Binance bar support helpers: `src/binance_bars_support.py`
+- Raw-file location planning: `src/binance_raw_locations.py`
+- Raw-file mirror and download helpers: `src/binance_raw_storage.py`
 - Shared top-N asset registration script: `scripts/register_asset.py`
+- Raw-file sync script: `scripts/sync_binance_raw_files.py`
+- Daily trade-bar runner: `scripts/run_daily_trade_bars.py`
 - Shared settings: `src/settings.py`
 - Repo-local MainSequence skill: `.agents/skills/mainsequence-project/SKILL.md`
 
-The canonical asset entrypoint is `scripts/register_asset.py`, and the market-cap universe is read from the persisted MainSequence Artifact by default unless the refresh flag is used.
+The canonical asset entrypoint is `scripts/register_asset.py`, and the market-cap universe is read from the persisted MainSequence Artifact by default unless the refresh flag is used. The shared top-N workflows also maintain `BINANCE__TOP_<N>_MCAP_SPOT` and `BINANCE__TOP_<N>_MCAP_USDM_FUTURE` as the current registered-universe categories for downstream DataNodes.
+
+The bar DataNodes are implemented but were not run in this change set. They use environment-driven cache and mirror settings so large Binance raw zip files can be served from a local or remote raw-file endpoint instead of being re-downloaded from Binance Vision every time. The raw-file sync path now also exists as a separate script, so bulk Binance downloads can be handled outside the DataNode run and DataNode failures stay focused on parsing or bar construction. When `scripts/sync_binance_raw_files.py` is run without `--symbols`, it resolves the current top-N market-cap spot and USD-M perpetual universes and syncs those raw files from `2018-01-01` through today by default.
+
+If the raw-file mirror is MinIO or S3-backed, enable the optional extra with `uv sync --extra s3`. The project keeps `boto3` optional so the base install does not require an S3 client when Binance Vision or plain HTTP/file mirrors are enough.

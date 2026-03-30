@@ -8,8 +8,9 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 import tempfile
 from typing import Any
+from urllib.parse import urlparse
 
-from ..http_utils import fetch_json
+from ..http_utils import fetch_json, fetch_text
 from ..settings import BINANCE_WEBSITE_PRODUCTS_URL
 
 BINANCE_MARKETS_OVERVIEW_URL = "https://www.binance.com/en/markets/overview"
@@ -239,6 +240,11 @@ def _default_market_cap_artifact_name(top_n: int) -> str:
     return f"{DEFAULT_MARKET_CAP_ARTIFACT_PREFIX}_top_{top_n}.csv"
 
 
+def _looks_like_http_url(value: str) -> bool:
+    parsed = urlparse(value)
+    return parsed.scheme in {"http", "https"} and bool(parsed.netloc)
+
+
 def _coerce_artifact_content_to_text(content: Any) -> str:
     if hasattr(content, "read"):
         raw_content = content.read()
@@ -251,14 +257,23 @@ def _coerce_artifact_content_to_text(content: Any) -> str:
         return bytes(raw_content).decode("utf-8")
 
     if isinstance(raw_content, str):
-        potential_path = Path(raw_content)
-        if potential_path.exists():
+        stripped_content = raw_content.strip()
+        if _looks_like_http_url(stripped_content):
+            return fetch_text(
+                stripped_content,
+                source_name="Market-cap artifact content",
+            )
+        try:
+            potential_path = Path(stripped_content)
+        except OSError:
+            potential_path = None
+        if potential_path is not None and potential_path.exists():
             return potential_path.read_text(encoding="utf-8")
         return raw_content
 
     raise RuntimeError(
         "Unsupported Artifact content type for market-cap state. Expected a readable stream, "
-        "bytes, or a string path."
+        "bytes, a string path, or an HTTP(S) URL."
     )
 
 
@@ -315,7 +330,7 @@ def load_market_cap_state_artifact(
     if artifact is None:
         raise RuntimeError(
             f"Market-cap artifact {artifact_filename!r} was not found in bucket "
-            f"{bucket_name!r}. Run with force_refresh enabled to rebuild it."
+            f"{bucket_name!r}."
         )
 
     return _parse_market_cap_entries_csv(_coerce_artifact_content_to_text(artifact.content))
@@ -359,7 +374,6 @@ def upload_market_cap_state_artifact(
             filepath=str(temp_path),
             name=artifact_filename,
             bucket_name=bucket.name,
-            created_by_resource_name=created_by_resource_name,
         )
     finally:
         if temp_path is not None:
@@ -372,7 +386,6 @@ def get_market_cap_entries(
     force_refresh: bool = False,
     bucket_name: str = DEFAULT_MARKET_CAP_BUCKET_NAME,
     artifact_name: str | None = None,
-    created_by_resource_name: str = DEFAULT_MARKET_CAP_CREATED_BY_RESOURCE_NAME,
 ) -> list[MarketCapEntry]:
     if force_refresh:
         entries = extract_market_cap_symbols(top_n=top_n)
@@ -380,13 +393,25 @@ def get_market_cap_entries(
             top_n=top_n,
             bucket_name=bucket_name,
             artifact_name=artifact_name,
-            created_by_resource_name=created_by_resource_name,
             entries=entries,
         )
         return entries
 
-    return load_market_cap_state_artifact(
+    try:
+        return load_market_cap_state_artifact(
+            top_n=top_n,
+            bucket_name=bucket_name,
+            artifact_name=artifact_name,
+        )
+    except RuntimeError as exc:
+        if "was not found in bucket" not in str(exc):
+            raise
+
+    entries = extract_market_cap_symbols(top_n=top_n)
+    upload_market_cap_state_artifact(
         top_n=top_n,
         bucket_name=bucket_name,
         artifact_name=artifact_name,
+        entries=entries,
     )
+    return entries

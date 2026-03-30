@@ -12,7 +12,11 @@ Document the Binance connector project clearly enough that another engineer can 
 - Add a Binance market-cap extractor that can persist the latest top N symbols as MainSequence Artifacts in a `BinanceConnectors` bucket.
 - Make the spot registration workflow query the MainSequence backend for existing assets before attempting registration so only missing assets are sent for creation.
 - Consolidate the top-N spot and USDM futures registration workflows behind a shared `scripts/register_asset.py` entrypoint that reads market-cap state from the artifact by default.
-- Analyze the legacy Binance time-series DataNodes from the older `data-connectors` checkout and plan their migration to the current config-driven `DataNode` architecture.
+- Maintain MainSequence `AssetCategory` objects for the current top-N registered spot and USDM perpetual universes.
+- Rebuild the legacy Binance time-series DataNodes from the older `data-connectors` checkout into the current config-driven `DataNode` architecture, while keeping raw-file persistence configurable through environment-driven cache and mirror endpoints.
+- Split raw-file location planning and raw-file mirror I/O away from the bar-transformation path so raw ingestion can run separately from DataNode execution.
+- Add a raw-file sync script that downloads Binance trade or kline zip files and stores them in a local or S3-compatible mirror without running a DataNode, including a no-symbol mode that resolves the top-N spot and USDM futures universes automatically.
+- Add a daily trade-bar runner script that selects the top market-cap spot or USDM universe, builds the `1d` trade-bar DataNode config, and runs one update cycle.
 
 ## Acceptance Criteria
 
@@ -23,9 +27,14 @@ Document the Binance connector project clearly enough that another engineer can 
 - The repository contains a working extractor under `src/extractors/market_cap.py` that can persist the latest market-cap state as a MainSequence Artifact.
 - The spot registration workflow can distinguish already-registered assets from missing ones and only sends missing assets to the registration endpoint.
 - The shared asset-registration script can register top-N spot assets or trading top-N USDM perpetuals, defaulting to artifact-backed market-cap state unless the refresh flag is used.
-- The project has a concrete migration plan for rebuilding the legacy Binance price DataNodes with `DataNodeConfiguration`, explicit asset-universe handling, metadata, and isolated validation in the current SDK.
+- The shared top-N workflows refresh `BINANCE__TOP_<N>_MCAP_SPOT` and `BINANCE__TOP_<N>_MCAP_USDM_FUTURE` as the current registered tradable universes.
+- The project contains first-pass Binance bar DataNodes with `DataNodeConfiguration`, explicit asset-universe handling from MainSequence asset categories plus persisted Binance asset metadata, production metadata methods, and configurable raw-file cache or mirror settings.
+- The Binance bar DataNode outputs follow the current MainSequence DataFrame contract: `time_index` stays on the index as `datetime64[ns, UTC]`, and timestamp payload fields such as `open_time` are stored as numeric `int64` epoch values instead of datetime payload columns.
+- The project separates raw-file path planning and mirror I/O from the bar-building helpers so DataNode failures are not coupled to bulk raw-file ingestion concerns.
+- The project contains a script that can sync Binance raw trade or kline zip files into a local or S3-compatible mirror independently from any DataNode run, defaulting to the top-N spot and USDM futures universes from `2018-01-01` through today when `--symbols` is not provided.
+- The project contains a script that builds and runs a daily trade-bar DataNode for the top-market-cap spot or USDM universe using the registered Binance assets.
 
 ## Out of Scope
 
 - Live MainSequence registry validation beyond the already-recorded focused checks.
-- New DataNode implementations, job schedules, or dashboard releases.
+- Running or live-validating the new DataNodes, job schedules, or dashboard releases.

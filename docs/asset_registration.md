@@ -2,27 +2,33 @@
 
 ## MainSequence Model
 
-The latest MainSequence assets documentation treats `unique_identifier` as the stable platform identity and recommends a simple registration pattern:
+The latest MainSequence assets documentation treats `unique_identifier` as the stable platform identity and uses `AssetCategory` to group existing assets into reusable universes.
+
+This repository now uses both patterns together:
 
 1. Query existing assets by `unique_identifier`.
 2. Register only the missing assets.
-3. Attach pricing details separately if the asset needs to be priceable.
+3. Refresh the top-N asset category that points at the resolved tradable assets.
+4. Attach pricing details separately if the asset needs to be priceable.
 
 This repository follows that pattern for Binance assets.
 
 ## What This Repository Persists
 
-For each Binance asset, the connector can persist two related but distinct things:
+For each Binance market family, the connector can persist three related but distinct things:
 
 1. The `Asset` itself.
    This includes the top-level asset fields plus `snapshot.venue_specific_properties`.
 2. Optional pricing details.
    These are attached later with `asset.add_instrument_pricing_details(...)`.
+3. A mutable `AssetCategory` for the selected top-N tradable universe.
+   This stores the current set of registered spot pairs or USD-M perpetuals for the selected top-N scope.
 
-Those two layers should not be conflated:
+Those layers should not be conflated:
 
 - the `Asset` stores identity and connector-owned venue metadata
 - pricing details store the connector-owned instrument payload and an as-of timestamp
+- the `AssetCategory` stores the current reusable universe for downstream workflows such as DataNodes
 
 ## Shared Registration Entry Points
 
@@ -49,12 +55,43 @@ Across the asset families, the connector uses the same core workflow:
 2. Build an in-memory registration plan with the candidate currencies and contracts.
 3. Query MainSequence for existing assets by `unique_identifier`.
 4. Register only the missing assets through `Asset.batch_get_or_register_custom_assets(...)`.
-5. Optionally attach connector-owned pricing details.
+5. Refresh the matching top-N `AssetCategory` with the resolved tradable assets.
+6. Optionally attach connector-owned pricing details.
 
 For spot and USD-M perpetuals, the current shared script adds two extra constraints:
 
 - it only works on the selected top-N market-cap universe
 - in `usdm-future` mode it only keeps trading perpetuals whose spot pair is also present in that selected top-N spot universe
+
+## Top-N Asset Categories
+
+The shared top-N workflows maintain these MainSequence `AssetCategory` identifiers:
+
+- `BINANCE__TOP_<N>_MCAP_SPOT`
+- `BINANCE__TOP_<N>_MCAP_USDM_FUTURE`
+
+These categories are intentionally current-state objects, not a dated history.
+
+On each top-N spot or USD-M perpetual workflow, the code:
+
+1. Computes the current selected universe from the market-cap state and Binance metadata.
+2. Resolves or creates the corresponding Binance assets.
+3. Replaces the category membership with the current resolved tradable asset ids.
+
+Important constraints:
+
+- the categories contain tradable spot-pair or perpetual assets, not venue currencies
+- the categories are meant for downstream universe resolution
+- the market-cap artifact remains the persisted snapshot of the extracted ranking state
+- the category is the persisted pointer to the current registered top-N universe
+- the category name is keyed by `top_n` and asset family, so rerunning with a different quote filter refreshes the same category in place
+
+The persisted category fields are the standard MainSequence fields:
+
+- `unique_identifier`
+- `display_name`
+- `description`
+- `assets`
 
 ## Common Asset Fields
 
@@ -79,6 +116,23 @@ Within `snapshot.venue_specific_properties`, every Binance asset stores at least
 - `pricing_configuration`
 
 The exact value of `asset_kind` and the rest of the venue metadata depend on the asset family.
+
+## Metadata Consumed By DataNodes
+
+The current Binance bar DataNodes now resolve their updater universe from one of the top-N `AssetCategory` objects above and then inspect the asset snapshot metadata already persisted by the registration helpers.
+
+The DataNode layer currently expects:
+
+- `snapshot.venue_specific_properties.venue`
+- `snapshot.venue_specific_properties.market_type`
+- `snapshot.venue_specific_properties.asset_kind`
+- `snapshot.venue_specific_properties.binance_symbol`
+
+For USD-M perpetual bars it also requires:
+
+- `snapshot.venue_specific_properties.contract_type = PERPETUAL`
+
+That means the asset registration payload is not just a registry detail. It is also the contract that the DataNode layer uses to determine which assets it can ingest and how to locate the corresponding Binance raw files.
 
 ## Spot Assets
 

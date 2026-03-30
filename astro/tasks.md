@@ -6,15 +6,23 @@
 - Validate `scripts/register_asset.py --asset-class spot` against a logged-in MainSequence environment when the market-cap state is loaded from the artifact.
 - Validate `scripts/register_asset.py --asset-class usdm-future` against a logged-in MainSequence environment and confirm it only creates trading top-market-cap futures that are missing.
 - Validate the new MainSequence asset lookup step in the Binance spot registration flow so existing assets are resolved by `unique_identifier` before any create call.
-- Refactor the legacy Binance time-series DataNodes from the external `data-connectors` checkout into the current config-driven MainSequence `DataNode` architecture.
-- Split the migration into explicit node/config pairs for pre-aggregated klines versus trade-derived bars instead of keeping one legacy base class with mixed responsibilities.
-- Replace legacy asset-model assumptions (`AssetCurrencyPair`, `AssetFutureUSDM`, `_ARGS_IGNORE_IN_STORAGE_HASH`) with custom-asset lookup based on the Binance asset metadata now persisted in this repository.
-- Define `DataNodeConfiguration` models for Binance bar nodes, marking asset-universe fields as `update_only` and operational knobs as runtime-only or env-driven.
-- Reuse only the legacy pure data-fetch and bar-aggregation logic that is still framework-agnostic; drop old SDK glue and old repo-specific helper assumptions.
-- Add `get_table_metadata()` and `get_column_metadata()` to the migrated nodes so the resulting tables are production-quality.
-- Validate the first migrated Binance DataNode in an isolated `hash_namespace(...)` before any non-namespaced run.
+- Validate that `scripts/register_asset.py` refreshes `BINANCE__TOP_<N>_MCAP_SPOT` and `BINANCE__TOP_<N>_MCAP_USDM_FUTURE` with the expected resolved tradable assets.
+- Validate a sourced-auth Python import path for `src.data_nodes` so the new Binance bar node module can be instantiated cleanly under the expected MainSequence environment.
+- Validate the first migrated Binance kline DataNode in an isolated `hash_namespace(...)` before any non-namespaced run.
+- Validate the trade-derived time-bar DataNode in an isolated `hash_namespace(...)` with a small asset set and narrow date range.
+- Validate the new RAM-protection path for trade-derived nodes, including asset-scope time-bar aggregation, pending-frame compaction, and the new chunk-size / memory-budget environment variables.
+- Validate the new RSS-based asset scheduler controls, including `BINANCE_BARS_SOFT_RSS_MB`, `BINANCE_BARS_HARD_RSS_MB`, early stop after completed zip boundaries, and partial-asset continuation on the next run.
+- Validate the trade-imbalance DataNode in an isolated `hash_namespace(...)` with a small asset set and narrow date range.
+- Validate the native `s3://` raw-file mirror path against the intended S3-compatible environment once live DataNode validation is in scope.
+- Validate `scripts/sync_binance_raw_files.py` against the intended local or S3-compatible mirror and confirm that it writes the expected flat mirror keys without running a DataNode.
+- Validate the no-symbol top-N mode in `scripts/sync_binance_raw_files.py`, including the default `both` asset-class behavior and the artifact-backed market-cap symbol resolution path.
+- Decide whether production DataNode runs should set `BINANCE_RAW_FILE_ALLOW_PRIMARY_DOWNLOAD_ON_MISS=false` once the separate raw-file sync job is in place.
+- Document the required environment-variable setup for raw-file mirrors and the expected result without hardcoding deployment-specific hosts.
+- Validate `scripts/run_daily_trade_bars.py --asset-class spot` in an isolated namespace and confirm it resolves the intended top-10 spot universe through `asset_category_unique_identifier`.
+- Validate `scripts/run_daily_trade_bars.py --asset-class usdm-future` in an isolated namespace and confirm it resolves the intended top-10 trading USDM universe through `asset_category_unique_identifier`.
 - Decide whether pricing-details attachment should continue to apply to all resolved spot assets or only to newly created ones when `--attach-pricing-details` is used.
 - Validate the market-cap artifact flow against a logged-in MainSequence environment, including bucket creation and artifact upload in `BinanceConnectors`.
+- Confirm whether MainSequence Artifact docs or SDK helpers should explicitly cover the observed `artifact.content` signed-URL download behavior.
 - Repeat the Binance spot asset registration in a dedicated test namespace before running the full SPOT universe.
 - Confirm whether the backend accepts the connector-owned pricing configuration payload exactly as modeled in `src/assets/binance_spot.py`.
 - Decide whether the top-100 market-cap extractor should be documented as a manual workflow only or promoted into a scheduled job later.

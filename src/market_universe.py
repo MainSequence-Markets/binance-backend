@@ -1,0 +1,257 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .assets import (
+    BinanceSpotSymbol,
+    BinanceUsdmPerpetualSymbol,
+    fetch_binance_spot_exchange_info,
+    fetch_binance_usdm_futures_exchange_info,
+    load_binance_spot_symbols,
+    load_binance_usdm_perpetual_symbols,
+)
+from .extractors import MarketCapEntry, get_market_cap_entries
+
+TOP_MARKET_CAP_ASSET_CATEGORY_PREFIX = "BINANCE__TOP"
+
+
+@dataclass(frozen=True)
+class TopMarketCapSpotSelection:
+    selected_symbols: list[BinanceSpotSymbol]
+    missing_market_cap_symbols: list[str]
+
+
+@dataclass(frozen=True)
+class TopMarketCapUsdmSelection:
+    selected_spot_symbols: list[BinanceSpotSymbol]
+    selected_perpetual_symbols: list[BinanceUsdmPerpetualSymbol]
+    missing_market_cap_symbols: list[str]
+    missing_top_spot_pairs_without_trading_future: list[str]
+
+
+@dataclass(frozen=True)
+class AssetCategorySyncResult:
+    unique_identifier: str
+    display_name: str
+    asset_ids: list[int]
+
+
+@dataclass(frozen=True)
+class ResolvedTopMarketCapSpotUniverse:
+    market_cap_entries: list[MarketCapEntry]
+    spot_exchange_info: dict
+    selection: TopMarketCapSpotSelection
+
+
+@dataclass(frozen=True)
+class ResolvedTopMarketCapUsdmUniverse:
+    market_cap_entries: list[MarketCapEntry]
+    spot_exchange_info: dict
+    futures_exchange_info: dict
+    selection: TopMarketCapUsdmSelection
+
+
+def _normalize_asset_category_type(asset_type: str) -> str:
+    normalized = asset_type.strip().replace("-", "_").replace(" ", "_").upper()
+    if not normalized:
+        raise ValueError("asset_type must not be empty")
+    return normalized
+
+
+def build_top_market_cap_asset_category_unique_identifier(*, top_n: int, asset_type: str) -> str:
+    if top_n <= 0:
+        raise ValueError("top_n must be greater than 0")
+    normalized_asset_type = _normalize_asset_category_type(asset_type)
+    return f"{TOP_MARKET_CAP_ASSET_CATEGORY_PREFIX}_{top_n}_MCAP_{normalized_asset_type}"
+
+
+def _coerce_asset_id(asset_or_id: int | object) -> int:
+    if isinstance(asset_or_id, int):
+        return asset_or_id
+
+    asset_id = getattr(asset_or_id, "id", None)
+    if isinstance(asset_id, int):
+        return asset_id
+
+    raise ValueError(f"Could not coerce asset id from {asset_or_id!r}")
+
+
+def sync_top_market_cap_asset_category(
+    *,
+    top_n: int,
+    asset_type: str,
+    asset_ids: list[int],
+) -> AssetCategorySyncResult:
+    import mainsequence.client as msc
+
+    unique_identifier = build_top_market_cap_asset_category_unique_identifier(
+        top_n=top_n,
+        asset_type=asset_type,
+    )
+    normalized_asset_type = _normalize_asset_category_type(asset_type)
+    description = f"Current Binance top-{top_n} market-cap {normalized_asset_type} universe."
+
+    ordered_asset_ids = list(dict.fromkeys(_coerce_asset_id(asset_id) for asset_id in asset_ids))
+    category = msc.AssetCategory.get_or_create(
+        display_name=unique_identifier,
+        unique_identifier=unique_identifier,
+        description=description,
+    )
+
+    current_asset_ids = [_coerce_asset_id(asset_id) for asset_id in category.assets]
+    if current_asset_ids:
+        category = category.remove_assets(current_asset_ids)
+    if ordered_asset_ids:
+        category.append_assets(asset_ids=ordered_asset_ids)
+
+    category = msc.AssetCategory.get(unique_identifier=unique_identifier)
+    return AssetCategorySyncResult(
+        unique_identifier=category.unique_identifier,
+        display_name=category.display_name,
+        asset_ids=[_coerce_asset_id(asset_id) for asset_id in category.assets],
+    )
+
+
+def market_cap_rank_by_symbol(market_cap_entries: list[MarketCapEntry]) -> dict[str, int]:
+    return {entry.symbol.upper(): entry.rank for entry in market_cap_entries}
+
+
+def select_top_market_cap_spot_symbols(
+    *,
+    market_cap_entries: list[MarketCapEntry],
+    quote_asset: str,
+    spot_exchange_info: dict,
+) -> TopMarketCapSpotSelection:
+    target_quote_asset = quote_asset.upper()
+    market_cap_rank = market_cap_rank_by_symbol(market_cap_entries)
+    spot_symbols = load_binance_spot_symbols(spot_exchange_info)
+    selected_symbols = [
+        symbol
+        for symbol in spot_symbols
+        if symbol.quote_asset.upper() == target_quote_asset
+        and symbol.base_asset.upper() in market_cap_rank
+    ]
+    selected_symbols.sort(key=lambda symbol: market_cap_rank[symbol.base_asset.upper()])
+
+    matched_base_assets = {symbol.base_asset.upper() for symbol in selected_symbols}
+    missing_market_cap_symbols = [
+        entry.symbol
+        for entry in market_cap_entries
+        if entry.symbol.upper() not in matched_base_assets
+    ]
+    return TopMarketCapSpotSelection(
+        selected_symbols=selected_symbols,
+        missing_market_cap_symbols=missing_market_cap_symbols,
+    )
+
+
+def select_top_market_cap_usdm_perpetual_symbols(
+    *,
+    market_cap_entries: list[MarketCapEntry],
+    quote_asset: str,
+    spot_exchange_info: dict,
+    futures_exchange_info: dict,
+) -> TopMarketCapUsdmSelection:
+    spot_selection = select_top_market_cap_spot_symbols(
+        market_cap_entries=market_cap_entries,
+        quote_asset=quote_asset,
+        spot_exchange_info=spot_exchange_info,
+    )
+    market_cap_rank = market_cap_rank_by_symbol(market_cap_entries)
+    target_quote_asset = quote_asset.upper()
+
+    top_spot_pair_keys = {
+        (symbol.base_asset.upper(), symbol.quote_asset.upper())
+        for symbol in spot_selection.selected_symbols
+    }
+    perpetual_symbols = load_binance_usdm_perpetual_symbols(futures_exchange_info)
+    selected_perpetual_symbols = [
+        symbol
+        for symbol in perpetual_symbols
+        if symbol.quote_asset.upper() == target_quote_asset
+        and symbol.status == "TRADING"
+        and (symbol.base_asset.upper(), symbol.quote_asset.upper()) in top_spot_pair_keys
+    ]
+    selected_perpetual_symbols.sort(key=lambda symbol: market_cap_rank[symbol.base_asset.upper()])
+
+    selected_future_pair_keys = {
+        (symbol.base_asset.upper(), symbol.quote_asset.upper())
+        for symbol in selected_perpetual_symbols
+    }
+    missing_top_spot_pairs_without_trading_future = [
+        symbol.display_symbol
+        for symbol in spot_selection.selected_symbols
+        if (symbol.base_asset.upper(), symbol.quote_asset.upper()) not in selected_future_pair_keys
+    ]
+    return TopMarketCapUsdmSelection(
+        selected_spot_symbols=spot_selection.selected_symbols,
+        selected_perpetual_symbols=selected_perpetual_symbols,
+        missing_market_cap_symbols=spot_selection.missing_market_cap_symbols,
+        missing_top_spot_pairs_without_trading_future=missing_top_spot_pairs_without_trading_future,
+    )
+
+
+def resolve_top_market_cap_spot_universe(
+    *,
+    top_n: int,
+    quote_asset: str,
+    force_refresh_market_cap_state: bool = False,
+) -> ResolvedTopMarketCapSpotUniverse:
+    market_cap_entries = get_market_cap_entries(
+        top_n=top_n,
+        force_refresh=force_refresh_market_cap_state,
+    )
+    spot_exchange_info = fetch_binance_spot_exchange_info()
+    selection = select_top_market_cap_spot_symbols(
+        market_cap_entries=market_cap_entries,
+        quote_asset=quote_asset,
+        spot_exchange_info=spot_exchange_info,
+    )
+    return ResolvedTopMarketCapSpotUniverse(
+        market_cap_entries=market_cap_entries,
+        spot_exchange_info=spot_exchange_info,
+        selection=selection,
+    )
+
+
+def resolve_top_market_cap_usdm_universe(
+    *,
+    top_n: int,
+    quote_asset: str,
+    force_refresh_market_cap_state: bool = False,
+) -> ResolvedTopMarketCapUsdmUniverse:
+    market_cap_entries = get_market_cap_entries(
+        top_n=top_n,
+        force_refresh=force_refresh_market_cap_state,
+    )
+    spot_exchange_info = fetch_binance_spot_exchange_info()
+    futures_exchange_info = fetch_binance_usdm_futures_exchange_info()
+    selection = select_top_market_cap_usdm_perpetual_symbols(
+        market_cap_entries=market_cap_entries,
+        quote_asset=quote_asset,
+        spot_exchange_info=spot_exchange_info,
+        futures_exchange_info=futures_exchange_info,
+    )
+    return ResolvedTopMarketCapUsdmUniverse(
+        market_cap_entries=market_cap_entries,
+        spot_exchange_info=spot_exchange_info,
+        futures_exchange_info=futures_exchange_info,
+        selection=selection,
+    )
+
+
+__all__ = [
+    "AssetCategorySyncResult",
+    "ResolvedTopMarketCapSpotUniverse",
+    "ResolvedTopMarketCapUsdmUniverse",
+    "TopMarketCapSpotSelection",
+    "TopMarketCapUsdmSelection",
+    "TOP_MARKET_CAP_ASSET_CATEGORY_PREFIX",
+    "build_top_market_cap_asset_category_unique_identifier",
+    "market_cap_rank_by_symbol",
+    "resolve_top_market_cap_spot_universe",
+    "resolve_top_market_cap_usdm_universe",
+    "select_top_market_cap_spot_symbols",
+    "select_top_market_cap_usdm_perpetual_symbols",
+    "sync_top_market_cap_asset_category",
+]

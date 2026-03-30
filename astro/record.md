@@ -14,7 +14,11 @@
 
 - Asset registration helpers: `src/assets/`
 - Extractors: `src/extractors/`
-- DataNode scaffold: `src/data_nodes/`
+- DataNodes: `src/data_nodes/`
+- Binance bar support helpers: `src/binance_bars_support.py`
+- Binance raw-file location planning: `src/binance_raw_locations.py`
+- Binance raw-file mirror and download helpers: `src/binance_raw_storage.py`
+- Top-market-cap universe helpers: `src/market_universe.py`
 - Shared asset registration script and other operational entrypoints: `scripts/`
 - Optional local scratch data: `data/`
 - Dashboard scaffold: `dashboards/sample_app/`
@@ -30,6 +34,8 @@
 - Binance COIN-M perpetual and delivery futures
 - Binance website market-cap extraction for top-N symbol state stored in MainSequence Artifacts
 - Shared top-N asset registration via `scripts/register_asset.py` for spot and USDM perpetual workflows
+- Shared top-N `AssetCategory` state for spot and USDM perpetual tradable universes
+- Separate raw-file sync workflow via `scripts/sync_binance_raw_files.py` for preloading trade or kline zip files into a local or S3-compatible mirror
 
 ## Operational Notes
 

@@ -1,8 +1,6 @@
 # Binance Connectors
 
-This repository is a MainSequence project for modeling Binance market identities and preparing registration flows for Binance assets.
-
-The current implementation is focused on asset registration helpers, not on production market-data ingestion yet.
+This repository is a MainSequence project for modeling Binance market identities, registering Binance assets, and building Binance market-data DataNodes against the current MainSequence SDK.
 
 ## What Exists Today
 
@@ -12,11 +10,14 @@ The current implementation is focused on asset registration helpers, not on prod
 - Binance USD-M delivery futures
 - Binance COIN-M perpetual and delivery futures
 - A shared top-N asset registration script for spot and USD-M perpetual workflows
-- A minimal dashboard scaffold and a DataNode scaffold
+- Top-N MainSequence asset categories for the registered spot and USD-M perpetual universes
+- A Binance bar DataNode module for spot pairs and USD-M perpetuals
+- A minimal dashboard scaffold
 
 ## What Does Not Exist Yet
 
-- Production Binance DataNodes
+- A live-validated DataNode run in this repository
+- Options, USD-M delivery, and COIN-M DataNodes
 - Shared scheduled jobs in `scheduled_jobs.yaml`
 - Binance-specific dashboards beyond the scaffold app
 - A verified SDK-native instrument layer for crypto spot, options, or futures

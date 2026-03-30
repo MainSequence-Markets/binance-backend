@@ -12,16 +12,17 @@ if str(REPO_ROOT) not in sys.path:
 from src.assets import (
     build_spot_registration_plan_for_symbols,
     build_usdm_futures_registration_plan_for_symbols,
-    fetch_binance_spot_exchange_info,
-    fetch_binance_usdm_futures_exchange_info,
-    load_binance_spot_symbols,
-    load_binance_usdm_perpetual_symbols,
     register_binance_spot_assets,
     register_binance_usdm_futures_assets,
     resolve_binance_spot_registration_plan,
     resolve_binance_usdm_futures_registration_plan,
 )
-from src.extractors import get_market_cap_entries
+from src.market_universe import (
+    build_top_market_cap_asset_category_unique_identifier,
+    resolve_top_market_cap_spot_universe,
+    resolve_top_market_cap_usdm_universe,
+    sync_top_market_cap_asset_category,
+)
 
 SPOT_ASSET_CLASS = "spot"
 USDM_FUTURE_ASSET_CLASS = "usdm-future"
@@ -67,90 +68,25 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _market_cap_rank_by_symbol(market_cap_entries) -> dict[str, int]:
-    return {entry.symbol.upper(): entry.rank for entry in market_cap_entries}
-
-
-def _select_top_market_cap_spot_symbols(
-    *,
-    market_cap_entries,
-    quote_asset: str,
-    spot_exchange_info: dict,
-):
-    target_quote_asset = quote_asset.upper()
-    market_cap_rank = _market_cap_rank_by_symbol(market_cap_entries)
-    spot_symbols = load_binance_spot_symbols(spot_exchange_info)
-    selected_symbols = [
-        symbol
-        for symbol in spot_symbols
-        if symbol.quote_asset.upper() == target_quote_asset
-        and symbol.base_asset.upper() in market_cap_rank
-    ]
-    selected_symbols.sort(key=lambda symbol: market_cap_rank[symbol.base_asset.upper()])
-
-    matched_base_assets = {symbol.base_asset.upper() for symbol in selected_symbols}
-    missing_market_cap_symbols = [
-        entry.symbol
-        for entry in market_cap_entries
-        if entry.symbol.upper() not in matched_base_assets
-    ]
-    return selected_symbols, missing_market_cap_symbols
-
-
-def _select_top_market_cap_usdm_perpetual_symbols(
-    *,
-    market_cap_entries,
-    quote_asset: str,
-    spot_exchange_info: dict,
-    futures_exchange_info: dict,
-):
-    selected_spot_symbols, missing_market_cap_symbols = _select_top_market_cap_spot_symbols(
-        market_cap_entries=market_cap_entries,
-        quote_asset=quote_asset,
-        spot_exchange_info=spot_exchange_info,
+def _run_spot_registration(args) -> None:
+    category_unique_identifier = build_top_market_cap_asset_category_unique_identifier(
+        top_n=args.top_n,
+        asset_type=SPOT_ASSET_CLASS,
     )
-    market_cap_rank = _market_cap_rank_by_symbol(market_cap_entries)
-    target_quote_asset = quote_asset.upper()
-
-    top_spot_pair_keys = {
-        (symbol.base_asset.upper(), symbol.quote_asset.upper())
-        for symbol in selected_spot_symbols
-    }
-    perpetual_symbols = load_binance_usdm_perpetual_symbols(futures_exchange_info)
-    selected_perpetual_symbols = [
-        symbol
-        for symbol in perpetual_symbols
-        if symbol.quote_asset.upper() == target_quote_asset
-        and symbol.status == "TRADING"
-        and (symbol.base_asset.upper(), symbol.quote_asset.upper()) in top_spot_pair_keys
-    ]
-    selected_perpetual_symbols.sort(key=lambda symbol: market_cap_rank[symbol.base_asset.upper()])
-
-    selected_future_pair_keys = {
-        (symbol.base_asset.upper(), symbol.quote_asset.upper())
-        for symbol in selected_perpetual_symbols
-    }
-    missing_top_spot_pairs_without_trading_future = [
-        symbol.display_symbol
-        for symbol in selected_spot_symbols
-        if (symbol.base_asset.upper(), symbol.quote_asset.upper()) not in selected_future_pair_keys
-    ]
-    return (
-        selected_spot_symbols,
-        selected_perpetual_symbols,
-        missing_market_cap_symbols,
-        missing_top_spot_pairs_without_trading_future,
-    )
-
-
-def _run_spot_registration(args, market_cap_entries) -> None:
-    spot_exchange_info = fetch_binance_spot_exchange_info()
-    selected_symbols, missing_market_cap_symbols = _select_top_market_cap_spot_symbols(
-        market_cap_entries=market_cap_entries,
+    selection = resolve_top_market_cap_spot_universe(
+        top_n=args.top_n,
         quote_asset=args.quote_asset,
-        spot_exchange_info=spot_exchange_info,
+        force_refresh_market_cap_state=args.force_refresh_top_n_market_cap_state,
     )
+    selection = selection.selection
+    selected_symbols = selection.selected_symbols
+    missing_market_cap_symbols = selection.missing_market_cap_symbols
     if not selected_symbols:
+        category = sync_top_market_cap_asset_category(
+            top_n=args.top_n,
+            asset_type=SPOT_ASSET_CLASS,
+            asset_ids=[],
+        )
         print("Planned Binance SPOT registration")
         print(
             json.dumps(
@@ -158,6 +94,8 @@ def _run_spot_registration(args, market_cap_entries) -> None:
                     "asset_class": SPOT_ASSET_CLASS,
                     "requested_top_n": args.top_n,
                     "market_cap_source_refreshed": args.force_refresh_top_n_market_cap_state,
+                    "asset_category_unique_identifier": category.unique_identifier,
+                    "asset_category_asset_ids": category.asset_ids,
                     "matched_base_assets": [],
                     "missing_top_market_cap_symbols_without_spot_pair": missing_market_cap_symbols,
                     "existing_currencies": {},
@@ -188,6 +126,7 @@ def _run_spot_registration(args, market_cap_entries) -> None:
     print(json.dumps({**plan.summary(), **registration_resolution.summary()}, indent=2, sort_keys=True))
     print(f"Requested top-N market-cap assets: {args.top_n}")
     print(f"Market-cap source refreshed: {args.force_refresh_top_n_market_cap_state}")
+    print(f"Target asset category: {category_unique_identifier}")
     print(f"Matched {args.quote_asset.upper()} spot pairs: {len(plan.spot_pairs)}")
     print("Existing currencies:")
     for unique_identifier, asset_id in registration_resolution.existing_currency_ids_by_unique_identifier.items():
@@ -207,6 +146,7 @@ def _run_spot_registration(args, market_cap_entries) -> None:
                 "asset_class": SPOT_ASSET_CLASS,
                 "requested_top_n": args.top_n,
                 "market_cap_source_refreshed": args.force_refresh_top_n_market_cap_state,
+                "asset_category_unique_identifier": category_unique_identifier,
                 "matched_base_assets": matched_base_assets,
                 "missing_top_market_cap_symbols_without_spot_pair": missing_market_cap_symbols,
                 "existing_currencies": registration_resolution.existing_currency_ids_by_unique_identifier,
@@ -235,12 +175,19 @@ def _run_spot_registration(args, market_cap_entries) -> None:
         attach_pricing_details=args.attach_pricing_details,
         registration_resolution=registration_resolution,
     )
+    category = sync_top_market_cap_asset_category(
+        top_n=args.top_n,
+        asset_type=SPOT_ASSET_CLASS,
+        asset_ids=[results["spot_pairs"][spot_pair.unique_identifier].id for spot_pair in plan.spot_pairs],
+    )
     print(
         json.dumps(
             {
                 "asset_class": SPOT_ASSET_CLASS,
                 "requested_top_n": args.top_n,
                 "market_cap_source_refreshed": args.force_refresh_top_n_market_cap_state,
+                "asset_category_unique_identifier": category.unique_identifier,
+                "asset_category_asset_ids": category.asset_ids,
                 "matched_base_assets": matched_base_assets,
                 "missing_top_market_cap_symbols_without_spot_pair": missing_market_cap_symbols,
                 "resolved_currencies": {
@@ -274,22 +221,32 @@ def _run_spot_registration(args, market_cap_entries) -> None:
     )
 
 
-def _run_usdm_future_registration(args, market_cap_entries) -> None:
-    spot_exchange_info = fetch_binance_spot_exchange_info()
-    futures_exchange_info = fetch_binance_usdm_futures_exchange_info()
-    (
-        selected_spot_symbols,
-        selected_perpetual_symbols,
-        missing_market_cap_symbols,
-        missing_top_spot_pairs_without_trading_future,
-    ) = _select_top_market_cap_usdm_perpetual_symbols(
-        market_cap_entries=market_cap_entries,
+def _run_usdm_future_registration(args) -> None:
+    category_unique_identifier = build_top_market_cap_asset_category_unique_identifier(
+        top_n=args.top_n,
+        asset_type=USDM_FUTURE_ASSET_CLASS,
+    )
+    universe = resolve_top_market_cap_usdm_universe(
+        top_n=args.top_n,
         quote_asset=args.quote_asset,
-        spot_exchange_info=spot_exchange_info,
-        futures_exchange_info=futures_exchange_info,
+        force_refresh_market_cap_state=args.force_refresh_top_n_market_cap_state,
+    )
+    selection = universe.selection
+    spot_exchange_info = universe.spot_exchange_info
+    futures_exchange_info = universe.futures_exchange_info
+    selected_spot_symbols = selection.selected_spot_symbols
+    selected_perpetual_symbols = selection.selected_perpetual_symbols
+    missing_market_cap_symbols = selection.missing_market_cap_symbols
+    missing_top_spot_pairs_without_trading_future = (
+        selection.missing_top_spot_pairs_without_trading_future
     )
     if not selected_perpetual_symbols:
         matched_spot_pairs = [symbol.display_symbol for symbol in selected_spot_symbols]
+        category = sync_top_market_cap_asset_category(
+            top_n=args.top_n,
+            asset_type=USDM_FUTURE_ASSET_CLASS,
+            asset_ids=[],
+        )
         print("Planned Binance USDM futures registration")
         print(
             json.dumps(
@@ -297,6 +254,8 @@ def _run_usdm_future_registration(args, market_cap_entries) -> None:
                     "asset_class": USDM_FUTURE_ASSET_CLASS,
                     "requested_top_n": args.top_n,
                     "market_cap_source_refreshed": args.force_refresh_top_n_market_cap_state,
+                    "asset_category_unique_identifier": category.unique_identifier,
+                    "asset_category_asset_ids": category.asset_ids,
                     "matched_top_market_cap_spot_pairs": matched_spot_pairs,
                     "matched_trading_usdm_future_pairs": [],
                     "missing_top_market_cap_symbols_without_spot_pair": missing_market_cap_symbols,
@@ -336,6 +295,7 @@ def _run_usdm_future_registration(args, market_cap_entries) -> None:
     print(json.dumps({**plan.summary(), **registration_resolution.summary()}, indent=2, sort_keys=True))
     print(f"Requested top-N market-cap assets: {args.top_n}")
     print(f"Market-cap source refreshed: {args.force_refresh_top_n_market_cap_state}")
+    print(f"Target asset category: {category_unique_identifier}")
     print(f"Matched {args.quote_asset.upper()} top-market-cap spot pairs: {len(selected_spot_symbols)}")
     print(f"Matched trading USDM futures pairs: {len(selected_perpetual_symbols)}")
     print("Existing futures currencies:")
@@ -356,6 +316,7 @@ def _run_usdm_future_registration(args, market_cap_entries) -> None:
                 "asset_class": USDM_FUTURE_ASSET_CLASS,
                 "requested_top_n": args.top_n,
                 "market_cap_source_refreshed": args.force_refresh_top_n_market_cap_state,
+                "asset_category_unique_identifier": category_unique_identifier,
                 "matched_top_market_cap_spot_pairs": matched_spot_pairs,
                 "matched_trading_usdm_future_pairs": matched_future_pairs,
                 "missing_top_market_cap_symbols_without_spot_pair": missing_market_cap_symbols,
@@ -390,12 +351,22 @@ def _run_usdm_future_registration(args, market_cap_entries) -> None:
         attach_pricing_details=args.attach_pricing_details,
         registration_resolution=registration_resolution,
     )
+    category = sync_top_market_cap_asset_category(
+        top_n=args.top_n,
+        asset_type=USDM_FUTURE_ASSET_CLASS,
+        asset_ids=[
+            results["perpetuals"][perpetual.unique_identifier].id
+            for perpetual in plan.perpetuals
+        ],
+    )
     print(
         json.dumps(
             {
                 "asset_class": USDM_FUTURE_ASSET_CLASS,
                 "requested_top_n": args.top_n,
                 "market_cap_source_refreshed": args.force_refresh_top_n_market_cap_state,
+                "asset_category_unique_identifier": category.unique_identifier,
+                "asset_category_asset_ids": category.asset_ids,
                 "matched_top_market_cap_spot_pairs": matched_spot_pairs,
                 "matched_trading_usdm_future_pairs": matched_future_pairs,
                 "missing_top_market_cap_symbols_without_spot_pair": missing_market_cap_symbols,
@@ -437,16 +408,12 @@ def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    market_cap_entries = get_market_cap_entries(
-        top_n=args.top_n,
-        force_refresh=args.force_refresh_top_n_market_cap_state,
-    )
     if args.asset_class == SPOT_ASSET_CLASS:
-        _run_spot_registration(args, market_cap_entries)
+        _run_spot_registration(args)
         return
 
     if args.asset_class == USDM_FUTURE_ASSET_CLASS:
-        _run_usdm_future_registration(args, market_cap_entries)
+        _run_usdm_future_registration(args)
         return
 
     raise ValueError(f"Unsupported asset class: {args.asset_class!r}")

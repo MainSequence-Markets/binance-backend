@@ -69,7 +69,7 @@ def build_ssl_context() -> ssl.SSLContext:
     return ssl.create_default_context()
 
 
-def fetch_json(url: str, *, source_name: str) -> dict[str, Any]:
+def fetch_text(url: str, *, source_name: str) -> str:
     request = Request(url, headers={"User-Agent": DEFAULT_USER_AGENT})
     try:
         with urlopen(request, context=build_ssl_context()) as response:
@@ -77,7 +77,11 @@ def fetch_json(url: str, *, source_name: str) -> dict[str, Any]:
             content_encoding = (response.headers.get("Content-Encoding") or "").lower()
             if content_encoding == "gzip" or response_bytes[:2] == b"\x1f\x8b":
                 response_bytes = gzip.decompress(response_bytes)
-            return json.loads(response_bytes.decode("utf-8"))
+            charset = response.headers.get_content_charset("utf-8") or "utf-8"
+            try:
+                return response_bytes.decode(charset)
+            except LookupError:
+                return response_bytes.decode("utf-8")
     except HTTPError as exc:
         raise RuntimeError(f"{source_name} request failed with HTTP {exc.code}") from exc
     except URLError as exc:
@@ -89,3 +93,7 @@ def fetch_json(url: str, *, source_name: str) -> dict[str, Any]:
                 f"{env_var_list} to a trusted CA bundle."
             ) from exc
         raise RuntimeError(f"{source_name} request failed: {exc.reason}") from exc
+
+
+def fetch_json(url: str, *, source_name: str) -> dict[str, Any]:
+    return json.loads(fetch_text(url, source_name=source_name))
