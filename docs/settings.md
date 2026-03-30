@@ -44,6 +44,7 @@ The Binance bar DataNodes use `src/settings.py` for the environment-variable nam
 - `BINANCE_RAW_FILE_SPOT_DATA_PATH`: optional mirror-only override for the spot raw-file prefix
 - `BINANCE_RAW_FILE_USDM_DATA_PATH`: optional mirror-only override for the USD-M raw-file prefix
 - `BINANCE_RAW_FILE_ALLOW_PRIMARY_DOWNLOAD_ON_MISS`: whether DataNodes may fall back to Binance Vision when the mirror is missing a file
+- `BINANCE_RAW_FILE_PRINT_PROGRESS`: print raw-download progress directly to the terminal on `stderr`
 - `BINANCE_RAW_FILE_TIMEOUT_SECONDS`: download timeout for raw-file fetches
 - `BINANCE_RAW_FILE_MAX_RETRIES`: retry count for raw-file downloads
 - `BINANCE_BARS_JOBS`: max worker count for per-asset processing

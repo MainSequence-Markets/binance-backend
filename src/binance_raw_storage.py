@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 import tempfile
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -17,12 +19,16 @@ from .settings import (
     BINANCE_RAW_FILE_CACHE_DIR_ENV,
     BINANCE_RAW_FILE_MAX_RETRIES_ENV,
     BINANCE_RAW_FILE_MIRROR_ROOT_ENV,
+    BINANCE_RAW_FILE_PRINT_PROGRESS_ENV,
     BINANCE_RAW_FILE_S3_ENDPOINT_URL_ENV,
     BINANCE_RAW_FILE_TIMEOUT_SECONDS_ENV,
 )
 
 LOCAL_MIRROR_SCHEMES = {"", "file"}
 S3_MIRROR_SCHEME = "s3"
+_TERMINAL_PROGRESS_LOCK = threading.Lock()
+_UNKNOWN_LENGTH_PROGRESS_STEP_BYTES = 25 * 1024 * 1024
+_KNOWN_LENGTH_PROGRESS_STEP_RATIO = 0.10
 
 
 @dataclass
@@ -64,6 +70,21 @@ def _env_bool(name: str, default: bool) -> bool:
     if raw_value is None or raw_value.strip() == "":
         return default
     return raw_value.strip().lower() not in {"0", "false", "no", "off"}
+
+
+def _format_progress_bytes(num_bytes: int) -> str:
+    if num_bytes < 1024:
+        return f"{num_bytes} B"
+    if num_bytes < 1024 * 1024:
+        return f"{num_bytes / 1024:.1f} KiB"
+    if num_bytes < 1024 * 1024 * 1024:
+        return f"{num_bytes / (1024 * 1024):.1f} MiB"
+    return f"{num_bytes / (1024 * 1024 * 1024):.2f} GiB"
+
+
+def _print_terminal_progress(message: str) -> None:
+    with _TERMINAL_PROGRESS_LOCK:
+        print(message, file=sys.stderr, flush=True)
 
 
 def candidate_local_path(root: str, relative_path: str) -> Path:
@@ -218,18 +239,68 @@ def _download_url_to_path(
     *,
     destination: Path,
     timeout_seconds: int,
+    progress_label: str | None = None,
 ) -> None:
+    show_progress = _env_bool(BINANCE_RAW_FILE_PRINT_PROGRESS_ENV, False)
+    label = progress_label or url
     request = Request(url, headers={"User-Agent": DEFAULT_USER_AGENT})
     with urlopen(request, context=build_ssl_context(), timeout=timeout_seconds) as response:
+        total_bytes_header = response.headers.get("Content-Length")
+        total_bytes = int(total_bytes_header) if total_bytes_header and total_bytes_header.isdigit() else None
+        downloaded_bytes = 0
+        next_ratio_report = _KNOWN_LENGTH_PROGRESS_STEP_RATIO
+        next_bytes_report = _UNKNOWN_LENGTH_PROGRESS_STEP_BYTES
+        if show_progress:
+            if total_bytes is None:
+                _print_terminal_progress(f"[download] starting {label}")
+            else:
+                _print_terminal_progress(
+                    f"[download] starting {label} (total { _format_progress_bytes(total_bytes) })"
+                )
         with destination.open("wb") as handle:
             while True:
                 chunk = response.read(1024 * 1024)
                 if not chunk:
                     break
                 handle.write(chunk)
+                downloaded_bytes += len(chunk)
+                if not show_progress:
+                    continue
+                if total_bytes is not None:
+                    if total_bytes > 0 and downloaded_bytes / total_bytes >= next_ratio_report:
+                        _print_terminal_progress(
+                            "[download] "
+                            f"{label}: {_format_progress_bytes(downloaded_bytes)} / "
+                            f"{_format_progress_bytes(total_bytes)} "
+                            f"({(downloaded_bytes / total_bytes) * 100:.1f}%)"
+                        )
+                        while next_ratio_report <= downloaded_bytes / total_bytes:
+                            next_ratio_report += _KNOWN_LENGTH_PROGRESS_STEP_RATIO
+                elif downloaded_bytes >= next_bytes_report:
+                    _print_terminal_progress(
+                        f"[download] {label}: {_format_progress_bytes(downloaded_bytes)} downloaded"
+                    )
+                    while next_bytes_report <= downloaded_bytes:
+                        next_bytes_report += _UNKNOWN_LENGTH_PROGRESS_STEP_BYTES
+        if show_progress:
+            if total_bytes is None:
+                _print_terminal_progress(
+                    f"[download] completed {label}: {_format_progress_bytes(downloaded_bytes)}"
+                )
+            else:
+                _print_terminal_progress(
+                    "[download] completed "
+                    f"{label}: {_format_progress_bytes(downloaded_bytes)} / "
+                    f"{_format_progress_bytes(total_bytes)} (100.0%)"
+                )
 
 
-def _download_to_cache_or_temp(url: str, *, cache_path: Path | None) -> MaterializedRawFile:
+def _download_to_cache_or_temp(
+    url: str,
+    *,
+    cache_path: Path | None,
+    progress_label: str | None = None,
+) -> MaterializedRawFile:
     timeout_seconds = _env_int(BINANCE_RAW_FILE_TIMEOUT_SECONDS_ENV, 600)
     max_retries = _env_int(BINANCE_RAW_FILE_MAX_RETRIES_ENV, 3)
     last_error: Exception | None = None
@@ -239,14 +310,24 @@ def _download_to_cache_or_temp(url: str, *, cache_path: Path | None) -> Material
             if cache_path is not None:
                 cache_path.parent.mkdir(parents=True, exist_ok=True)
                 temp_path = cache_path.with_suffix(cache_path.suffix + ".part")
-                _download_url_to_path(url, destination=temp_path, timeout_seconds=timeout_seconds)
+                _download_url_to_path(
+                    url,
+                    destination=temp_path,
+                    timeout_seconds=timeout_seconds,
+                    progress_label=progress_label,
+                )
                 temp_path.replace(cache_path)
                 return MaterializedRawFile(path=cache_path)
 
             with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as temp_file:
                 temp_path = Path(temp_file.name)
             try:
-                _download_url_to_path(url, destination=temp_path, timeout_seconds=timeout_seconds)
+                _download_url_to_path(
+                    url,
+                    destination=temp_path,
+                    timeout_seconds=timeout_seconds,
+                    progress_label=progress_label,
+                )
             except Exception:
                 temp_path.unlink(missing_ok=True)
                 raise
@@ -270,8 +351,8 @@ def _download_to_cache_or_temp(url: str, *, cache_path: Path | None) -> Material
     raise RuntimeError(f"Failed to download Binance raw file from {url}: {last_error}") from last_error
 
 
-def download_url_to_temp(url: str) -> MaterializedRawFile:
-    return _download_to_cache_or_temp(url, cache_path=None)
+def download_url_to_temp(url: str, *, progress_label: str | None = None) -> MaterializedRawFile:
+    return _download_to_cache_or_temp(url, cache_path=None, progress_label=progress_label)
 
 
 def materialize_raw_zip_file(
@@ -306,7 +387,11 @@ def materialize_raw_zip_file(
             for candidate_relative_path in mirror_relative_paths:
                 mirror_url = candidate_remote_url(mirror_root, candidate_relative_path)
                 try:
-                    return _download_to_cache_or_temp(mirror_url, cache_path=cache_path)
+                    return _download_to_cache_or_temp(
+                        mirror_url,
+                        cache_path=cache_path,
+                        progress_label=candidate_relative_path,
+                    )
                 except MissingRawFile:
                     logger.debug("Mirror miss for %s", mirror_url)
         elif parsed.scheme == S3_MIRROR_SCHEME:
@@ -333,7 +418,11 @@ def materialize_raw_zip_file(
         if not allow_primary_download_on_miss:
             raise MissingRawFile(relative_path)
 
-    return _download_to_cache_or_temp(primary_url, cache_path=cache_path)
+    return _download_to_cache_or_temp(
+        primary_url,
+        cache_path=cache_path,
+        progress_label=relative_path,
+    )
 
 
 def sync_raw_location_to_mirror(
@@ -358,7 +447,10 @@ def sync_raw_location_to_mirror(
 
     upload_paths = target_paths
 
-    downloaded = download_url_to_temp(location.primary_url)
+    downloaded = download_url_to_temp(
+        location.primary_url,
+        progress_label=location.relative_path,
+    )
     try:
         for relative_path in upload_paths:
             store_file_in_mirror(

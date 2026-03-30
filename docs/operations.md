@@ -87,15 +87,18 @@ To refresh the market-cap state artifact from Binance before registration:
 - When the MainSequence SDK returns market-cap artifact content as a signed HTTP(S) URL instead of inline CSV text, the extractor downloads the referenced file before parsing it.
 - The market-cap artifact is the ranking snapshot. The top-N asset categories are the current registered-universe pointers built from that snapshot after market-specific filtering.
 - `scripts/sync_binance_raw_files.py` downloads raw Binance trade or kline zip files and stores them in a local or S3-compatible mirror without running a DataNode.
+- The sync script now emits MainSequence logger progress for resolved symbols, per-file sync start, per-file completion, and failures, so long runs show which assets are being processed before the final JSON summary is printed.
 - The sync script now defaults to trade files, and kline mode defaults to `--frequency-id 1d`.
 - When `scripts/sync_binance_raw_files.py` is run without `--symbols`, it resolves symbols from the persisted top-N market-cap workflow instead of requiring a manual symbol list.
-- The sync script now defaults to `--asset-class both`, `--top-n 100`, `--start-date 2018-01-01`, and `--end-date <today>`. Use `--asset-class spot` or `--asset-class usdm-future` to limit the sync to one market family.
+- The sync script now defaults to `--asset-class both`, `--top-n 100`, `--start-date 2018-01-01`, and `--end-date <yesterday UTC>`. Use `--asset-class spot` or `--asset-class usdm-future` to limit the sync to one market family.
 - In no-symbol mode, the sync script uses the same `quote_asset`, market-cap artifact, and Binance exchange-info filtering rules as the shared top-N registration and daily trade-bar runner paths.
 - The Binance bar DataNodes read raw Binance Vision zip files and can be pointed at a local or remote raw-file mirror through `BINANCE_RAW_FILE_MIRROR_ROOT` so large files do not have to be re-downloaded from Binance for every workflow.
 - Native `s3://...` mirrors are supported through the optional `s3` extra and `BINANCE_RAW_FILE_S3_ENDPOINT_URL` for MinIO-style endpoint overrides.
 - `BINANCE_RAW_FILE_SPOT_DATA_PATH` and `BINANCE_RAW_FILE_USDM_DATA_PATH` let the mirror use deployment-specific prefixes while the node logic keeps the same symbol/date conventions.
 - Those prefix overrides do not change the upstream Binance Vision download URL, which always stays on the canonical `data/spot/...` or `data/futures/um/...` path.
+- Set `BINANCE_RAW_FILE_PRINT_PROGRESS=true` to print raw-download progress directly to the terminal on `stderr`; the final JSON summary still stays on `stdout`.
 - The sync script writes the existing flat mirror key under those prefixes by filename, while the DataNode read path still accepts both the flat mirror key and the nested Binance Vision-style fallback.
+- If Binance has not published a requested raw zip yet, the sync script now marks that file as `skipped_missing` and continues with the rest of the run instead of aborting the full batch.
 - Under those prefixes, the mirror can either keep files flat by filename or preserve the canonical Binance Vision nested layout; the node now tries the flat path first, then the nested path, before falling back to Binance Vision.
 - The bar DataNodes also support `BINANCE_RAW_FILE_CACHE_DIR` for local zip-file reuse across runs.
 - `BINANCE_RAW_FILE_ALLOW_PRIMARY_DOWNLOAD_ON_MISS` controls whether a DataNode may fall back to Binance Vision when the configured mirror is missing a file. Leave it enabled for development; disable it when the separate raw-file sync process is the required ingestion path.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import io
 import os
 import unittest
 from pathlib import Path
@@ -9,6 +10,7 @@ from unittest.mock import patch
 
 import pandas as pd
 
+import src.binance_raw_storage as raw_storage
 from src.binance_raw_locations import SPOT_SOURCE_KIND, TradeProcessingChunk, trade_relative_location
 from src.binance_raw_storage import (
     MaterializedRawFile,
@@ -19,6 +21,7 @@ from src.binance_raw_storage import (
 from src.settings import (
     BINANCE_RAW_FILE_ALLOW_PRIMARY_DOWNLOAD_ON_MISS_ENV,
     BINANCE_RAW_FILE_MIRROR_ROOT_ENV,
+    BINANCE_RAW_FILE_PRINT_PROGRESS_ENV,
     BINANCE_RAW_FILE_SPOT_DATA_PATH_ENV,
 )
 
@@ -161,6 +164,50 @@ class BinanceRawStorageTests(unittest.TestCase):
             self.assertEqual(result.uploaded_paths, (location.mirror_relative_paths[0],))
             self.assertTrue(flat_path.exists())
             self.assertEqual(flat_path.read_bytes(), b"payload")
+
+    def test_download_url_to_path_can_print_terminal_progress(self) -> None:
+        class _FakeResponse:
+            def __init__(self, payload: bytes):
+                self._stream = io.BytesIO(payload)
+                self.headers = {"Content-Length": str(len(payload))}
+
+            def read(self, size: int = -1) -> bytes:
+                return self._stream.read(size)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb) -> bool:
+                del exc_type, exc, tb
+                return False
+
+        payload = b"x" * (2 * 1024 * 1024)
+        with TemporaryDirectory() as temp_dir:
+            destination = Path(temp_dir) / "BTCUSDT-trades-2025-08.zip"
+            with patch.dict(
+                os.environ,
+                {BINANCE_RAW_FILE_PRINT_PROGRESS_ENV: "true"},
+                clear=False,
+            ), patch(
+                "src.binance_raw_storage.urlopen",
+                return_value=_FakeResponse(payload),
+            ), patch(
+                "src.binance_raw_storage.sys.stderr",
+                new_callable=io.StringIO,
+            ) as stderr:
+                raw_storage._download_url_to_path(
+                    "https://example.com/BTCUSDT-trades-2025-08.zip",
+                    destination=destination,
+                    timeout_seconds=1,
+                    progress_label="data/spot/monthly/trades/BTCUSDT/BTCUSDT-trades-2025-08.zip",
+                )
+
+            output = stderr.getvalue()
+            self.assertIn("[download] starting", output)
+            self.assertIn("BTCUSDT-trades-2025-08.zip", output)
+            self.assertIn("[download] completed", output)
+            self.assertTrue(destination.exists())
+            self.assertEqual(destination.read_bytes(), payload)
 
 
 if __name__ == "__main__":

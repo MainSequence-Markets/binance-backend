@@ -29,6 +29,7 @@ def _load_repo_env() -> None:
 
 _load_repo_env()
 
+from mainsequence import logger
 from src.binance_raw_locations import (
     SPOT_SOURCE_KIND,
     USDM_PERPETUAL_SOURCE_KIND,
@@ -39,7 +40,7 @@ from src.binance_raw_locations import (
     trade_processing_chunks,
     trade_relative_location,
 )
-from src.binance_raw_storage import sync_raw_location_to_mirror
+from src.binance_raw_storage import MissingRawFile, sync_raw_location_to_mirror
 from src.market_universe import (
     resolve_top_market_cap_spot_universe,
     resolve_top_market_cap_usdm_universe,
@@ -65,8 +66,27 @@ class AssetClassSymbolSelection:
     selection_summary: dict[str, object]
 
 
+def _log_symbol_selection(
+    *,
+    asset_class: str,
+    selection_source: str,
+    symbols: list[str],
+    top_n: int | None = None,
+    quote_asset: str | None = None,
+) -> None:
+    logger.info(
+        "Resolved raw sync symbols",
+        asset_class=asset_class,
+        selection_source=selection_source,
+        symbol_count=len(symbols),
+        symbols=symbols,
+        top_n=top_n,
+        quote_asset=quote_asset,
+    )
+
+
 def _default_end_date() -> str:
-    return dt.datetime.now(UTC).date().isoformat()
+    return (dt.datetime.now(UTC).date() - dt.timedelta(days=1)).isoformat()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -183,6 +203,12 @@ def _resolve_asset_class_symbols(args) -> list[AssetClassSymbolSelection]:
         explicit_symbols = _dedupe_preserve_order(
             [normalize_binance_symbol_input(symbol) for symbol in args.symbols]
         )
+        for asset_class in requested_asset_classes:
+            _log_symbol_selection(
+                asset_class=asset_class,
+                selection_source="explicit_symbols",
+                symbols=explicit_symbols,
+            )
         return [
             AssetClassSymbolSelection(
                 asset_class=asset_class,
@@ -228,6 +254,13 @@ def _resolve_asset_class_symbols(args) -> list[AssetClassSymbolSelection]:
                 },
             )
         )
+        _log_symbol_selection(
+            asset_class=SPOT_ASSET_CLASS,
+            selection_source="top_n_market_cap",
+            symbols=spot_symbols,
+            top_n=args.top_n,
+            quote_asset=args.quote_asset.upper(),
+        )
 
     if USDM_FUTURE_ASSET_CLASS in requested_asset_classes:
         usdm_universe = resolve_top_market_cap_usdm_universe(
@@ -267,6 +300,13 @@ def _resolve_asset_class_symbols(args) -> list[AssetClassSymbolSelection]:
                     "symbols": usdm_symbols,
                 },
             )
+        )
+        _log_symbol_selection(
+            asset_class=USDM_FUTURE_ASSET_CLASS,
+            selection_source="top_n_market_cap",
+            symbols=usdm_symbols,
+            top_n=args.top_n,
+            quote_asset=args.quote_asset.upper(),
         )
 
     return selections
@@ -328,14 +368,66 @@ def _build_locations(args) -> tuple[list[dict[str, str]], list[AssetClassSymbolS
 def _sync_item(item: dict[str, str], *, destination_root: str) -> dict:
     from src.binance_raw_locations import BinanceRawLocation
 
+    logger.info(
+        "Starting raw file sync",
+        asset_class=item["asset_class"],
+        symbol=item["symbol"],
+        relative_path=item["relative_path"],
+        primary_url=item["primary_url"],
+        destination_root=destination_root,
+    )
     location = BinanceRawLocation(
         relative_path=item["relative_path"],
         primary_url=item["primary_url"],
         csv_filename=Path(item["relative_path"]).name.replace(".zip", ".csv"),
         mirror_relative_paths=tuple(item["mirror_relative_paths"]),
     )
-    result = sync_raw_location_to_mirror(
-        location=location,
+    try:
+        result = sync_raw_location_to_mirror(
+            location=location,
+            destination_root=destination_root,
+        )
+    except MissingRawFile:
+        target_path = (
+            location.mirror_relative_paths[0]
+            if location.mirror_relative_paths
+            else location.relative_path
+        )
+        logger.warning(
+            "Skipping missing Binance raw file",
+            asset_class=item["asset_class"],
+            symbol=item["symbol"],
+            relative_path=item["relative_path"],
+            primary_url=item["primary_url"],
+            destination_root=destination_root,
+        )
+        return {
+            "asset_class": item["asset_class"],
+            "symbol": item["symbol"],
+            "relative_path": item["relative_path"],
+            "status": "skipped_missing",
+            "uploaded_paths": [],
+            "skipped_paths": [],
+            "target_paths": [target_path],
+        }
+    except Exception:
+        logger.exception(
+            "Raw file sync failed",
+            asset_class=item["asset_class"],
+            symbol=item["symbol"],
+            relative_path=item["relative_path"],
+            primary_url=item["primary_url"],
+            destination_root=destination_root,
+        )
+        raise
+    logger.info(
+        "Completed raw file sync",
+        asset_class=item["asset_class"],
+        symbol=item["symbol"],
+        relative_path=item["relative_path"],
+        status=result.status,
+        uploaded_paths=list(result.uploaded_paths),
+        skipped_paths=list(result.skipped_paths),
         destination_root=destination_root,
     )
     return {
@@ -383,7 +475,24 @@ def main(argv: list[str] | None = None) -> int:
         "planned_files": len(items),
     }
 
+    logger.info(
+        "Prepared Binance raw sync plan",
+        requested_asset_class=args.asset_class,
+        resolved_asset_classes=summary["resolved_asset_classes"],
+        data_kind=args.data_kind,
+        destination_root=args.destination_root,
+        frequency_id=frequency_id,
+        start_date=args.start_date,
+        end_date=args.end_date,
+        planned_files=len(items),
+        max_workers=max(1, args.max_workers),
+    )
+
     if args.dry_run:
+        logger.info(
+            "Dry-run only; no raw files will be downloaded or uploaded",
+            planned_files=len(items),
+        )
         summary["items"] = items
         print(json.dumps(summary, indent=2, sort_keys=True))
         return 0
@@ -404,7 +513,18 @@ def main(argv: list[str] | None = None) -> int:
     summary["skipped_existing_files"] = sum(
         1 for result in results if result["status"] == "skipped_existing"
     )
+    summary["skipped_missing_files"] = sum(
+        1 for result in results if result["status"] == "skipped_missing"
+    )
     summary["results"] = results
+    logger.info(
+        "Completed Binance raw sync run",
+        uploaded_files=summary["uploaded_files"],
+        skipped_existing_files=summary["skipped_existing_files"],
+        skipped_missing_files=summary["skipped_missing_files"],
+        total_files=len(results),
+        destination_root=args.destination_root,
+    )
     print(json.dumps(summary, indent=2, sort_keys=True))
     return 0
 

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import datetime as dt
 import importlib.util
+import io
+import json
 import sys
 import types
 import unittest
@@ -48,7 +50,10 @@ class SyncBinanceRawFilesScriptTests(unittest.TestCase):
         self.assertEqual(args.top_n, self.script.DEFAULT_TOP_N)
         self.assertEqual(args.quote_asset, self.script.DEFAULT_QUOTE_ASSET)
         self.assertEqual(args.start_date, self.script.DEFAULT_START_DATE)
-        self.assertEqual(args.end_date, dt.datetime.now(dt.timezone.utc).date().isoformat())
+        self.assertEqual(
+            args.end_date,
+            (dt.datetime.now(dt.timezone.utc).date() - dt.timedelta(days=1)).isoformat(),
+        )
         self.assertIsNone(args.frequency_id)
 
     def test_build_locations_uses_explicit_symbols_for_both_asset_classes(self) -> None:
@@ -72,7 +77,8 @@ class SyncBinanceRawFilesScriptTests(unittest.TestCase):
             ]
         )
 
-        items, selections = self.script._build_locations(args)
+        with patch.object(self.script, "logger"):
+            items, selections = self.script._build_locations(args)
 
         self.assertEqual(
             [selection.asset_class for selection in selections],
@@ -124,7 +130,8 @@ class SyncBinanceRawFilesScriptTests(unittest.TestCase):
             "resolve_top_market_cap_usdm_universe",
             return_value=usdm_universe,
         ) as resolve_usdm_mock:
-            selections = self.script._resolve_asset_class_symbols(args)
+            with patch.object(self.script, "logger"):
+                selections = self.script._resolve_asset_class_symbols(args)
 
         self.assertEqual(
             [selection.asset_class for selection in selections],
@@ -164,7 +171,8 @@ class SyncBinanceRawFilesScriptTests(unittest.TestCase):
         )
 
         self.assertEqual(self.script._resolved_frequency_id(args), self.script.DEFAULT_KLINE_FREQUENCY_ID)
-        items, _ = self.script._build_locations(args)
+        with patch.object(self.script, "logger"):
+            items, _ = self.script._build_locations(args)
 
         self.assertEqual(len(items), 1)
         self.assertEqual(
@@ -175,6 +183,136 @@ class SyncBinanceRawFilesScriptTests(unittest.TestCase):
             items[0]["primary_url"],
             "https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/1d/BTCUSDT-1d-2024-01.zip",
         )
+
+    def test_sync_item_logs_asset_context(self) -> None:
+        sync_result = types.SimpleNamespace(
+            status="uploaded",
+            uploaded_paths=("binance/spot/BTCUSDT-trades-2025-08.zip",),
+            skipped_paths=(),
+            target_paths=("binance/spot/BTCUSDT-trades-2025-08.zip",),
+        )
+        item = {
+            "asset_class": self.script.SPOT_ASSET_CLASS,
+            "symbol": "BTCUSDT",
+            "relative_path": "data/spot/monthly/trades/BTCUSDT/BTCUSDT-trades-2025-08.zip",
+            "primary_url": "https://data.binance.vision/data/spot/monthly/trades/BTCUSDT/BTCUSDT-trades-2025-08.zip",
+            "mirror_relative_paths": (
+                "binance/spot/BTCUSDT-trades-2025-08.zip",
+                "binance/spot/monthly/trades/BTCUSDT/BTCUSDT-trades-2025-08.zip",
+            ),
+        }
+
+        with patch.object(
+            self.script,
+            "sync_raw_location_to_mirror",
+            return_value=sync_result,
+        ) as sync_mock, patch.object(self.script, "logger") as logger_mock:
+            result = self.script._sync_item(item, destination_root="/tmp/binance-raw")
+
+        self.assertEqual(result["status"], "uploaded")
+        sync_mock.assert_called_once()
+        self.assertEqual(logger_mock.info.call_count, 2)
+        start_call = logger_mock.info.call_args_list[0]
+        finish_call = logger_mock.info.call_args_list[1]
+        self.assertEqual(start_call.args[0], "Starting raw file sync")
+        self.assertEqual(start_call.kwargs["asset_class"], self.script.SPOT_ASSET_CLASS)
+        self.assertEqual(start_call.kwargs["symbol"], "BTCUSDT")
+        self.assertEqual(finish_call.args[0], "Completed raw file sync")
+        self.assertEqual(finish_call.kwargs["status"], "uploaded")
+
+    def test_sync_item_skips_missing_raw_file(self) -> None:
+        item = {
+            "asset_class": self.script.SPOT_ASSET_CLASS,
+            "symbol": "BTCUSDT",
+            "relative_path": "data/spot/daily/trades/BTCUSDT/BTCUSDT-trades-2026-03-30.zip",
+            "primary_url": "https://data.binance.vision/data/spot/daily/trades/BTCUSDT/BTCUSDT-trades-2026-03-30.zip",
+            "mirror_relative_paths": (
+                "binance/spot/BTCUSDT-trades-2026-03-30.zip",
+                "binance/spot/daily/trades/BTCUSDT/BTCUSDT-trades-2026-03-30.zip",
+            ),
+        }
+
+        with patch.object(
+            self.script,
+            "sync_raw_location_to_mirror",
+            side_effect=self.script.MissingRawFile(item["primary_url"]),
+        ), patch.object(self.script, "logger") as logger_mock:
+            result = self.script._sync_item(item, destination_root="/tmp/binance-raw")
+
+        self.assertEqual(result["status"], "skipped_missing")
+        self.assertEqual(result["uploaded_paths"], [])
+        self.assertEqual(result["target_paths"], ["binance/spot/BTCUSDT-trades-2026-03-30.zip"])
+        logger_mock.warning.assert_called_once()
+
+    def test_main_continues_when_one_raw_file_is_missing(self) -> None:
+        items = [
+            {
+                "asset_class": self.script.SPOT_ASSET_CLASS,
+                "symbol": "BTCUSDT",
+                "relative_path": "data/spot/daily/trades/BTCUSDT/BTCUSDT-trades-2026-03-30.zip",
+                "primary_url": "https://data.binance.vision/data/spot/daily/trades/BTCUSDT/BTCUSDT-trades-2026-03-30.zip",
+                "mirror_relative_paths": (
+                    "binance/spot/BTCUSDT-trades-2026-03-30.zip",
+                    "binance/spot/daily/trades/BTCUSDT/BTCUSDT-trades-2026-03-30.zip",
+                ),
+            },
+            {
+                "asset_class": self.script.SPOT_ASSET_CLASS,
+                "symbol": "ETHUSDT",
+                "relative_path": "data/spot/monthly/trades/ETHUSDT/ETHUSDT-trades-2026-02.zip",
+                "primary_url": "https://data.binance.vision/data/spot/monthly/trades/ETHUSDT/ETHUSDT-trades-2026-02.zip",
+                "mirror_relative_paths": (
+                    "binance/spot/ETHUSDT-trades-2026-02.zip",
+                    "binance/spot/monthly/trades/ETHUSDT/ETHUSDT-trades-2026-02.zip",
+                ),
+            },
+        ]
+        selection = types.SimpleNamespace(
+            asset_class=self.script.SPOT_ASSET_CLASS,
+            symbols=["BTCUSDT", "ETHUSDT"],
+            selection_summary={
+                "asset_class": self.script.SPOT_ASSET_CLASS,
+                "selection_source": "explicit_symbols",
+                "symbols": ["BTCUSDT", "ETHUSDT"],
+            },
+        )
+        uploaded_result = types.SimpleNamespace(
+            status="uploaded",
+            uploaded_paths=("binance/spot/ETHUSDT-trades-2026-02.zip",),
+            skipped_paths=(),
+            target_paths=("binance/spot/ETHUSDT-trades-2026-02.zip",),
+        )
+
+        stdout = io.StringIO()
+        with patch.object(
+            self.script,
+            "_build_locations",
+            return_value=(items, [selection]),
+        ), patch.object(
+            self.script,
+            "sync_raw_location_to_mirror",
+            side_effect=[
+                self.script.MissingRawFile(items[0]["primary_url"]),
+                uploaded_result,
+            ],
+        ), patch.object(self.script, "logger"), patch("sys.stdout", stdout):
+            exit_code = self.script.main(
+                [
+                    "--symbols",
+                    "BTCUSDT",
+                    "ETHUSDT",
+                    "--destination-root",
+                    "/tmp/binance-raw",
+                    "--max-workers",
+                    "1",
+                ]
+            )
+
+        summary = json.loads(stdout.getvalue())
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(summary["uploaded_files"], 1)
+        self.assertEqual(summary["skipped_missing_files"], 1)
+        self.assertEqual(len(summary["results"]), 2)
 
 
 if __name__ == "__main__":

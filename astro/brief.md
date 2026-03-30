@@ -16,6 +16,8 @@ Document the Binance connector project clearly enough that another engineer can 
 - Rebuild the legacy Binance time-series DataNodes from the older `data-connectors` checkout into the current config-driven `DataNode` architecture, while keeping raw-file persistence configurable through environment-driven cache and mirror endpoints.
 - Split raw-file location planning and raw-file mirror I/O away from the bar-transformation path so raw ingestion can run separately from DataNode execution.
 - Add a raw-file sync script that downloads Binance trade or kline zip files and stores them in a local or S3-compatible mirror without running a DataNode, including a no-symbol mode that resolves the top-N spot and USDM futures universes automatically.
+- Add MainSequence logger progress output to the raw-file sync script so runs show which asset classes, symbols, and raw files are being processed.
+- Add an env-driven terminal progress mode for raw downloads so operators can watch file-level download progress directly on `stderr` without relying on MainSequence logger output.
 - Add a daily trade-bar runner script that selects the top market-cap spot or USDM universe, builds the `1d` trade-bar DataNode config, and runs one update cycle.
 
 ## Acceptance Criteria
@@ -31,7 +33,9 @@ Document the Binance connector project clearly enough that another engineer can 
 - The project contains first-pass Binance bar DataNodes with `DataNodeConfiguration`, explicit asset-universe handling from MainSequence asset categories plus persisted Binance asset metadata, production metadata methods, and configurable raw-file cache or mirror settings.
 - The Binance bar DataNode outputs follow the current MainSequence DataFrame contract: `time_index` stays on the index as `datetime64[ns, UTC]`, and timestamp payload fields such as `open_time` are stored as numeric `int64` epoch values instead of datetime payload columns.
 - The project separates raw-file path planning and mirror I/O from the bar-building helpers so DataNode failures are not coupled to bulk raw-file ingestion concerns.
-- The project contains a script that can sync Binance raw trade or kline zip files into a local or S3-compatible mirror independently from any DataNode run, defaulting to the top-N spot and USDM futures universes from `2018-01-01` through today when `--symbols` is not provided.
+- The project contains a script that can sync Binance raw trade or kline zip files into a local or S3-compatible mirror independently from any DataNode run, defaulting to the top-N spot and USDM futures universes from `2018-01-01` through yesterday UTC when `--symbols` is not provided.
+- The raw-file sync script emits MainSequence logger progress that shows the resolved asset classes and symbols plus per-file sync start and completion state.
+- The raw-file download path also supports `BINANCE_RAW_FILE_PRINT_PROGRESS=true`, which prints byte-level download progress to `stderr` while preserving the final machine-readable JSON summary on `stdout`.
 - The project contains a script that builds and runs a daily trade-bar DataNode for the top-market-cap spot or USDM universe using the registered Binance assets.
 
 ## Out of Scope
