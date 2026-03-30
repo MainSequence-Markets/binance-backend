@@ -19,6 +19,7 @@ from src.binance_raw_storage import (
 from src.settings import (
     BINANCE_RAW_FILE_ALLOW_PRIMARY_DOWNLOAD_ON_MISS_ENV,
     BINANCE_RAW_FILE_MIRROR_ROOT_ENV,
+    BINANCE_RAW_FILE_SPOT_DATA_PATH_ENV,
 )
 
 
@@ -43,6 +44,31 @@ class BinanceRawStorageTests(unittest.TestCase):
             location.mirror_relative_paths,
             (
                 f"{root}/{filename}",
+                location.relative_path,
+            ),
+        )
+
+    def test_trade_location_keeps_primary_url_canonical_when_mirror_prefix_is_overridden(self) -> None:
+        with patch.dict(
+            os.environ,
+            {BINANCE_RAW_FILE_SPOT_DATA_PATH_ENV: "binance/spot"},
+            clear=False,
+        ):
+            location = self._trade_location(date="2025-08-01", is_daily=False)
+
+        self.assertEqual(
+            location.relative_path,
+            "data/spot/monthly/trades/BTCUSDT/BTCUSDT-trades-2025-08.zip",
+        )
+        self.assertEqual(
+            location.primary_url,
+            "https://data.binance.vision/data/spot/monthly/trades/BTCUSDT/BTCUSDT-trades-2025-08.zip",
+        )
+        self.assertEqual(
+            location.mirror_relative_paths,
+            (
+                "binance/spot/BTCUSDT-trades-2025-08.zip",
+                "binance/spot/monthly/trades/BTCUSDT/BTCUSDT-trades-2025-08.zip",
                 location.relative_path,
             ),
         )

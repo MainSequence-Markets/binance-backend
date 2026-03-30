@@ -94,6 +94,7 @@ To refresh the market-cap state artifact from Binance before registration:
 - The Binance bar DataNodes read raw Binance Vision zip files and can be pointed at a local or remote raw-file mirror through `BINANCE_RAW_FILE_MIRROR_ROOT` so large files do not have to be re-downloaded from Binance for every workflow.
 - Native `s3://...` mirrors are supported through the optional `s3` extra and `BINANCE_RAW_FILE_S3_ENDPOINT_URL` for MinIO-style endpoint overrides.
 - `BINANCE_RAW_FILE_SPOT_DATA_PATH` and `BINANCE_RAW_FILE_USDM_DATA_PATH` let the mirror use deployment-specific prefixes while the node logic keeps the same symbol/date conventions.
+- Those prefix overrides do not change the upstream Binance Vision download URL, which always stays on the canonical `data/spot/...` or `data/futures/um/...` path.
 - The sync script writes the existing flat mirror key under those prefixes by filename, while the DataNode read path still accepts both the flat mirror key and the nested Binance Vision-style fallback.
 - Under those prefixes, the mirror can either keep files flat by filename or preserve the canonical Binance Vision nested layout; the node now tries the flat path first, then the nested path, before falling back to Binance Vision.
 - The bar DataNodes also support `BINANCE_RAW_FILE_CACHE_DIR` for local zip-file reuse across runs.

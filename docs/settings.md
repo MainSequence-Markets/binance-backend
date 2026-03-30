@@ -41,8 +41,8 @@ The Binance bar DataNodes use `src/settings.py` for the environment-variable nam
 - `BINANCE_RAW_FILE_CACHE_DIR`: optional local cache root for downloaded Binance Vision zip files
 - `BINANCE_RAW_FILE_MIRROR_ROOT`: optional raw-file mirror root; can be a local path, `file://` path, `http(s)://` root, or `s3://bucket[/prefix]` root
 - `BINANCE_RAW_FILE_S3_ENDPOINT_URL`: optional endpoint override for S3-compatible backends such as MinIO
-- `BINANCE_RAW_FILE_SPOT_DATA_PATH`: optional override for the spot raw-file prefix
-- `BINANCE_RAW_FILE_USDM_DATA_PATH`: optional override for the USD-M raw-file prefix
+- `BINANCE_RAW_FILE_SPOT_DATA_PATH`: optional mirror-only override for the spot raw-file prefix
+- `BINANCE_RAW_FILE_USDM_DATA_PATH`: optional mirror-only override for the USD-M raw-file prefix
 - `BINANCE_RAW_FILE_ALLOW_PRIMARY_DOWNLOAD_ON_MISS`: whether DataNodes may fall back to Binance Vision when the mirror is missing a file
 - `BINANCE_RAW_FILE_TIMEOUT_SECONDS`: download timeout for raw-file fetches
 - `BINANCE_RAW_FILE_MAX_RETRIES`: retry count for raw-file downloads

@@ -169,7 +169,11 @@ class SyncBinanceRawFilesScriptTests(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertEqual(
             items[0]["relative_path"],
-            "binance/spot/monthly/klines/BTCUSDT/1d/BTCUSDT-1d-2024-01.zip",
+            "data/spot/monthly/klines/BTCUSDT/1d/BTCUSDT-1d-2024-01.zip",
+        )
+        self.assertEqual(
+            items[0]["primary_url"],
+            "https://data.binance.vision/data/spot/monthly/klines/BTCUSDT/1d/BTCUSDT-1d-2024-01.zip",
         )
 
 

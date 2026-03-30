@@ -172,6 +172,20 @@ def _raw_data_path(env_name: str, default: str) -> str:
     return raw_value.strip().strip("/")
 
 
+def _canonical_data_path(source_kind: str) -> str:
+    return (
+        BINANCE_VISION_SPOT_DATA_PATH
+        if source_kind == SPOT_SOURCE_KIND
+        else BINANCE_VISION_USDM_DATA_PATH
+    )
+
+
+def _mirror_data_path(source_kind: str) -> str:
+    if source_kind == SPOT_SOURCE_KIND:
+        return _raw_data_path(BINANCE_RAW_FILE_SPOT_DATA_PATH_ENV, BINANCE_VISION_SPOT_DATA_PATH)
+    return _raw_data_path(BINANCE_RAW_FILE_USDM_DATA_PATH_ENV, BINANCE_VISION_USDM_DATA_PATH)
+
+
 def _first_of_month(ts: pd.Timestamp) -> pd.Timestamp:
     return ts.replace(day=1)
 
@@ -935,20 +949,23 @@ def _trade_relative_location(
     binding: BinanceAssetBinding,
     chunk: _TradeProcessingChunk,
 ) -> _BinanceRawLocation:
-    root = (
-        _raw_data_path(BINANCE_RAW_FILE_SPOT_DATA_PATH_ENV, BINANCE_VISION_SPOT_DATA_PATH)
-        if binding.source_kind == SPOT_SOURCE_KIND
-        else _raw_data_path(BINANCE_RAW_FILE_USDM_DATA_PATH_ENV, BINANCE_VISION_USDM_DATA_PATH)
-    )
+    canonical_root = _canonical_data_path(binding.source_kind)
+    mirror_root = _mirror_data_path(binding.source_kind)
     folder = "daily" if chunk.is_daily else "monthly"
     date_token = chunk.date.strftime("%Y-%m-%d" if chunk.is_daily else "%Y-%m")
     filename = f"{binding.binance_symbol}-trades-{date_token}.zip"
-    relative_path = f"{root}/{folder}/trades/{binding.binance_symbol}/{filename}"
+    relative_path = f"{canonical_root}/{folder}/trades/{binding.binance_symbol}/{filename}"
     return _BinanceRawLocation(
         relative_path=relative_path,
         primary_url=f"{BINANCE_VISION_BASE_URL}/{relative_path}",
         csv_filename=filename.replace(".zip", ".csv"),
-        mirror_relative_paths=_dedupe_paths([f"{root}/{filename}", relative_path]),
+        mirror_relative_paths=_dedupe_paths(
+            [
+                f"{mirror_root}/{filename}",
+                f"{mirror_root}/{folder}/trades/{binding.binance_symbol}/{filename}",
+                relative_path,
+            ]
+        ),
     )
 
 
@@ -960,22 +977,25 @@ def _kline_relative_location(
 ) -> _BinanceRawLocation:
     normalized_frequency = _normalize_frequency_id(frequency_id)
     is_daily = normalized_frequency != "1d"
-    root = (
-        _raw_data_path(BINANCE_RAW_FILE_SPOT_DATA_PATH_ENV, BINANCE_VISION_SPOT_DATA_PATH)
-        if binding.source_kind == SPOT_SOURCE_KIND
-        else _raw_data_path(BINANCE_RAW_FILE_USDM_DATA_PATH_ENV, BINANCE_VISION_USDM_DATA_PATH)
-    )
+    canonical_root = _canonical_data_path(binding.source_kind)
+    mirror_root = _mirror_data_path(binding.source_kind)
     folder = "daily" if is_daily else "monthly"
     date_token = chunk_date.strftime("%Y-%m-%d" if is_daily else "%Y-%m")
     filename = f"{binding.binance_symbol}-{normalized_frequency}-{date_token}.zip"
     relative_path = (
-        f"{root}/{folder}/klines/{binding.binance_symbol}/{normalized_frequency}/{filename}"
+        f"{canonical_root}/{folder}/klines/{binding.binance_symbol}/{normalized_frequency}/{filename}"
     )
     return _BinanceRawLocation(
         relative_path=relative_path,
         primary_url=f"{BINANCE_VISION_BASE_URL}/{relative_path}",
         csv_filename=filename.replace(".zip", ".csv"),
-        mirror_relative_paths=_dedupe_paths([f"{root}/{filename}", relative_path]),
+        mirror_relative_paths=_dedupe_paths(
+            [
+                f"{mirror_root}/{filename}",
+                f"{mirror_root}/{folder}/klines/{binding.binance_symbol}/{normalized_frequency}/{filename}",
+                relative_path,
+            ]
+        ),
     )
 
 
