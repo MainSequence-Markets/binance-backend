@@ -36,6 +36,7 @@
 - Shared top-N asset registration via `scripts/register_asset.py` for spot and USDM perpetual workflows
 - Shared top-N `AssetCategory` state for spot and USDM perpetual tradable universes
 - Separate raw-file sync workflow via `scripts/sync_binance_raw_files.py` for preloading trade or kline zip files into a local or S3-compatible mirror
+- S3 raw-file mirror migration helper via `scripts/migrate_binance_raw_mirror_layout.py` for reorganizing legacy flat keys into the canonical nested layout
 
 ## Operational Notes
 

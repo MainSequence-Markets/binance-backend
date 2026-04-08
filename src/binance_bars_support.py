@@ -180,10 +180,28 @@ def _canonical_data_path(source_kind: str) -> str:
     )
 
 
-def _mirror_data_path(source_kind: str) -> str:
+def _configured_mirror_data_path(source_kind: str) -> str:
     if source_kind == SPOT_SOURCE_KIND:
         return _raw_data_path(BINANCE_RAW_FILE_SPOT_DATA_PATH_ENV, BINANCE_VISION_SPOT_DATA_PATH)
     return _raw_data_path(BINANCE_RAW_FILE_USDM_DATA_PATH_ENV, BINANCE_VISION_USDM_DATA_PATH)
+
+
+def _mirror_data_path(source_kind: str) -> str:
+    configured_path = _configured_mirror_data_path(source_kind)
+    if source_kind != USDM_PERPETUAL_SOURCE_KIND:
+        return configured_path
+    if configured_path.endswith("/um"):
+        return configured_path
+    return f"{configured_path}/um"
+
+
+def _legacy_flat_mirror_data_path(source_kind: str) -> str:
+    configured_path = _configured_mirror_data_path(source_kind)
+    if source_kind != USDM_PERPETUAL_SOURCE_KIND:
+        return configured_path
+    if configured_path.endswith("/um"):
+        return configured_path.rsplit("/um", 1)[0]
+    return configured_path
 
 
 def _first_of_month(ts: pd.Timestamp) -> pd.Timestamp:
@@ -961,7 +979,6 @@ def _trade_relative_location(
         csv_filename=filename.replace(".zip", ".csv"),
         mirror_relative_paths=_dedupe_paths(
             [
-                f"{mirror_root}/{filename}",
                 f"{mirror_root}/{folder}/trades/{binding.binance_symbol}/{filename}",
                 relative_path,
             ]
@@ -991,7 +1008,6 @@ def _kline_relative_location(
         csv_filename=filename.replace(".zip", ".csv"),
         mirror_relative_paths=_dedupe_paths(
             [
-                f"{mirror_root}/{filename}",
                 f"{mirror_root}/{folder}/klines/{binding.binance_symbol}/{normalized_frequency}/{filename}",
                 relative_path,
             ]

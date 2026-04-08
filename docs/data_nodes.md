@@ -150,10 +150,10 @@ Optional environment-driven overrides:
 
 This keeps the old “persist raw files elsewhere” idea but removes hardcoded legacy cache or storage glue from the node architecture.
 
-For mirror lookups, the node now supports two path shapes under the configured spot or USD-M prefix:
+For mirror lookups, the node now expects the canonical nested layout under the configured spot or USD-M prefix:
 
-- a flat mirror layout where the zip file is stored directly under the prefix by filename
-- the canonical Binance Vision nested layout
+- spot: `spot/<daily|monthly>/<trades|klines>/<SYMBOL>/...`
+- USD-M: `futures/um/<daily|monthly>/<trades|klines>/<SYMBOL>/...`
 
 ## Current RAM Protections
 

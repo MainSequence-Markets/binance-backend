@@ -14,7 +14,8 @@
 - Validate the new RSS-based asset scheduler controls, including `BINANCE_BARS_SOFT_RSS_MB`, `BINANCE_BARS_HARD_RSS_MB`, early stop after completed zip boundaries, and partial-asset continuation on the next run.
 - Validate the trade-imbalance DataNode in an isolated `hash_namespace(...)` with a small asset set and narrow date range.
 - Validate the native `s3://` raw-file mirror path against the intended S3-compatible environment once live DataNode validation is in scope.
-- Validate `scripts/sync_binance_raw_files.py` against the intended local or S3-compatible mirror and confirm that it writes the expected flat mirror keys without running a DataNode.
+- Set `BINANCE_RAW_FILE_MIRROR_ROOT` to the intended S3-compatible mirror and run `scripts/migrate_binance_raw_mirror_layout.py` so legacy flat raw-file keys are moved into the canonical nested runtime layout before nested-only readers are relied on.
+- Validate `scripts/sync_binance_raw_files.py` against the intended local or S3-compatible mirror and confirm that it writes the expected canonical nested mirror keys without running a DataNode.
 - Validate the no-symbol top-N mode in `scripts/sync_binance_raw_files.py`, including the default `both` asset-class behavior and the artifact-backed market-cap symbol resolution path.
 - Decide whether production DataNode runs should set `BINANCE_RAW_FILE_ALLOW_PRIMARY_DOWNLOAD_ON_MISS=false` once the separate raw-file sync job is in place.
 - Document the required environment-variable setup for raw-file mirrors and the expected result without hardcoding deployment-specific hosts.

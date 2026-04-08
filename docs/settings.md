@@ -59,9 +59,9 @@ These names live in settings so the DataNode implementation can stay strict whil
 
 The RSS limits are intentionally enforced only at asset and zip boundaries. Once a raw zip starts, the node reads that zip to completion instead of aborting the file halfway through.
 
-When a raw-file mirror is configured, the node first tries a flat-by-filename path under the configured spot or USD-M prefix. If that mirror path is missing, it then tries the canonical Binance Vision-style nested relative path before falling back to Binance Vision.
+When a raw-file mirror is configured, the runtime mirror layout is now the canonical nested Binance layout. Under the configured spot prefix that means paths such as `spot/monthly/trades/BTCUSDT/...`. Under the configured USD-M prefix that means paths such as `futures/um/monthly/trades/BTCUSDT/...`.
 
-The separate `scripts/sync_binance_raw_files.py` workflow uses the same relative-path planning so bulk raw-file ingestion can happen before any DataNode run. Set `BINANCE_RAW_FILE_ALLOW_PRIMARY_DOWNLOAD_ON_MISS=false` when you want DataNodes to fail fast on mirror misses instead of downloading from Binance Vision themselves.
+The separate `scripts/sync_binance_raw_files.py` workflow uses the same relative-path planning so bulk raw-file ingestion can happen before any DataNode run. `scripts/migrate_binance_raw_mirror_layout.py` can migrate older flat S3 keys into that canonical nested layout. Set `BINANCE_RAW_FILE_ALLOW_PRIMARY_DOWNLOAD_ON_MISS=false` when you want DataNodes to fail fast on mirror misses instead of downloading from Binance Vision themselves.
 
 ## Optional S3 Extra
 

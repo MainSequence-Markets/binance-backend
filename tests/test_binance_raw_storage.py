@@ -11,7 +11,12 @@ from unittest.mock import patch
 import pandas as pd
 
 import src.binance_raw_storage as raw_storage
-from src.binance_raw_locations import SPOT_SOURCE_KIND, TradeProcessingChunk, trade_relative_location
+from src.binance_raw_locations import (
+    SPOT_SOURCE_KIND,
+    USDM_PERPETUAL_SOURCE_KIND,
+    TradeProcessingChunk,
+    trade_relative_location,
+)
 from src.binance_raw_storage import (
     MaterializedRawFile,
     MissingRawFile,
@@ -23,6 +28,7 @@ from src.settings import (
     BINANCE_RAW_FILE_MIRROR_ROOT_ENV,
     BINANCE_RAW_FILE_PRINT_PROGRESS_ENV,
     BINANCE_RAW_FILE_SPOT_DATA_PATH_ENV,
+    BINANCE_RAW_FILE_USDM_DATA_PATH_ENV,
 )
 
 
@@ -37,16 +43,25 @@ class BinanceRawStorageTests(unittest.TestCase):
             ),
         )
 
-    def test_trade_location_exposes_nested_and_flat_mirror_candidates(self) -> None:
-        location = self._trade_location(date="2018-01-01", is_daily=False)
-        filename = "BTCUSDT-trades-2018-01.zip"
-        root = location.relative_path.rsplit(f"/monthly/trades/BTCUSDT/{filename}", 1)[0]
+    def _usdm_trade_location(self, *, date: str, is_daily: bool) -> object:
+        return trade_relative_location(
+            source_kind=USDM_PERPETUAL_SOURCE_KIND,
+            binance_symbol="BTCUSDT",
+            chunk=TradeProcessingChunk(
+                date=pd.Timestamp(date, tz=dt.timezone.utc),
+                is_daily=is_daily,
+            ),
+        )
 
-        self.assertTrue(location.relative_path.endswith(f"/monthly/trades/BTCUSDT/{filename}"))
+    def test_trade_location_exposes_canonical_nested_mirror_candidate(self) -> None:
+        location = self._trade_location(date="2018-01-01", is_daily=False)
+
+        self.assertTrue(
+            location.relative_path.endswith("/monthly/trades/BTCUSDT/BTCUSDT-trades-2018-01.zip")
+        )
         self.assertEqual(
             location.mirror_relative_paths,
             (
-                f"{root}/{filename}",
                 location.relative_path,
             ),
         )
@@ -70,20 +85,39 @@ class BinanceRawStorageTests(unittest.TestCase):
         self.assertEqual(
             location.mirror_relative_paths,
             (
-                "binance/spot/BTCUSDT-trades-2025-08.zip",
                 "binance/spot/monthly/trades/BTCUSDT/BTCUSDT-trades-2025-08.zip",
                 location.relative_path,
             ),
         )
 
-    def test_local_mirror_can_resolve_flat_trade_layout(self) -> None:
+    def test_usdm_trade_location_includes_um_nested_target(self) -> None:
+        with patch.dict(
+            os.environ,
+            {BINANCE_RAW_FILE_USDM_DATA_PATH_ENV: "binance/futures"},
+            clear=False,
+        ):
+            location = self._usdm_trade_location(date="2025-08-01", is_daily=False)
+
+        self.assertEqual(
+            location.relative_path,
+            "data/futures/um/monthly/trades/BTCUSDT/BTCUSDT-trades-2025-08.zip",
+        )
+        self.assertEqual(
+            location.mirror_relative_paths,
+            (
+                "binance/futures/um/monthly/trades/BTCUSDT/BTCUSDT-trades-2025-08.zip",
+                location.relative_path,
+            ),
+        )
+
+    def test_local_mirror_can_resolve_nested_trade_layout(self) -> None:
         location = self._trade_location(date="2025-07-30", is_daily=True)
 
         with TemporaryDirectory() as temp_dir:
             mirror_root = Path(temp_dir)
-            flat_path = mirror_root / location.mirror_relative_paths[0]
-            flat_path.parent.mkdir(parents=True, exist_ok=True)
-            flat_path.write_bytes(b"test")
+            nested_path = mirror_root / location.mirror_relative_paths[0]
+            nested_path.parent.mkdir(parents=True, exist_ok=True)
+            nested_path.write_bytes(b"test")
 
             with patch.dict(
                 os.environ,
@@ -96,19 +130,16 @@ class BinanceRawStorageTests(unittest.TestCase):
                     mirror_relative_paths=location.mirror_relative_paths,
                 )
 
-        self.assertEqual(materialized.path, flat_path)
+        self.assertEqual(materialized.path, nested_path)
         self.assertFalse(materialized.delete_after_use)
 
-    def test_local_mirror_prefers_flat_trade_layout_before_nested_layout(self) -> None:
+    def test_local_mirror_prefers_nested_trade_layout(self) -> None:
         location = self._trade_location(date="2025-07-30", is_daily=True)
 
         with TemporaryDirectory() as temp_dir:
             mirror_root = Path(temp_dir)
-            flat_path = mirror_root / location.mirror_relative_paths[0]
-            nested_path = mirror_root / location.mirror_relative_paths[1]
-            flat_path.parent.mkdir(parents=True, exist_ok=True)
+            nested_path = mirror_root / location.mirror_relative_paths[0]
             nested_path.parent.mkdir(parents=True, exist_ok=True)
-            flat_path.write_bytes(b"flat")
             nested_path.write_bytes(b"nested")
 
             with patch.dict(
@@ -122,7 +153,7 @@ class BinanceRawStorageTests(unittest.TestCase):
                     mirror_relative_paths=location.mirror_relative_paths,
                 )
 
-        self.assertEqual(materialized.path, flat_path)
+        self.assertEqual(materialized.path, nested_path)
 
     def test_materialize_can_forbid_primary_download_on_miss(self) -> None:
         location = self._trade_location(date="2025-07-30", is_daily=True)
@@ -143,7 +174,7 @@ class BinanceRawStorageTests(unittest.TestCase):
                         mirror_relative_paths=location.mirror_relative_paths,
                     )
 
-    def test_sync_raw_location_to_local_mirror_writes_flat_path(self) -> None:
+    def test_sync_raw_location_to_local_mirror_writes_nested_path(self) -> None:
         location = self._trade_location(date="2025-07-30", is_daily=True)
 
         with TemporaryDirectory() as temp_dir:
@@ -159,11 +190,11 @@ class BinanceRawStorageTests(unittest.TestCase):
                     destination_root=temp_dir,
                 )
 
-            flat_path = Path(temp_dir) / location.mirror_relative_paths[0]
+            nested_path = Path(temp_dir) / location.mirror_relative_paths[0]
             self.assertEqual(result.status, "uploaded")
             self.assertEqual(result.uploaded_paths, (location.mirror_relative_paths[0],))
-            self.assertTrue(flat_path.exists())
-            self.assertEqual(flat_path.read_bytes(), b"payload")
+            self.assertTrue(nested_path.exists())
+            self.assertEqual(nested_path.read_bytes(), b"payload")
 
     def test_download_url_to_path_can_print_terminal_progress(self) -> None:
         class _FakeResponse:

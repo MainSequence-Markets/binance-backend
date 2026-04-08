@@ -187,9 +187,9 @@ class SyncBinanceRawFilesScriptTests(unittest.TestCase):
     def test_sync_item_logs_asset_context(self) -> None:
         sync_result = types.SimpleNamespace(
             status="uploaded",
-            uploaded_paths=("binance/spot/BTCUSDT-trades-2025-08.zip",),
+            uploaded_paths=("binance/spot/monthly/trades/BTCUSDT/BTCUSDT-trades-2025-08.zip",),
             skipped_paths=(),
-            target_paths=("binance/spot/BTCUSDT-trades-2025-08.zip",),
+            target_paths=("binance/spot/monthly/trades/BTCUSDT/BTCUSDT-trades-2025-08.zip",),
         )
         item = {
             "asset_class": self.script.SPOT_ASSET_CLASS,
@@ -197,7 +197,6 @@ class SyncBinanceRawFilesScriptTests(unittest.TestCase):
             "relative_path": "data/spot/monthly/trades/BTCUSDT/BTCUSDT-trades-2025-08.zip",
             "primary_url": "https://data.binance.vision/data/spot/monthly/trades/BTCUSDT/BTCUSDT-trades-2025-08.zip",
             "mirror_relative_paths": (
-                "binance/spot/BTCUSDT-trades-2025-08.zip",
                 "binance/spot/monthly/trades/BTCUSDT/BTCUSDT-trades-2025-08.zip",
             ),
         }
@@ -227,7 +226,6 @@ class SyncBinanceRawFilesScriptTests(unittest.TestCase):
             "relative_path": "data/spot/daily/trades/BTCUSDT/BTCUSDT-trades-2026-03-30.zip",
             "primary_url": "https://data.binance.vision/data/spot/daily/trades/BTCUSDT/BTCUSDT-trades-2026-03-30.zip",
             "mirror_relative_paths": (
-                "binance/spot/BTCUSDT-trades-2026-03-30.zip",
                 "binance/spot/daily/trades/BTCUSDT/BTCUSDT-trades-2026-03-30.zip",
             ),
         }
@@ -241,7 +239,10 @@ class SyncBinanceRawFilesScriptTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "skipped_missing")
         self.assertEqual(result["uploaded_paths"], [])
-        self.assertEqual(result["target_paths"], ["binance/spot/BTCUSDT-trades-2026-03-30.zip"])
+        self.assertEqual(
+            result["target_paths"],
+            ["binance/spot/daily/trades/BTCUSDT/BTCUSDT-trades-2026-03-30.zip"],
+        )
         logger_mock.warning.assert_called_once()
 
     def test_main_continues_when_one_raw_file_is_missing(self) -> None:
@@ -252,7 +253,6 @@ class SyncBinanceRawFilesScriptTests(unittest.TestCase):
                 "relative_path": "data/spot/daily/trades/BTCUSDT/BTCUSDT-trades-2026-03-30.zip",
                 "primary_url": "https://data.binance.vision/data/spot/daily/trades/BTCUSDT/BTCUSDT-trades-2026-03-30.zip",
                 "mirror_relative_paths": (
-                    "binance/spot/BTCUSDT-trades-2026-03-30.zip",
                     "binance/spot/daily/trades/BTCUSDT/BTCUSDT-trades-2026-03-30.zip",
                 ),
             },
@@ -262,7 +262,6 @@ class SyncBinanceRawFilesScriptTests(unittest.TestCase):
                 "relative_path": "data/spot/monthly/trades/ETHUSDT/ETHUSDT-trades-2026-02.zip",
                 "primary_url": "https://data.binance.vision/data/spot/monthly/trades/ETHUSDT/ETHUSDT-trades-2026-02.zip",
                 "mirror_relative_paths": (
-                    "binance/spot/ETHUSDT-trades-2026-02.zip",
                     "binance/spot/monthly/trades/ETHUSDT/ETHUSDT-trades-2026-02.zip",
                 ),
             },
@@ -278,9 +277,9 @@ class SyncBinanceRawFilesScriptTests(unittest.TestCase):
         )
         uploaded_result = types.SimpleNamespace(
             status="uploaded",
-            uploaded_paths=("binance/spot/ETHUSDT-trades-2026-02.zip",),
+            uploaded_paths=("binance/spot/monthly/trades/ETHUSDT/ETHUSDT-trades-2026-02.zip",),
             skipped_paths=(),
-            target_paths=("binance/spot/ETHUSDT-trades-2026-02.zip",),
+            target_paths=("binance/spot/monthly/trades/ETHUSDT/ETHUSDT-trades-2026-02.zip",),
         )
 
         stdout = io.StringIO()

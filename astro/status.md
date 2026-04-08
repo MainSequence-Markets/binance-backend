@@ -23,7 +23,7 @@
 - The new Binance bar nodes resolve assets from the venue-specific metadata already persisted on the registered Binance assets instead of relying on legacy SDK models such as `AssetCurrencyPair` or `AssetFutureUSDM`.
 - The new Binance bar nodes currently support only registered Binance spot pairs and registered Binance USD-M perpetuals.
 - The new Binance bar nodes support environment-driven raw-file handling through a local cache root or a local/remote mirror root so large Binance zip files can be reused outside the default Binance Vision download path.
-- The raw-file mirror lookup now tries a flat-by-filename layout under the configured spot or USD-M prefix first, then falls back to the canonical Binance Vision nested layout, before falling back to Binance Vision itself.
+- The raw-file mirror lookup now expects the canonical nested Binance layout under the configured spot and USD-M prefixes, with USD-M nested under `/um/...`.
 - Raw-file path planning now lives in `src/binance_raw_locations.py`, and raw-file cache, mirror, Binance download, and mirror-write logic now lives in `src/binance_raw_storage.py` instead of being coupled to the DataNode module.
 - `scripts/sync_binance_raw_files.py` now plans Binance trade or kline raw-file locations and can sync those zip files into a local or S3-compatible mirror without running a DataNode.
 - The top-N market-cap universe resolution used by `scripts/register_asset.py`, `scripts/run_daily_trade_bars.py`, and `scripts/sync_binance_raw_files.py` now lives in `src/market_universe.py` instead of being reimplemented per script.
@@ -31,7 +31,8 @@
 - `scripts/sync_binance_raw_files.py` now imports `logger` from `mainsequence` and emits progress logs for symbol resolution, sync-plan preparation, per-file sync start, per-file sync completion, dry-run short-circuiting, and sync failures.
 - `src/binance_raw_locations.py` and the mirrored helper path in `src/binance_bars_support.py` now keep Binance Vision primary URLs on the canonical `data/spot/...` and `data/futures/um/...` paths even when `BINANCE_RAW_FILE_SPOT_DATA_PATH` or `BINANCE_RAW_FILE_USDM_DATA_PATH` is set to deployment-specific mirror prefixes.
 - The raw-file sync script now defaults to `--asset-class both`, `--top-n 100`, `--start-date 2018-01-01`, and `--end-date <yesterday UTC>`, so one invocation can preload both spot and USD-M raw histories without a hand-maintained symbol list while avoiding the unpublished current-day daily zip.
-- The raw-file sync script now defaults to trades, kline mode defaults to `frequency_id = 1d`, and mirror writes always use the existing flat mirror key while always skipping already-present files.
+- The raw-file sync script now defaults to trades, kline mode defaults to `frequency_id = 1d`, and mirror writes use the canonical nested mirror key while always skipping already-present files.
+- `scripts/migrate_binance_raw_mirror_layout.py` now scans legacy flat S3 mirror keys, maps them to the canonical nested spot or USD-M path, migrates them with a `tqdm` progress bar, always deletes the old flat key once the nested target exists, and reads its source mirror only from `BINANCE_RAW_FILE_MIRROR_ROOT` without exposing CLI flags.
 - When Binance has not published a requested raw zip yet, `scripts/sync_binance_raw_files.py` now marks that file as `skipped_missing` and continues the batch instead of aborting the full sync run.
 - `src/binance_raw_storage.py` now supports `BINANCE_RAW_FILE_PRINT_PROGRESS=true`, which prints line-based raw-download progress to `stderr` using byte counts and percentages when `Content-Length` is available, while keeping the sync script JSON summary on `stdout`.
 - The shared DataNode update path now compacts completed per-asset frames under configurable pending-frame and memory-budget controls, and trade-derived nodes now expose a configurable raw-trade chunk size.
@@ -75,9 +76,14 @@
 - `./.venv/bin/python -m unittest tests/test_binance_raw_storage.py tests/test_binance_bars_frames.py tests/test_market_cap.py tests/test_sync_binance_raw_files.py` passed on 2026-03-29.
 - `./.venv/bin/python -m unittest tests/test_binance_raw_storage.py tests/test_sync_binance_raw_files.py` passed on 2026-03-30 after fixing the raw-location builder so mirror-prefix overrides no longer corrupt the Binance Vision primary URL.
 - `./.venv/bin/python -m unittest tests/test_binance_raw_storage.py tests/test_sync_binance_raw_files.py` also passed on 2026-03-30 after adding env-driven terminal progress output for raw downloads and a regression test that captures `stderr`.
+- `./.venv/bin/python -m unittest tests/test_binance_raw_storage.py tests/test_sync_binance_raw_files.py tests/test_migrate_binance_raw_mirror_layout.py` passed on 2026-04-08 after switching the canonical mirror target to the nested spot and USD-M `/um/...` layout, removing legacy runtime fallback paths, and adding the S3 migration helper script.
+- `./.venv/bin/python -m unittest tests/test_migrate_binance_raw_mirror_layout.py` passed on 2026-04-08 after simplifying the migration helper so it now always removes the old flat source key after the nested target exists.
+- `./.venv/bin/python -m unittest tests/test_migrate_binance_raw_mirror_layout.py` also passed on 2026-04-08 after removing all CLI arguments from the migration helper and verifying the env-only entrypoint path.
 - `python3 -m py_compile src/market_universe.py src/binance_raw_storage.py scripts/sync_binance_raw_files.py scripts/register_asset.py scripts/run_daily_trade_bars.py tests/test_sync_binance_raw_files.py tests/test_binance_raw_storage.py` passed on 2026-03-29 after the shared top-market-cap universe refactor.
 - `python3 -m py_compile src/binance_raw_storage.py tests/test_binance_raw_storage.py scripts/sync_binance_raw_files.py tests/test_sync_binance_raw_files.py src/settings.py` passed on 2026-03-30 after the terminal-progress addition.
 - `python3 -m py_compile src/binance_raw_locations.py src/binance_bars_support.py scripts/sync_binance_raw_files.py tests/test_binance_raw_storage.py tests/test_sync_binance_raw_files.py` passed on 2026-03-30 after the canonical-primary-url fix.
+- `python3 -m py_compile src/binance_raw_locations.py src/binance_bars_support.py src/binance_raw_storage.py scripts/sync_binance_raw_files.py scripts/migrate_binance_raw_mirror_layout.py tests/test_binance_raw_storage.py tests/test_sync_binance_raw_files.py tests/test_migrate_binance_raw_mirror_layout.py` passed on 2026-04-08 after the nested-only mirror-layout refactor and migration-helper addition.
+- `python3 -m py_compile scripts/migrate_binance_raw_mirror_layout.py tests/test_migrate_binance_raw_mirror_layout.py` passed again on 2026-04-08 after removing the optional delete flag from the migration helper.
 - `./.venv/bin/python -m unittest tests/test_binance_bars_frames.py` passed again on 2026-03-29 after correcting the Binance bar payload contract so `open_time` is no longer emitted as a datetime column.
 - `./.venv/bin/python scripts/sync_binance_raw_files.py --data-kind trades --symbols BTCUSDT --start-date 2018-01-01 --end-date 2018-01-31 --destination-root /tmp/binance-raw --dry-run` succeeded on 2026-03-29 and produced the expected dual-market monthly trade-zip sync plan without touching the network.
 - `./.venv/bin/python scripts/sync_binance_raw_files.py --symbols BTCUSDT --start-date 2018-01-01 --end-date 2018-01-31 --destination-root /tmp/binance-raw --dry-run` confirmed on 2026-03-29 that the sync script now defaults to trade files.
@@ -99,6 +105,7 @@
 - The new Binance DataNode implementation has not been live-validated yet, including any first `hash_namespace(...)` run.
 - The current DataNode scope does not yet cover Binance options, USD-M delivery futures, or COIN-M futures.
 - No assistant-run live S3-compatible raw-file fetch was attempted after the latest sync-script changes; the current result is a code-and-test verification plus a user-reported live failure case.
+- The new nested-only mirror layout has not yet been live-validated against the real S3-compatible mirror in this task.
 - The new daily trade-bar runner script has not been live-executed yet in this task.
 - A user-reported live raw sync run on 2026-03-30 hit `MissingRawFile` for `https://data.binance.vision/data/spot/daily/trades/BTCUSDT/BTCUSDT-trades-2026-03-30.zip`, which matches Binance's unpublished current-day daily trade file behavior; the code now defaults new runs to `end_date=2026-03-29` and skips missing upstream files instead of aborting the batch.
 - The new no-symbol top-N mode in `scripts/sync_binance_raw_files.py` has not been live-run against Binance exchange-info and the persisted market-cap artifact in this task yet.
@@ -120,8 +127,9 @@
 - Validate the trade-derived time-bar and trade-imbalance nodes on a small asset set and narrow time window before any broader backfill.
 - Validate the new RSS-based stop behavior on a small namespaced run, including soft-stop partial completion and hard-stop failure after completed zip boundaries.
 - Validate the native `s3://` mirror path end-to-end once live DataNode validation is in scope again.
-- Validate `scripts/sync_binance_raw_files.py` end-to-end against the intended mirror root, including the flat mirror write path and the always-skip-existing behavior.
+- Run `scripts/migrate_binance_raw_mirror_layout.py` against the intended S3-compatible mirror before switching production readers to the nested-only runtime layout.
 - Validate `scripts/sync_binance_raw_files.py` end-to-end against the intended mirror root after the yesterday-UTC default and `skipped_missing` path change.
+- Validate `scripts/sync_binance_raw_files.py` end-to-end against the intended mirror root after the nested-only mirror-layout change.
 - Validate the no-symbol top-N mode in `scripts/sync_binance_raw_files.py`, including the default `both` asset-class behavior and the shared market-cap artifact read path.
 - Decide whether production jobs should disable DataNode fallback downloads with `BINANCE_RAW_FILE_ALLOW_PRIMARY_DOWNLOAD_ON_MISS=false` after the separate raw-file sync step is scheduled.
 - Validate the new daily trade-bar runner script for both `spot` and `usdm-future` modes in isolated namespaces before any non-namespaced run, including category-backed universe resolution.
