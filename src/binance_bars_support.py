@@ -195,15 +195,6 @@ def _mirror_data_path(source_kind: str) -> str:
     return f"{configured_path}/um"
 
 
-def _legacy_flat_mirror_data_path(source_kind: str) -> str:
-    configured_path = _configured_mirror_data_path(source_kind)
-    if source_kind != USDM_PERPETUAL_SOURCE_KIND:
-        return configured_path
-    if configured_path.endswith("/um"):
-        return configured_path.rsplit("/um", 1)[0]
-    return configured_path
-
-
 def _first_of_month(ts: pd.Timestamp) -> pd.Timestamp:
     return ts.replace(day=1)
 

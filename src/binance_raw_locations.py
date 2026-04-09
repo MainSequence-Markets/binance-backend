@@ -167,15 +167,6 @@ def mirror_data_path(source_kind: str) -> str:
     return f"{configured_path}/um"
 
 
-def legacy_flat_mirror_data_path(source_kind: str) -> str:
-    configured_path = configured_mirror_data_path(source_kind)
-    if source_kind != USDM_PERPETUAL_SOURCE_KIND:
-        return configured_path
-    if configured_path.endswith("/um"):
-        return configured_path.rsplit("/um", 1)[0]
-    return configured_path
-
-
 def trade_relative_location(
     *,
     source_kind: str,
@@ -242,7 +233,6 @@ __all__ = [
     "build_daily_date_range",
     "dedupe_paths",
     "first_of_month",
-    "legacy_flat_mirror_data_path",
     "kline_processing_chunks",
     "kline_relative_location",
     "normalize_binance_symbol_input",

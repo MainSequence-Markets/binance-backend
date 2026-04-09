@@ -180,3 +180,12 @@
 ## Failed Due to Possible MainSequence Issue
 
 - The latest MainSequence artifacts docs currently show direct `pd.read_csv(source_artifact.content)` usage, but on 2026-03-29 this repository observed `artifact.content` as a signed Google Cloud Storage URL string. Suggested improvement: document the actual `Artifact.content` contract clearly or expose an SDK helper that returns a readable file object or downloaded local path consistently.
+
+## 2026-04-09
+
+- Investigated a user-reported interrupted live run of `scripts/migrate_binance_raw_mirror_layout.py` that stopped around 70% progress and left legacy flat USD-M keys visible under `binance/futures/`.
+- Confirmed from the shared path helpers that the migration helper still targets canonical USD-M nested keys under `binance/futures/um/...` while scanning legacy flat futures keys from `binance/futures/*.zip` when the configured runtime prefix is `binance/futures/um`.
+- Updated `scripts/migrate_binance_raw_mirror_layout.py` so the migration plan is sorted deterministically and each file now emits a pre-move `processing` log line showing `source -> target` before the copy/delete attempt, followed by the final per-file status line.
+- Added a regression in `tests/test_migrate_binance_raw_mirror_layout.py` that verifies the migration helper scans the legacy `binance/futures/` prefix even when `BINANCE_RAW_FILE_USDM_DATA_PATH=binance/futures/um`, plus a regression that checks the new per-file `processing` log message.
+- Re-ran `python3 -m py_compile scripts/migrate_binance_raw_mirror_layout.py tests/test_migrate_binance_raw_mirror_layout.py` and `./.venv/bin/python -m unittest tests/test_migrate_binance_raw_mirror_layout.py`; both passed on 2026-04-09.
+- After the user confirmed the mirror already follows the canonical nested layout, removed the now-obsolete one-off migration path: deleted `scripts/migrate_binance_raw_mirror_layout.py`, deleted `tests/test_migrate_binance_raw_mirror_layout.py`, removed the remaining legacy flat-layout helper functions from `src/binance_raw_locations.py` and `src/binance_bars_support.py`, and updated the current-state docs to assume only the canonical nested layout.

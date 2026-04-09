@@ -98,7 +98,6 @@ To refresh the market-cap state artifact from Binance before registration:
 - Those prefix overrides do not change the upstream Binance Vision download URL, which always stays on the canonical `data/spot/...` or `data/futures/um/...` path.
 - Set `BINANCE_RAW_FILE_PRINT_PROGRESS=true` to print raw-download progress directly to the terminal on `stderr`; the final JSON summary still stays on `stdout`.
 - The sync script now writes the canonical nested mirror key under those prefixes, for example `binance/spot/monthly/trades/BTCUSDT/...` and `binance/futures/um/monthly/trades/BTCUSDT/...`.
-- `scripts/migrate_binance_raw_mirror_layout.py` takes no CLI arguments. It reads `BINANCE_RAW_FILE_MIRROR_ROOT`, migrates both spot and USD-M flat S3 mirror keys into the canonical nested layout with a `tqdm` progress bar, and always deletes the old flat key after the nested target is present.
 - If Binance has not published a requested raw zip yet, the sync script now marks that file as `skipped_missing` and continues with the rest of the run instead of aborting the full batch.
 - The bar DataNodes also support `BINANCE_RAW_FILE_CACHE_DIR` for local zip-file reuse across runs.
 - `BINANCE_RAW_FILE_ALLOW_PRIMARY_DOWNLOAD_ON_MISS` controls whether a DataNode may fall back to Binance Vision when the configured mirror is missing a file. Leave it enabled for development; disable it when the separate raw-file sync process is the required ingestion path.
