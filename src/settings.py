@@ -44,26 +44,6 @@ DEFAULT_CRYPTO_SECURITY_TYPE_2 = "CRYPTO"
 DEFAULT_CRYPTO_MARKET_SECTOR = "Crypto"
 DEFAULT_OPTION_SECURITY_TYPE = "OPTION"
 
-# QuantLib does not expose stablecoin-specific currency classes such as
-# USDTCurrency or BUSDCurrency. We proxy selected symbols to USD only for the
-# QuantLib metadata layer. Asset identity remains venue-true elsewhere.
-SPOT_QUANTLIB_CURRENCY_ALIASES: dict[str, str] = {
-    "BUSD": "USD",
-    "DAI": "USD",
-    "FDUSD": "USD",
-    "PYUSD": "USD",
-    "TUSD": "USD",
-    "USDP": "USD",
-    "USDT": "USD",
-}
-
-# Preserve the current futures behavior, which additionally proxies USDC to
-# USD in the QuantLib metadata payload.
-FUTURES_QUANTLIB_CURRENCY_ALIASES: dict[str, str] = {
-    **SPOT_QUANTLIB_CURRENCY_ALIASES,
-    "USDC": "USD",
-}
-
 USDM_DELIVERY_CONTRACT_TYPES = {"CURRENT_QUARTER", "NEXT_QUARTER"}
 COINM_DELIVERY_CONTRACT_TYPES = {"CURRENT_QUARTER", "NEXT_QUARTER"}
 
@@ -132,8 +112,6 @@ __all__ = [
     "DEFAULT_CRYPTO_SECURITY_TYPE",
     "DEFAULT_CRYPTO_SECURITY_TYPE_2",
     "DEFAULT_OPTION_SECURITY_TYPE",
-    "FUTURES_QUANTLIB_CURRENCY_ALIASES",
     "PERPETUAL_CONTRACT_TYPE",
-    "SPOT_QUANTLIB_CURRENCY_ALIASES",
     "USDM_DELIVERY_CONTRACT_TYPES",
 ]

@@ -21,10 +21,11 @@ Registration flow:
 2. Fetch Binance spot `exchangeInfo` and keep only quote-constrained spot pairs whose base asset is in that top-N market-cap set.
 3. Build the deduplicated currency universe from those selected spot pairs.
 4. Query MainSequence for already-registered spot currencies and pairs by `unique_identifier`.
-5. Register only the missing venue currencies.
-6. Register only the missing spot pairs.
-7. Refresh `BINANCE__TOP_<N>_MCAP_SPOT` with the resolved spot-pair asset ids.
-8. Attach connector-owned pricing details if needed.
+5. Compare any existing spot asset against the full planned payload fields.
+6. Register only the missing venue currencies.
+7. Register only the missing spot pairs.
+8. Refresh `BINANCE__TOP_<N>_MCAP_SPOT__<QUOTE>` with the resolved spot-pair asset ids.
+9. Attach connector-owned pricing details if needed.
 
 ## Options Assets
 
@@ -64,19 +65,20 @@ Registration flow:
 3. Fetch Binance USD-M futures `exchangeInfo` and keep only trading perpetuals whose base/quote pair matches that top-N spot set.
 4. Build the venue-scoped futures currency universe from those selected perpetuals and preserve optional spot references.
 5. Query MainSequence for already-registered futures currencies and perpetuals by `unique_identifier`.
-6. Register only the missing futures currencies.
-7. Register only the missing perpetual contracts.
-8. Refresh `BINANCE__TOP_<N>_MCAP_USDM_FUTURE` with the resolved perpetual asset ids.
-9. Attach connector-owned pricing details if needed.
+6. Compare any existing futures asset against the full planned payload fields.
+7. Register only the missing futures currencies.
+8. Register only the missing perpetual contracts.
+9. Refresh `BINANCE__TOP_<N>_MCAP_USDM_FUTURE__<QUOTE>` with the resolved perpetual asset ids.
+10. Attach connector-owned pricing details if needed.
 
 ## Top-N Categories
 
 The shared top-N workflows maintain a current-state `AssetCategory` per asset family:
 
-- `BINANCE__TOP_<N>_MCAP_SPOT`
-- `BINANCE__TOP_<N>_MCAP_USDM_FUTURE`
+- `BINANCE__TOP_<N>_MCAP_SPOT__<QUOTE>`
+- `BINANCE__TOP_<N>_MCAP_USDM_FUTURE__<QUOTE>`
 
-These categories store the currently selected registered tradable assets for the chosen top-N scope. They do not store venue currencies, and they are refreshed in place rather than versioned by extraction date.
+These categories store the currently selected registered tradable assets for the chosen top-N scope and quote asset. They do not store venue currencies, and they are refreshed in place rather than versioned by extraction date.
 
 ## COIN-M Futures Assets
 

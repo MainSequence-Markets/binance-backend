@@ -8,7 +8,7 @@ The node-support logic lives separately in `src/binance_bars_support.py` so the 
 
 Raw-file path planning and raw-file storage concerns now live separately in `src/binance_raw_locations.py` and `src/binance_raw_storage.py`. That split allows bulk Binance raw-file ingestion to run outside the DataNode path.
 
-The repository also includes `scripts/sync_binance_raw_files.py` for raw-file ingestion and `scripts/run_daily_trade_bars.py`, which syncs the current top-N Binance asset category, builds `BinanceTradeTimeBarsNode` with `frequency_id = 1d`, and then runs one update cycle for the selected spot or USDM universe. The raw sync script can ingest an explicit symbol list, or when `--symbols` is omitted it resolves the same top-N spot and USD-M perpetual universes that the registration and daily-runner workflows use.
+The repository also includes `scripts/sync_binance_raw_files.py` for raw-file ingestion and `binance-connectors run-bars-datanode`, which builds a bars DataNode from explicit hashed configuration plus an explicit runtime scope and then runs one update cycle. The raw sync script can ingest an explicit symbol list, or when `--symbols` is omitted it resolves the same top-N spot and USD-M perpetual universes that the registration workflows use.
 
 Current node classes:
 
@@ -61,7 +61,7 @@ Instead, they resolve assets from a MainSequence `AssetCategory`, then inspect t
 
 The category-backed flow is:
 
-1. A top-N workflow maintains `BINANCE__TOP_<N>_MCAP_SPOT` or `BINANCE__TOP_<N>_MCAP_USDM_FUTURE`.
+1. A top-N workflow maintains quote-specific categories such as `BINANCE__TOP_<N>_MCAP_SPOT__USDT` or `BINANCE__TOP_<N>_MCAP_USDM_FUTURE__USDT`.
 2. The DataNode config points at that category by `unique_identifier`.
 3. The node loads the asset ids from the category.
 4. The node loads the corresponding assets and validates their Binance venue metadata.
@@ -102,6 +102,33 @@ Dataset-meaning fields:
 - `ema_alpha`, `warmup_bars`, and `warmup_lookahead_trades` for trade imbalance bars
 
 The SDK-native `asset_list` path is still supported through the inherited `DataNodeConfiguration`, but the repository-level operational workflow now uses asset categories instead of explicit UID lists.
+
+## Current CLI Runner Contract
+
+The packaged CLI command is:
+
+```bash
+./.venv/bin/binance-connectors run-bars-datanode ohlc --frequency-id 1d --asset-category BINANCE__TOP_100_MCAP_SPOT__USDT
+./.venv/bin/binance-connectors run-bars-datanode ohlc --frequency-id 1d --asset-class spot --ticker BTC/USDT
+```
+
+For the current CLI shape:
+
+- `--frequency-id`
+- `--asset-category` and `--ticker` are runtime scope selectors
+- `--asset-class` is only used for ticker-based resolution
+- `--force-update` controls the update cycle only
+
+The important split is:
+
+- hash configuration:
+  - `ohlc`
+  - `--frequency-id`
+- runtime/update-only scope:
+  - `--asset-category`
+  - or `--ticker` plus `--asset-class`
+
+The CLI enforces that exactly one runtime scope is provided. It no longer creates or refreshes top-N categories as part of the bars update path.
 
 ## Raw File Persistence And Mirrors
 
@@ -188,7 +215,6 @@ Verified in this repository:
 Not yet verified here:
 
 - a sourced-auth import path for the DataNode module
-- any isolated `hash_namespace(...)` run
 - any live table creation or update against MainSequence
 
 One important operational detail: importing `mainsequence.tdag` without the required MainSequence auth environment fails before a node can be instantiated, because the SDK bootstraps project/auth context during import.
@@ -200,5 +226,4 @@ Before the first real validation run:
 1. Refresh the project token with `mainsequence project refresh_token --path .`.
 2. Ensure the Python process that imports `src.data_nodes` has the required MainSequence auth environment.
 3. Start with a small asset set and a narrow date range.
-4. Use `hash_namespace(...)` for the first run.
-5. Verify the resulting table metadata, columns, updates, and stored data through the CLI before any wider rollout.
+4. Verify the resulting table metadata, columns, updates, and stored data through the CLI before any wider rollout.

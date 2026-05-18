@@ -5,17 +5,19 @@
 - `src/assets/`: Binance asset models, plan builders, and registration helpers
 - `src/extractors/`: Binance website-data extraction helpers
 - `src/market_universe.py`: top-market-cap selection and asset-category sync helpers
+- `src/categories/`: category-only workflows built from already-registered assets
 - `src/data_nodes/`: Binance bar DataNode definitions and package exports
 - `src/binance_bars_support.py`: Binance bar calculation, raw-file, and source-resolution helpers
-- `src/settings.py`: shared Binance connector constants and QuantLib alias settings
-- `scripts/`: operational registration entrypoints, including the shared top-N asset registration script
+- `src/settings.py`: shared Binance connector constants
+- `src/registration/`: asset-registration workflows and registration comparison helpers
+- `src/cli/`: packaged CLI entrypoints
+- `scripts/`: remaining operational helper entrypoints
 - `data/`: optional local data scratch space
 - `dashboards/`: dashboard scaffold code
 - `agents/`: agent scaffold code
-- `.agents/skills/`: repo-local agent skills, currently including `mainsequence-project`
+- `.agents/`: project-state files plus repo-local agent skills
 - `.env.example`: commit-safe local environment template
 - `docs/`: formal project documentation
-- `astro/`: brief, tasks, record, status, and journal context files
 
 ## Main Code Paths
 
@@ -37,13 +39,12 @@ These files build the in-memory registration plans and the connector-owned prici
 - Binance `exchangeInfo` URLs
 - identifier suffixes
 - contract-type constants
-- QuantLib currency-alias maps
 
 ### Extractors
 
 `src/extractors/market_cap.py` pulls Binance website product data, builds a top-N symbol ranking by estimated USD market capitalization, and can persist the latest state as a stable MainSequence Artifact in the `BinanceConnectors` bucket.
 
-`src/market_universe.py` takes that ranking state, applies Binance market-specific filtering, and maintains the current top-N `AssetCategory` objects used by registration and DataNode workflows.
+`src/market_universe.py` takes that ranking state, applies Binance market-specific filtering, and maintains the current top-N `AssetCategory` objects used by registration, category, and DataNode workflows.
 
 ### DataNodes
 
@@ -62,11 +63,25 @@ They read raw Binance Vision zip files and can optionally use a local cache dire
 
 The bar-transformation logic lives in `src/binance_bars_support.py`. Raw-file path planning now lives in `src/binance_raw_locations.py`, and raw-file cache/mirror I/O now lives in `src/binance_raw_storage.py`.
 
-### Registration Scripts
+The CLI-only bars runner now lives in `src/cli/bars_datanode.py`.
 
-The `scripts/` directory now centers on `scripts/register_asset.py`, which registers top-N Binance spot assets or top-N Binance USDM perpetuals from the persisted market-cap artifact state.
+### Registration Flows
 
-The same directory now also includes `scripts/sync_binance_raw_files.py`, which downloads raw Binance trade or kline files into a local or S3-compatible mirror and can resolve symbols from the shared top-N market-cap workflow when `--symbols` is omitted, and `scripts/run_daily_trade_bars.py`, which syncs the current top-N asset category and then builds and runs a daily trade-bar DataNode for the spot or USDM universe using that category-backed asset scope.
+The packaged CLI now centers on `binance-connectors register-top-market-cap-assets`, which registers top-N Binance spot assets or top-N Binance USDM perpetuals from the persisted market-cap artifact state.
+
+The reusable registration implementation now lives under `src/registration/` instead of top-level `src/` files:
+
+- `src/registration/top_market_cap.py`
+- `src/registration/single_asset.py`
+- `src/registration/utils.py`
+
+Category-only market-cap workflows now live under `src/categories/`:
+
+- `src/categories/market_cap.py`
+
+The same directory now also includes `scripts/sync_binance_raw_files.py`, which downloads raw Binance trade or kline files into a local or S3-compatible mirror and can resolve symbols from the shared top-N market-cap workflow when `--symbols` is omitted.
+
+The old daily bars runner script has been replaced by `src/cli/bars_datanode.py`, which is exposed through the packaged CLI as `binance-connectors run-bars-datanode`.
 
 ## Current Implementation Boundaries
 

@@ -18,6 +18,13 @@ s3 = [
     "boto3>=1.42.78",
 ]
 
+[project.scripts]
+binance-connectors = "src.cli.main:main"
+create-asset-category = "src.cli.create_asset_category_entry:main"
+register-asset = "src.cli.register_asset_entry:main"
+register-top-market-cap-assets = "src.cli.register_top_market_cap_assets_entry:main"
+run-bars-datanode = "src.cli.run_bars_datanode_entry:main"
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["src*", "agents*"]

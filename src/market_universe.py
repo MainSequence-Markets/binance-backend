@@ -58,11 +58,30 @@ def _normalize_asset_category_type(asset_type: str) -> str:
     return normalized
 
 
-def build_top_market_cap_asset_category_unique_identifier(*, top_n: int, asset_type: str) -> str:
+def _normalize_quote_asset(quote_asset: str | None) -> str | None:
+    if quote_asset is None:
+        return None
+
+    normalized = quote_asset.strip().upper()
+    if not normalized:
+        raise ValueError("quote_asset must not be empty")
+    return normalized
+
+
+def build_top_market_cap_asset_category_unique_identifier(
+    *,
+    top_n: int,
+    asset_type: str,
+    quote_asset: str | None = None,
+) -> str:
     if top_n <= 0:
         raise ValueError("top_n must be greater than 0")
     normalized_asset_type = _normalize_asset_category_type(asset_type)
-    return f"{TOP_MARKET_CAP_ASSET_CATEGORY_PREFIX}_{top_n}_MCAP_{normalized_asset_type}"
+    normalized_quote_asset = _normalize_quote_asset(quote_asset)
+    unique_identifier = f"{TOP_MARKET_CAP_ASSET_CATEGORY_PREFIX}_{top_n}_MCAP_{normalized_asset_type}"
+    if normalized_quote_asset is not None:
+        return f"{unique_identifier}__{normalized_quote_asset}"
+    return unique_identifier
 
 
 def _coerce_asset_id(asset_or_id: int | object) -> int:
@@ -80,6 +99,7 @@ def sync_top_market_cap_asset_category(
     *,
     top_n: int,
     asset_type: str,
+    quote_asset: str | None = None,
     asset_ids: list[int],
 ) -> AssetCategorySyncResult:
     import mainsequence.client as msc
@@ -87,9 +107,16 @@ def sync_top_market_cap_asset_category(
     unique_identifier = build_top_market_cap_asset_category_unique_identifier(
         top_n=top_n,
         asset_type=asset_type,
+        quote_asset=quote_asset,
     )
     normalized_asset_type = _normalize_asset_category_type(asset_type)
+    normalized_quote_asset = _normalize_quote_asset(quote_asset)
     description = f"Current Binance top-{top_n} market-cap {normalized_asset_type} universe."
+    if normalized_quote_asset is not None:
+        description = (
+            f"Current Binance top-{top_n} market-cap {normalized_asset_type} universe "
+            f"for quote asset {normalized_quote_asset}."
+        )
 
     ordered_asset_ids = list(dict.fromkeys(_coerce_asset_id(asset_id) for asset_id in asset_ids))
     category = msc.AssetCategory.get_or_create(
@@ -124,11 +151,17 @@ def select_top_market_cap_spot_symbols(
 ) -> TopMarketCapSpotSelection:
     target_quote_asset = quote_asset.upper()
     market_cap_rank = market_cap_rank_by_symbol(market_cap_entries)
+    eligible_market_cap_entries = [
+        entry
+        for entry in market_cap_entries
+        if entry.symbol.upper() != target_quote_asset
+    ]
     spot_symbols = load_binance_spot_symbols(spot_exchange_info)
     selected_symbols = [
         symbol
         for symbol in spot_symbols
         if symbol.quote_asset.upper() == target_quote_asset
+        and symbol.base_asset.upper() != target_quote_asset
         and symbol.base_asset.upper() in market_cap_rank
     ]
     selected_symbols.sort(key=lambda symbol: market_cap_rank[symbol.base_asset.upper()])
@@ -136,7 +169,7 @@ def select_top_market_cap_spot_symbols(
     matched_base_assets = {symbol.base_asset.upper() for symbol in selected_symbols}
     missing_market_cap_symbols = [
         entry.symbol
-        for entry in market_cap_entries
+        for entry in eligible_market_cap_entries
         if entry.symbol.upper() not in matched_base_assets
     ]
     return TopMarketCapSpotSelection(

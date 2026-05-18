@@ -31,6 +31,7 @@ This repository is a MainSequence project for modeling Binance market identities
 - [Markets](markets.md)
 - [Instruments](instruments.md)
 - [DataNodes](data_nodes.md)
+- [Architecture Decisions](adr/index.md)
 - [Dashboards](dashboards.md)
 - [Operations](operations.md)
 
@@ -48,6 +49,6 @@ Examples:
 - `BTC/USDT__BINANCE_FUTURES`
 - `BTC/USD__BINANCE_COIN_FUTURES`
 
-Pricing metadata is connector-owned and can include QuantLib-compatible currency metadata when the symbol can be mapped cleanly.
+Pricing metadata is connector-owned and kept specific to the Binance asset family being registered.
 
 See [Asset Registration](asset_registration.md) for the exact registration workflow and the asset metadata that is persisted in MainSequence.

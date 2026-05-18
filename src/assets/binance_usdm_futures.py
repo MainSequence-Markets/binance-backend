@@ -5,7 +5,6 @@ import json
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-import QuantLib as ql
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..http_utils import fetch_json
@@ -15,15 +14,9 @@ from ..settings import (
     BINANCE_FUTURES_UID_SUFFIX,
     BINANCE_FUTURES_VENUE,
     BINANCE_USDM_FUTURES_EXCHANGE_INFO_URL,
-    FUTURES_QUANTLIB_CURRENCY_ALIASES,
     PERPETUAL_CONTRACT_TYPE,
 )
-from .binance_spot import (
-    QuantLibCurrencyDescriptor,
-    build_spot_pair_unique_identifier,
-    fetch_binance_spot_exchange_info,
-    load_binance_spot_symbols,
-)
+from .binance_spot import build_spot_pair_unique_identifier, fetch_binance_spot_exchange_info, load_binance_spot_symbols
 
 if TYPE_CHECKING:
     import mainsequence.client as msc
@@ -49,10 +42,6 @@ class BinanceUsdmPricingConfiguration(BaseModel):
     binance_symbol: str | None = None
     contract_type: str | None = None
     spot_reference_unique_identifier: str | None = None
-    quantlib_base_currency: QuantLibCurrencyDescriptor | None = None
-    quantlib_quote_currency: QuantLibCurrencyDescriptor | None = None
-    quantlib_margin_currency: QuantLibCurrencyDescriptor | None = None
-    quantlib_exchange_rate_supported: bool = False
 
     def to_backend_payload(
         self,
@@ -82,33 +71,6 @@ class BinanceUsdmPricingConfiguration(BaseModel):
             "binance_symbol": self.binance_symbol,
             "contract_type": self.contract_type,
             "spot_reference_unique_identifier": self.spot_reference_unique_identifier,
-            "quantlib": {
-                "base_currency": (
-                    self.quantlib_base_currency.model_dump(mode="json")
-                    if self.quantlib_base_currency
-                    else None
-                ),
-                "quote_currency": (
-                    self.quantlib_quote_currency.model_dump(mode="json")
-                    if self.quantlib_quote_currency
-                    else None
-                ),
-                "margin_currency": (
-                    self.quantlib_margin_currency.model_dump(mode="json")
-                    if self.quantlib_margin_currency
-                    else None
-                ),
-                "exchange_rate_supported": self.quantlib_exchange_rate_supported,
-                "exchange_rate_pair": (
-                    {
-                        "source_currency": self.quantlib_base_currency.resolved_code,
-                        "target_currency": self.quantlib_quote_currency.resolved_code,
-                        "type": "QuantLib.ExchangeRate",
-                    }
-                    if self.quantlib_base_currency and self.quantlib_quote_currency
-                    else None
-                ),
-            },
         }
         if asset_id is not None:
             instrument_payload["main_sequence_asset_id"] = asset_id
@@ -165,7 +127,6 @@ class BinanceUsdmCurrencyAssetDefinition(BaseModel):
     margin_available: bool | None = None
     auto_asset_exchange: str | None = None
     pricing_configuration: BinanceUsdmPricingConfiguration
-    quantlib_currency: QuantLibCurrencyDescriptor | None = None
 
     def to_mainsequence_payload(self) -> dict[str, Any]:
         constants = _load_markets_constants()
@@ -295,7 +256,7 @@ class BinanceUsdmFuturesRegistrationResolution(BaseModel):
         }
 
 
-def _normalize_pair_selector(pair: str) -> tuple[str, str]:
+def _normalize_pair_symbol(pair: str) -> tuple[str, str]:
     normalized_pair = pair.strip().upper()
     normalized_binance_symbol = normalized_pair.replace("/", "")
     return normalized_pair, normalized_binance_symbol
@@ -335,27 +296,6 @@ def _timestamp_ms_to_utc(timestamp_ms: int | None) -> dt.datetime | None:
     return dt.datetime.fromtimestamp(timestamp_ms / 1000, tz=dt.timezone.utc)
 
 
-def _resolve_quantlib_currency(asset_symbol: str) -> QuantLibCurrencyDescriptor | None:
-    requested_code = asset_symbol.upper()
-    resolved_code = FUTURES_QUANTLIB_CURRENCY_ALIASES.get(requested_code, requested_code)
-    class_name = f"{resolved_code}Currency"
-    currency_constructor = getattr(ql, class_name, None)
-    if currency_constructor is None:
-        return None
-
-    currency = currency_constructor()
-    return QuantLibCurrencyDescriptor(
-        requested_code=requested_code,
-        resolved_code=resolved_code,
-        quantlib_class_name=class_name,
-        code=currency.code(),
-        name=currency.name(),
-        symbol=currency.symbol(),
-        numeric_code=currency.numericCode(),
-        fractions_per_unit=currency.fractionsPerUnit(),
-    )
-
-
 def load_binance_usdm_asset_info(
     exchange_info: dict[str, Any],
 ) -> dict[str, BinanceUsdmAssetInfo]:
@@ -385,7 +325,6 @@ def _build_currency_definition(
     upper_symbol = asset_symbol.upper()
     unique_identifier = build_futures_currency_unique_identifier(upper_symbol)
     asset_info = asset_info_by_symbol.get(upper_symbol)
-    quantlib_currency = _resolve_quantlib_currency(upper_symbol)
     pricing_configuration = BinanceUsdmPricingConfiguration(
         asset_kind=BinanceUsdmAssetKind.CURRENCY,
         unique_identifier=unique_identifier,
@@ -393,9 +332,6 @@ def _build_currency_definition(
         base_asset_symbol=upper_symbol,
         margin_asset=unique_identifier if asset_info else None,
         margin_asset_symbol=upper_symbol if asset_info else None,
-        quantlib_base_currency=quantlib_currency,
-        quantlib_margin_currency=quantlib_currency if asset_info else None,
-        quantlib_exchange_rate_supported=quantlib_currency is not None,
     )
     return BinanceUsdmCurrencyAssetDefinition(
         asset_symbol=upper_symbol,
@@ -404,7 +340,6 @@ def _build_currency_definition(
         margin_available=asset_info.margin_available if asset_info else None,
         auto_asset_exchange=asset_info.auto_asset_exchange if asset_info else None,
         pricing_configuration=pricing_configuration,
-        quantlib_currency=quantlib_currency,
     )
 
 
@@ -433,9 +368,6 @@ def _build_perpetual_definition(
     margin_symbol = symbol.margin_asset.upper()
     unique_identifier = build_usdm_perpetual_unique_identifier(base_symbol, quote_symbol)
 
-    quantlib_base_currency = _resolve_quantlib_currency(base_symbol)
-    quantlib_quote_currency = _resolve_quantlib_currency(quote_symbol)
-    quantlib_margin_currency = _resolve_quantlib_currency(margin_symbol)
     spot_reference_unique_identifier = spot_pairs_by_symbol.get(symbol.pair.upper())
 
     pricing_configuration = BinanceUsdmPricingConfiguration(
@@ -450,12 +382,6 @@ def _build_perpetual_definition(
         binance_symbol=symbol.symbol,
         contract_type=symbol.contract_type,
         spot_reference_unique_identifier=spot_reference_unique_identifier,
-        quantlib_base_currency=quantlib_base_currency,
-        quantlib_quote_currency=quantlib_quote_currency,
-        quantlib_margin_currency=quantlib_margin_currency,
-        quantlib_exchange_rate_supported=(
-            quantlib_base_currency is not None and quantlib_quote_currency is not None
-        ),
     )
     return BinanceUsdmPerpetualAssetDefinition(
         symbol=symbol.symbol,
@@ -586,7 +512,7 @@ def build_single_usdm_perpetual_registration_plan(
     if spot_exchange_info is None:
         spot_exchange_info = fetch_binance_spot_exchange_info()
 
-    normalized_pair, normalized_binance_symbol = _normalize_pair_selector(pair)
+    normalized_pair, normalized_binance_symbol = _normalize_pair_symbol(pair)
     perpetual_symbols = load_binance_usdm_perpetual_symbols(futures_exchange_info)
     matching_symbols = [
         symbol
@@ -596,10 +522,10 @@ def build_single_usdm_perpetual_registration_plan(
         or symbol.pair.upper() == normalized_binance_symbol
     ]
     if not matching_symbols:
-        raise ValueError(f"Binance USDM perpetual selector {pair!r} was not found in exchangeInfo.")
+        raise ValueError(f"Binance USDM perpetual symbol {pair!r} was not found in exchangeInfo.")
     if len(matching_symbols) > 1:
         raise ValueError(
-            f"Binance USDM perpetual selector {pair!r} matched multiple contracts: "
+            f"Binance USDM perpetual symbol {pair!r} matched multiple contracts: "
             f"{[symbol.symbol for symbol in matching_symbols]!r}."
         )
 

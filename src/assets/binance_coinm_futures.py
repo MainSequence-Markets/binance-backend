@@ -17,11 +17,9 @@ from ..settings import (
     COINM_DELIVERY_CONTRACT_TYPES,
     COINM_PERPETUAL_CONTRACT_TYPE,
 )
-from .binance_spot import QuantLibCurrencyDescriptor
 from .binance_usdm_futures import (
     _load_mainsequence_client,
     _load_markets_constants,
-    _resolve_quantlib_currency,
     _timestamp_ms_to_utc,
 )
 
@@ -51,10 +49,6 @@ class BinanceCoinmPricingConfiguration(BaseModel):
     delivery_date: dt.datetime | None = None
     onboard_date: dt.datetime | None = None
     contract_size: float | None = None
-    quantlib_base_currency: QuantLibCurrencyDescriptor | None = None
-    quantlib_quote_currency: QuantLibCurrencyDescriptor | None = None
-    quantlib_margin_currency: QuantLibCurrencyDescriptor | None = None
-    quantlib_exchange_rate_supported: bool = False
 
     def to_backend_payload(
         self,
@@ -90,33 +84,6 @@ class BinanceCoinmPricingConfiguration(BaseModel):
             ),
             "onboard_date": self.onboard_date.isoformat() if self.onboard_date else None,
             "contract_size": self.contract_size,
-            "quantlib": {
-                "base_currency": (
-                    self.quantlib_base_currency.model_dump(mode="json")
-                    if self.quantlib_base_currency
-                    else None
-                ),
-                "quote_currency": (
-                    self.quantlib_quote_currency.model_dump(mode="json")
-                    if self.quantlib_quote_currency
-                    else None
-                ),
-                "margin_currency": (
-                    self.quantlib_margin_currency.model_dump(mode="json")
-                    if self.quantlib_margin_currency
-                    else None
-                ),
-                "exchange_rate_supported": self.quantlib_exchange_rate_supported,
-                "exchange_rate_pair": (
-                    {
-                        "source_currency": self.quantlib_base_currency.resolved_code,
-                        "target_currency": self.quantlib_quote_currency.resolved_code,
-                        "type": "QuantLib.ExchangeRate",
-                    }
-                    if self.quantlib_base_currency and self.quantlib_quote_currency
-                    else None
-                ),
-            },
         }
         if asset_id is not None:
             instrument_payload["main_sequence_asset_id"] = asset_id
@@ -180,7 +147,6 @@ class BinanceCoinmCurrencyAssetDefinition(BaseModel):
     asset_symbol: str
     unique_identifier: str
     pricing_configuration: BinanceCoinmPricingConfiguration
-    quantlib_currency: QuantLibCurrencyDescriptor | None = None
 
     def to_mainsequence_payload(self) -> dict[str, Any]:
         constants = _load_markets_constants()
@@ -351,7 +317,6 @@ def load_binance_coinm_symbols(exchange_info: dict[str, Any]) -> list[BinanceCoi
 def _build_coinm_currency_definition(asset_symbol: str) -> BinanceCoinmCurrencyAssetDefinition:
     upper_symbol = asset_symbol.upper()
     unique_identifier = build_coinm_currency_unique_identifier(upper_symbol)
-    quantlib_currency = _resolve_quantlib_currency(upper_symbol)
     pricing_configuration = BinanceCoinmPricingConfiguration(
         asset_kind=BinanceCoinmAssetKind.CURRENCY,
         unique_identifier=unique_identifier,
@@ -359,15 +324,11 @@ def _build_coinm_currency_definition(asset_symbol: str) -> BinanceCoinmCurrencyA
         margin_asset=unique_identifier,
         base_asset_symbol=upper_symbol,
         margin_asset_symbol=upper_symbol,
-        quantlib_base_currency=quantlib_currency,
-        quantlib_margin_currency=quantlib_currency,
-        quantlib_exchange_rate_supported=quantlib_currency is not None,
     )
     return BinanceCoinmCurrencyAssetDefinition(
         asset_symbol=upper_symbol,
         unique_identifier=unique_identifier,
         pricing_configuration=pricing_configuration,
-        quantlib_currency=quantlib_currency,
     )
 
 
@@ -391,10 +352,6 @@ def _build_coinm_contract_definition(
         )
         asset_kind = BinanceCoinmAssetKind.COINM_DELIVERY_FUTURE
 
-    quantlib_base_currency = _resolve_quantlib_currency(base_symbol)
-    quantlib_quote_currency = _resolve_quantlib_currency(quote_symbol)
-    quantlib_margin_currency = _resolve_quantlib_currency(margin_symbol)
-
     pricing_configuration = BinanceCoinmPricingConfiguration(
         asset_kind=asset_kind,
         unique_identifier=unique_identifier,
@@ -411,12 +368,6 @@ def _build_coinm_contract_definition(
         delivery_date=symbol.delivery_date,
         onboard_date=symbol.onboard_date,
         contract_size=symbol.contract_size,
-        quantlib_base_currency=quantlib_base_currency,
-        quantlib_quote_currency=quantlib_quote_currency,
-        quantlib_margin_currency=quantlib_margin_currency,
-        quantlib_exchange_rate_supported=(
-            quantlib_base_currency is not None and quantlib_quote_currency is not None
-        ),
     )
     return BinanceCoinmContractAssetDefinition(
         symbol=symbol.symbol,
@@ -477,18 +428,19 @@ def build_single_coinm_registration_plan(
     exchange_info: dict[str, Any] | None = None,
 ) -> BinanceCoinmRegistrationPlan:
     exchange_info = exchange_info or fetch_binance_coinm_futures_exchange_info()
-    selector = contract.strip().upper()
+    normalized_symbol = contract.strip().upper()
     symbols = load_binance_coinm_symbols(exchange_info)
     matching_symbols = [
         symbol
         for symbol in symbols
-        if symbol.symbol.upper() == selector or symbol.display_contract.upper() == selector
+        if symbol.symbol.upper() == normalized_symbol
+        or symbol.display_contract.upper() == normalized_symbol
     ]
     if not matching_symbols:
-        raise ValueError(f"Binance COIN-M selector {contract!r} was not found.")
+        raise ValueError(f"Binance COIN-M symbol {contract!r} was not found.")
     if len(matching_symbols) > 1:
         raise ValueError(
-            f"Binance COIN-M selector {contract!r} matched multiple contracts: "
+            f"Binance COIN-M symbol {contract!r} matched multiple contracts: "
             f"{[symbol.symbol for symbol in matching_symbols]!r}."
         )
 

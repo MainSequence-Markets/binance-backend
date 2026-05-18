@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+from decimal import Decimal
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from src.extractors.market_cap import MarketCapEntry
+from src.market_universe import (
+    build_top_market_cap_asset_category_unique_identifier,
+    select_top_market_cap_spot_symbols,
+)
+
+
+class MarketUniverseTests(unittest.TestCase):
+    def test_build_top_market_cap_asset_category_uid_includes_quote_asset(self) -> None:
+        unique_identifier = build_top_market_cap_asset_category_unique_identifier(
+            top_n=10,
+            asset_type="usdm-future",
+            quote_asset="usdt",
+        )
+
+        self.assertEqual(
+            unique_identifier,
+            "BINANCE__TOP_10_MCAP_USDM_FUTURE__USDT",
+        )
+
+    def test_select_top_market_cap_spot_symbols_excludes_quote_asset_base(self) -> None:
+        market_cap_entries = [
+            MarketCapEntry(
+                rank=1,
+                symbol="USDT",
+                asset_name="Tether",
+                selected_pair="USDTUSDC",
+                quote_asset="USDC",
+                price_usd=Decimal("1"),
+                circulating_supply=Decimal("1"),
+                market_cap_usd=Decimal("1"),
+            ),
+            MarketCapEntry(
+                rank=2,
+                symbol="BTC",
+                asset_name="Bitcoin",
+                selected_pair="BTCUSDT",
+                quote_asset="USDT",
+                price_usd=Decimal("70000"),
+                circulating_supply=Decimal("19000000"),
+                market_cap_usd=Decimal("1330000000000"),
+            ),
+        ]
+        btc_spot_symbol = SimpleNamespace(
+            base_asset="BTC",
+            quote_asset="USDT",
+            display_symbol="BTC/USDT",
+        )
+        usdt_spot_symbol = SimpleNamespace(
+            base_asset="USDT",
+            quote_asset="USDT",
+            display_symbol="USDT/USDT",
+        )
+
+        with patch(
+            "src.market_universe.load_binance_spot_symbols",
+            return_value=[btc_spot_symbol, usdt_spot_symbol],
+        ):
+            selection = select_top_market_cap_spot_symbols(
+                market_cap_entries=market_cap_entries,
+                quote_asset="USDT",
+                spot_exchange_info={},
+            )
+
+        self.assertEqual(selection.selected_symbols, [btc_spot_symbol])
+        self.assertEqual(selection.missing_market_cap_symbols, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

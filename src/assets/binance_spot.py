@@ -5,7 +5,6 @@ import json
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-import QuantLib as ql
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..extractors.market_cap import extract_market_cap_symbols
@@ -19,7 +18,6 @@ from ..settings import (
     DEFAULT_CRYPTO_MARKET_SECTOR,
     DEFAULT_CRYPTO_SECURITY_TYPE,
     DEFAULT_CRYPTO_SECURITY_TYPE_2,
-    SPOT_QUANTLIB_CURRENCY_ALIASES,
 )
 
 if TYPE_CHECKING:
@@ -29,17 +27,6 @@ if TYPE_CHECKING:
 class BinanceAssetKind(StrEnum):
     CURRENCY = "currency"
     SPOT = "spot"
-
-
-class QuantLibCurrencyDescriptor(BaseModel):
-    requested_code: str
-    resolved_code: str
-    quantlib_class_name: str
-    code: str
-    name: str
-    symbol: str
-    numeric_code: int
-    fractions_per_unit: int
 
 
 class BinancePricingConfiguration(BaseModel):
@@ -52,9 +39,6 @@ class BinancePricingConfiguration(BaseModel):
     base_asset_symbol: str
     quote_asset_symbol: str | None = None
     binance_symbol: str | None = None
-    quantlib_base_currency: QuantLibCurrencyDescriptor | None = None
-    quantlib_quote_currency: QuantLibCurrencyDescriptor | None = None
-    quantlib_exchange_rate_supported: bool = False
 
     def to_backend_payload(
         self,
@@ -79,28 +63,6 @@ class BinancePricingConfiguration(BaseModel):
             "base_asset_symbol": self.base_asset_symbol,
             "quote_asset_symbol": self.quote_asset_symbol,
             "binance_symbol": self.binance_symbol,
-            "quantlib": {
-                "base_currency": (
-                    self.quantlib_base_currency.model_dump(mode="json")
-                    if self.quantlib_base_currency
-                    else None
-                ),
-                "quote_currency": (
-                    self.quantlib_quote_currency.model_dump(mode="json")
-                    if self.quantlib_quote_currency
-                    else None
-                ),
-                "exchange_rate_supported": self.quantlib_exchange_rate_supported,
-                "exchange_rate_pair": (
-                    {
-                        "source_currency": self.quantlib_base_currency.resolved_code,
-                        "target_currency": self.quantlib_quote_currency.resolved_code,
-                        "type": "QuantLib.ExchangeRate",
-                    }
-                    if self.quantlib_base_currency and self.quantlib_quote_currency
-                    else None
-                ),
-            },
         }
         if asset_id is not None:
             instrument_payload["main_sequence_asset_id"] = asset_id
@@ -140,7 +102,6 @@ class BinanceCurrencyAssetDefinition(BaseModel):
     asset_symbol: str
     unique_identifier: str
     pricing_configuration: BinancePricingConfiguration
-    quantlib_currency: QuantLibCurrencyDescriptor | None = None
 
     def to_mainsequence_payload(self) -> dict[str, Any]:
         return {
@@ -250,7 +211,7 @@ class BinanceSpotRegistrationResolution(BaseModel):
         }
 
 
-def _normalize_pair_selector(pair: str) -> tuple[str, str]:
+def _normalize_pair_symbol(pair: str) -> tuple[str, str]:
     normalized_pair = pair.strip().upper()
     normalized_binance_symbol = normalized_pair.replace("/", "")
     return normalized_pair, normalized_binance_symbol
@@ -268,43 +229,18 @@ def fetch_binance_spot_exchange_info(url: str = BINANCE_SPOT_EXCHANGE_INFO_URL) 
     return fetch_json(url, source_name="Binance exchangeInfo")
 
 
-def _resolve_quantlib_currency(asset_symbol: str) -> QuantLibCurrencyDescriptor | None:
-    requested_code = asset_symbol.upper()
-    resolved_code = SPOT_QUANTLIB_CURRENCY_ALIASES.get(requested_code, requested_code)
-    class_name = f"{resolved_code}Currency"
-    currency_constructor = getattr(ql, class_name, None)
-    if currency_constructor is None:
-        return None
-
-    currency = currency_constructor()
-    return QuantLibCurrencyDescriptor(
-        requested_code=requested_code,
-        resolved_code=resolved_code,
-        quantlib_class_name=class_name,
-        code=currency.code(),
-        name=currency.name(),
-        symbol=currency.symbol(),
-        numeric_code=currency.numericCode(),
-        fractions_per_unit=currency.fractionsPerUnit(),
-    )
-
-
 def _build_currency_definition(asset_symbol: str) -> BinanceCurrencyAssetDefinition:
     unique_identifier = build_currency_unique_identifier(asset_symbol)
-    quantlib_currency = _resolve_quantlib_currency(asset_symbol)
     pricing_configuration = BinancePricingConfiguration(
         asset_kind=BinanceAssetKind.CURRENCY,
         unique_identifier=unique_identifier,
         base_asset=unique_identifier,
         base_asset_symbol=asset_symbol.upper(),
-        quantlib_base_currency=quantlib_currency,
-        quantlib_exchange_rate_supported=quantlib_currency is not None,
     )
     return BinanceCurrencyAssetDefinition(
         asset_symbol=asset_symbol.upper(),
         unique_identifier=unique_identifier,
         pricing_configuration=pricing_configuration,
-        quantlib_currency=quantlib_currency,
     )
 
 
@@ -317,8 +253,6 @@ def _build_spot_pair_definition(
     quote_symbol = symbol.quote_asset.upper()
     unique_identifier = build_spot_pair_unique_identifier(base_symbol, quote_symbol)
 
-    quantlib_base_currency = _resolve_quantlib_currency(base_symbol)
-    quantlib_quote_currency = _resolve_quantlib_currency(quote_symbol)
     pricing_configuration = BinancePricingConfiguration(
         asset_kind=BinanceAssetKind.SPOT,
         unique_identifier=unique_identifier,
@@ -327,11 +261,6 @@ def _build_spot_pair_definition(
         base_asset_symbol=base_symbol,
         quote_asset_symbol=quote_symbol,
         binance_symbol=symbol.symbol,
-        quantlib_base_currency=quantlib_base_currency,
-        quantlib_quote_currency=quantlib_quote_currency,
-        quantlib_exchange_rate_supported=(
-            quantlib_base_currency is not None and quantlib_quote_currency is not None
-        ),
     )
     return BinanceSpotPairAssetDefinition(
         symbol=symbol.symbol,
@@ -399,7 +328,7 @@ def build_single_spot_pair_registration_plan(
     exchange_info: dict[str, Any] | None = None,
 ) -> BinanceSpotRegistrationPlan:
     exchange_info = exchange_info or fetch_binance_spot_exchange_info()
-    normalized_pair, normalized_binance_symbol = _normalize_pair_selector(pair)
+    normalized_pair, normalized_binance_symbol = _normalize_pair_symbol(pair)
     spot_symbols = load_binance_spot_symbols(exchange_info)
 
     matching_symbols = [
@@ -408,10 +337,10 @@ def build_single_spot_pair_registration_plan(
         if symbol.display_symbol.upper() == normalized_pair or symbol.symbol.upper() == normalized_binance_symbol
     ]
     if not matching_symbols:
-        raise ValueError(f"Binance SPOT pair {pair!r} was not found in exchangeInfo.")
+        raise ValueError(f"Binance SPOT symbol {pair!r} was not found in exchangeInfo.")
     if len(matching_symbols) > 1:
         raise ValueError(
-            f"Binance SPOT pair selector {pair!r} matched multiple symbols: "
+            f"Binance SPOT symbol {pair!r} matched multiple symbols: "
             f"{[symbol.symbol for symbol in matching_symbols]!r}."
         )
 

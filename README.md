@@ -2,7 +2,7 @@
 
 MainSequence project scaffolding for Binance integrations, currently focused on registering Binance spot assets, Binance options contracts, Binance USD-M perpetual and delivery futures, and Binance COIN-M futures as custom MainSequence assets.
 
-The repository also includes a Binance website-data extractor that persists the latest top-N market-cap state as a MainSequence Artifact in the `BinanceConnectors` bucket, shared top-N `AssetCategory` maintenance for spot and USD-M perpetual universes, and first-pass Binance bar DataNodes that resolve those registered assets from category-backed universes and read raw Binance Vision files for spot pairs and USD-M perpetuals.
+The repository also includes a Binance website-data extractor that persists the latest top-N market-cap state as a MainSequence Artifact in the `BinanceConnectors` bucket, shared top-N `AssetCategory` maintenance for spot and USD-M perpetual universes, a category-only top-market-cap futures workflow, and first-pass Binance bar DataNodes that resolve those registered assets from category-backed universes and read raw Binance Vision files for spot pairs and USD-M perpetuals.
 
 ## Documentation Map
 
@@ -14,8 +14,9 @@ Project documentation lives under `docs/`:
 - `docs/settings.md`: shared settings and constant conventions
 - `docs/asset_registration.md`: registration workflow and persisted asset metadata
 - `docs/markets.md`: Binance asset identity and registration flows
-- `docs/instruments.md`: pricing configuration and QuantLib mapping
+- `docs/instruments.md`: pricing configuration details
 - `docs/data_nodes.md`: current DataNode implementation, supported asset metadata, and raw-file mirror workflow
+- `docs/adr/index.md`: architecture decision records
 - `docs/dashboards.md`: dashboard status and release expectations
 - `docs/operations.md`: local setup and validation workflow
 - `docs/SUMMARY.md`: docs table of contents
@@ -39,17 +40,25 @@ The repository now tracks a commit-safe `.env.example` with placeholders for Mai
 - COIN-M futures: `src/assets/binance_coinm_futures.py`
 - Market-cap extractor: `src/extractors/market_cap.py`
 - Top-market-cap universe and asset categories: `src/market_universe.py`
+- Asset-category workflows: `src/categories/`
+- Packaged CLI entrypoints: `src/cli/`
+- Registration workflows: `src/registration/`
+- CLI-only bars runner: `src/cli/bars_datanode.py`
 - Binance bar DataNodes: `src/data_nodes/binance_bars.py`
 - Binance bar support helpers: `src/binance_bars_support.py`
 - Raw-file location planning: `src/binance_raw_locations.py`
 - Raw-file mirror and download helpers: `src/binance_raw_storage.py`
-- Shared top-N asset registration script: `scripts/register_asset.py`
 - Raw-file sync script: `scripts/sync_binance_raw_files.py`
-- Daily trade-bar runner: `scripts/run_daily_trade_bars.py`
 - Shared settings: `src/settings.py`
 - Repo-local MainSequence skill: `.agents/skills/mainsequence-project/SKILL.md`
 
-The canonical asset entrypoint is `scripts/register_asset.py`, and the market-cap universe is read from the persisted MainSequence Artifact by default unless the refresh flag is used. The shared top-N workflows also maintain `BINANCE__TOP_<N>_MCAP_SPOT` and `BINANCE__TOP_<N>_MCAP_USDM_FUTURE` as the current registered-universe categories for downstream DataNodes.
+The canonical top-N asset registration entrypoint is `./.venv/bin/binance-connectors register-top-market-cap-assets`, and the market-cap universe is read from the persisted MainSequence Artifact by default unless the refresh flag is used. The shared top-N workflows maintain quote-specific current-state categories such as `BINANCE__TOP_<N>_MCAP_SPOT__USDT` and `BINANCE__TOP_<N>_MCAP_USDM_FUTURE__USDT` for downstream DataNodes.
+
+Single-asset registration is also exposed through the packaged CLI, for example `./.venv/bin/binance-connectors register-asset --asset-class spot --symbol BTC/USDT`. That path only builds plans for assets returned by the live Binance exchange endpoints, compares any existing MainSequence asset against the full planned payload, and creates only the missing assets.
+
+The packaged CLI also exposes a category-only path for futures market-cap universes, for example `./.venv/bin/binance-connectors create-asset-category market-cap --asset-class usdm-future --top-n 10 --quote-asset USDT`. That path never registers assets. It resolves the Binance trading futures universe, verifies every target MainSequence asset already exists, and then replaces the category membership with the exact resolved set.
+
+The packaged CLI also owns the current DataNode update path through `./.venv/bin/binance-connectors run-bars-datanode ohlc`. That command now separates hashed DataNode configuration from runtime scope: `--frequency-id` is part of the DataNode identity, while `--asset-category` or `--ticker` select the updater scope at runtime.
 
 The bar DataNodes are implemented but were not run in this change set. They use environment-driven cache and mirror settings so large Binance raw zip files can be served from a local or remote raw-file endpoint instead of being re-downloaded from Binance Vision every time. The raw-file sync path now also exists as a separate script, so bulk Binance downloads can be handled outside the DataNode run and DataNode failures stay focused on parsing or bar construction. When `scripts/sync_binance_raw_files.py` is run without `--symbols`, it resolves the current top-N market-cap spot and USD-M perpetual universes and syncs those raw files from `2018-01-01` through yesterday UTC by default into the canonical nested mirror layout.
 

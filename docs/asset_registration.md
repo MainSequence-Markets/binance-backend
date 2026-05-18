@@ -35,11 +35,24 @@ Those layers should not be conflated:
 The canonical top-N entrypoint is:
 
 ```bash
-./.venv/bin/python scripts/register_asset.py --asset-class spot --top-n 100
-./.venv/bin/python scripts/register_asset.py --asset-class usdm-future --top-n 100
+./.venv/bin/binance-connectors register-top-market-cap-assets --asset-class spot --top-n 100
+./.venv/bin/binance-connectors register-top-market-cap-assets --asset-class usdm-future --top-n 100
+./.venv/bin/binance-connectors create-asset-category market-cap --asset-class usdm-future --top-n 10 --quote-asset USDT
 ```
 
-By default, that script reads top-N market-cap state from the `BinanceConnectors` artifact bucket. It only refreshes Binance website data when `--force-refresh-top-n-market-cap-state` is set.
+By default, that CLI command reads top-N market-cap state from the `BinanceConnectors` artifact bucket. It only refreshes Binance website data when `--force-refresh-top-n-market-cap-state` is set.
+
+The canonical single-asset entrypoint is:
+
+```bash
+./.venv/bin/binance-connectors register-asset --asset-class spot --symbol BTC/USDT
+./.venv/bin/binance-connectors register-asset --asset-class option --symbol BTC-260327-100000-C
+./.venv/bin/binance-connectors register-asset --asset-class usdm-future --symbol BTC/USDT
+./.venv/bin/binance-connectors register-asset --asset-class usdm-delivery-future --symbol BTCUSDT_260626
+./.venv/bin/binance-connectors register-asset --asset-class coinm-future --symbol BTCUSD_PERP
+```
+
+That command uses the live Binance exchange endpoint for the requested asset family, so it only builds a plan for assets that the exchange currently reports.
 
 Other asset families are currently registered through the library helpers under `src/assets/`:
 
@@ -54,11 +67,12 @@ Across the asset families, the connector uses the same core workflow:
 1. Fetch Binance metadata from `exchangeInfo` or from the persisted top-N market-cap artifact.
 2. Build an in-memory registration plan with the candidate currencies and contracts.
 3. Query MainSequence for existing assets by `unique_identifier`.
-4. Register only the missing assets through `Asset.batch_get_or_register_custom_assets(...)`.
-5. Refresh the matching top-N `AssetCategory` with the resolved tradable assets.
-6. Optionally attach connector-owned pricing details.
+4. Compare any existing asset against the full planned payload fields that this connector sets.
+5. Register only the missing assets through `Asset.batch_get_or_register_custom_assets(...)`.
+6. Refresh the matching top-N `AssetCategory` with the resolved tradable assets when the workflow is top-N scoped.
+7. Optionally attach connector-owned pricing details.
 
-For spot and USD-M perpetuals, the current shared script adds two extra constraints:
+For spot and USD-M perpetuals, the current shared CLI flow adds two extra constraints:
 
 - it only works on the selected top-N market-cap universe
 - in `usdm-future` mode it only keeps trading perpetuals whose spot pair is also present in that selected top-N spot universe
@@ -67,8 +81,8 @@ For spot and USD-M perpetuals, the current shared script adds two extra constrai
 
 The shared top-N workflows maintain these MainSequence `AssetCategory` identifiers:
 
-- `BINANCE__TOP_<N>_MCAP_SPOT`
-- `BINANCE__TOP_<N>_MCAP_USDM_FUTURE`
+- `BINANCE__TOP_<N>_MCAP_SPOT__<QUOTE>`
+- `BINANCE__TOP_<N>_MCAP_USDM_FUTURE__<QUOTE>`
 
 These categories are intentionally current-state objects, not a dated history.
 
@@ -84,7 +98,13 @@ Important constraints:
 - the categories are meant for downstream universe resolution
 - the market-cap artifact remains the persisted snapshot of the extracted ranking state
 - the category is the persisted pointer to the current registered top-N universe
-- the category name is keyed by `top_n` and asset family, so rerunning with a different quote filter refreshes the same category in place
+- the category name is keyed by `top_n`, asset family, and quote asset
+
+The category-only futures command has an extra constraint:
+
+- `create-asset-category market-cap --asset-class usdm-future` never creates assets
+- every selected Binance USD-M perpetual must already exist as a MainSequence asset
+- if one expected futures asset is missing, the command fails before updating the category
 
 The persisted category fields are the standard MainSequence fields:
 
@@ -176,8 +196,6 @@ The embedded spot `pricing_configuration` stores:
 - `base_asset_symbol`
 - optional `quote_asset_symbol`
 - optional `binance_symbol`
-- optional QuantLib base and quote currency descriptors
-- `quantlib_exchange_rate_supported`
 
 ## Options Assets
 
@@ -242,7 +260,6 @@ The embedded options `pricing_configuration` extends the spot-style fields with:
 - `max_qty`
 - margin requirement fields
 - `liquidation_fee_rate`
-- optional QuantLib base, quote, and settlement currency descriptors
 
 ## USD-M Perpetual Assets
 
@@ -294,8 +311,6 @@ The embedded USD-M perpetual `pricing_configuration` stores:
 - `binance_symbol`
 - `contract_type`
 - optional `spot_reference_unique_identifier`
-- optional QuantLib base, quote, and margin currency descriptors
-- `quantlib_exchange_rate_supported`
 
 ## USD-M Delivery Futures
 
@@ -355,7 +370,6 @@ The embedded COIN-M `pricing_configuration` stores the common futures fields plu
 - `delivery_date`
 - `onboard_date`
 - `contract_size`
-- optional QuantLib base, quote, and margin currency descriptors
 
 ## Pricing Details vs Asset Snapshot Metadata
 
@@ -377,18 +391,3 @@ Current behavior:
 
 - spot and shared USD-M perpetual registration only attach pricing details when `--attach-pricing-details` is requested
 - the dedicated options, USD-M delivery, and COIN-M helper functions can also attach pricing details through their corresponding `apply_*_pricing_configurations(...)` helpers
-
-## QuantLib Metadata
-
-QuantLib descriptors are optional normalization metadata only.
-
-They are used to record currency metadata such as:
-
-- QuantLib class name
-- code
-- name
-- symbol
-- numeric code
-- fractions per unit
-
-Stablecoins such as `USDT` can be proxied to `USD` inside the QuantLib layer, but that does not change the MainSequence asset identity. For example, `USDT__BINANCE` remains `USDT__BINANCE`.

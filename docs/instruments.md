@@ -28,22 +28,6 @@ That approach is consistent with the latest MainSequence asset and pricing-detai
 - assets hold stable identity
 - pricing details are attached separately when an asset needs priceability metadata
 
-## QuantLib Mapping
-
-QuantLib is used as an optional normalization layer for currency metadata only.
-
-Rules:
-
-- Asset identity remains Binance- and venue-specific.
-- If QuantLib exposes a matching currency class, the connector records that metadata.
-- Some stablecoins are proxied to `USD` only inside the QuantLib metadata layer.
-- That proxying does not change the MainSequence asset identifier.
-
-Examples:
-
-- `USDT__BINANCE` remains `USDT__BINANCE`
-- its QuantLib metadata may resolve through `USDCurrency`
-
 ## Shared Pricing-Details Shape
 
 Every connector pricing-details write stores:
@@ -68,7 +52,6 @@ Spot pricing-details payloads currently record:
 - `asset_kind = currency | spot`
 - base and quote asset references
 - Binance symbol metadata
-- QuantLib base and quote currency metadata when available
 
 ## Options Pricing Details
 
@@ -89,7 +72,6 @@ USD-M perpetual and delivery-future pricing-details payloads currently record:
 - base, quote, and margin asset references
 - Binance contract metadata such as symbol, contract type, delivery date, and onboard date
 - optional spot reference metadata
-- QuantLib base, quote, and margin currency metadata when available
 
 ## COIN-M Futures Pricing Details
 
@@ -99,16 +81,6 @@ COIN-M pricing-details payloads follow the same pattern with:
 - perpetual or delivery classification
 - contract size
 - contract status and maturity metadata when relevant
-
-## QuantLib Mapping
-
-QuantLib descriptors remain optional normalization metadata only.
-
-Rules:
-
-- Binance asset identity remains venue-scoped.
-- QuantLib mapping does not rewrite the MainSequence `unique_identifier`.
-- Stablecoins can resolve to `USD` only inside the QuantLib metadata layer.
 
 ## Current Limitation
 

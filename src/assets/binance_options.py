@@ -16,7 +16,6 @@ from ..settings import (
     DEFAULT_OPTION_SECURITY_TYPE,
 )
 from .binance_spot import (
-    QuantLibCurrencyDescriptor,
     build_spot_pair_unique_identifier,
     fetch_binance_spot_exchange_info,
     load_binance_spot_symbols,
@@ -24,7 +23,6 @@ from .binance_spot import (
 from .binance_usdm_futures import (
     _load_mainsequence_client,
     _load_markets_constants,
-    _resolve_quantlib_currency,
     _timestamp_ms_to_utc,
 )
 
@@ -125,10 +123,6 @@ class BinanceOptionsPricingConfiguration(BaseModel):
     min_initial_margin: str | None = None
     min_maintenance_margin: str | None = None
     liquidation_fee_rate: str | None = None
-    quantlib_base_currency: QuantLibCurrencyDescriptor | None = None
-    quantlib_quote_currency: QuantLibCurrencyDescriptor | None = None
-    quantlib_settle_currency: QuantLibCurrencyDescriptor | None = None
-    quantlib_exchange_rate_supported: bool = False
 
     def to_backend_payload(
         self,
@@ -171,33 +165,6 @@ class BinanceOptionsPricingConfiguration(BaseModel):
             "min_initial_margin": self.min_initial_margin,
             "min_maintenance_margin": self.min_maintenance_margin,
             "liquidation_fee_rate": self.liquidation_fee_rate,
-            "quantlib": {
-                "base_currency": (
-                    self.quantlib_base_currency.model_dump(mode="json")
-                    if self.quantlib_base_currency
-                    else None
-                ),
-                "quote_currency": (
-                    self.quantlib_quote_currency.model_dump(mode="json")
-                    if self.quantlib_quote_currency
-                    else None
-                ),
-                "settle_currency": (
-                    self.quantlib_settle_currency.model_dump(mode="json")
-                    if self.quantlib_settle_currency
-                    else None
-                ),
-                "exchange_rate_supported": self.quantlib_exchange_rate_supported,
-                "exchange_rate_pair": (
-                    {
-                        "source_currency": self.quantlib_base_currency.resolved_code,
-                        "target_currency": self.quantlib_quote_currency.resolved_code,
-                        "type": "QuantLib.ExchangeRate",
-                    }
-                    if self.quantlib_base_currency and self.quantlib_quote_currency
-                    else None
-                ),
-            },
         }
         if asset_id is not None:
             instrument_payload["main_sequence_asset_id"] = asset_id
@@ -213,7 +180,6 @@ class BinanceOptionsCurrencyAssetDefinition(BaseModel):
     unique_identifier: str
     is_option_asset: bool
     pricing_configuration: BinanceOptionsPricingConfiguration
-    quantlib_currency: QuantLibCurrencyDescriptor | None = None
 
     def to_mainsequence_payload(self) -> dict[str, Any]:
         constants = _load_markets_constants()
@@ -422,21 +388,17 @@ def _build_currency_definition(
 ) -> BinanceOptionsCurrencyAssetDefinition:
     upper_symbol = asset_symbol.upper()
     unique_identifier = build_options_currency_unique_identifier(upper_symbol)
-    quantlib_currency = _resolve_quantlib_currency(upper_symbol)
     pricing_configuration = BinanceOptionsPricingConfiguration(
         asset_kind=BinanceOptionsAssetKind.CURRENCY,
         unique_identifier=unique_identifier,
         base_asset=unique_identifier,
         base_asset_symbol=upper_symbol,
-        quantlib_base_currency=quantlib_currency,
-        quantlib_exchange_rate_supported=quantlib_currency is not None,
     )
     return BinanceOptionsCurrencyAssetDefinition(
         asset_symbol=upper_symbol,
         unique_identifier=unique_identifier,
         is_option_asset=upper_symbol in option_assets,
         pricing_configuration=pricing_configuration,
-        quantlib_currency=quantlib_currency,
     )
 
 
@@ -458,9 +420,6 @@ def _build_option_definition(
         symbol.strike_code,
         symbol.side_code,
     )
-    quantlib_base_currency = _resolve_quantlib_currency(base_symbol)
-    quantlib_quote_currency = _resolve_quantlib_currency(quote_symbol)
-    quantlib_settle_currency = _resolve_quantlib_currency(settle_symbol)
     underlying_spot_reference_unique_identifier = spot_pairs_by_symbol.get(symbol.underlying.upper())
 
     pricing_configuration = BinanceOptionsPricingConfiguration(
@@ -489,12 +448,6 @@ def _build_option_definition(
         min_initial_margin=symbol.min_initial_margin,
         min_maintenance_margin=symbol.min_maintenance_margin,
         liquidation_fee_rate=symbol.liquidation_fee_rate,
-        quantlib_base_currency=quantlib_base_currency,
-        quantlib_quote_currency=quantlib_quote_currency,
-        quantlib_settle_currency=quantlib_settle_currency,
-        quantlib_exchange_rate_supported=(
-            quantlib_base_currency is not None and quantlib_quote_currency is not None
-        ),
     )
     return BinanceOptionAssetDefinition(
         symbol=symbol.symbol,
@@ -588,17 +541,17 @@ def build_single_option_registration_plan(
     if symbol is None:
         target_symbol = option_symbols[0]
     else:
-        selector = symbol.strip().upper()
+        normalized_symbol = symbol.strip().upper()
         matches = [
             option_symbol
             for option_symbol in option_symbols
-            if option_symbol.symbol.upper() == selector
+            if option_symbol.symbol.upper() == normalized_symbol
         ]
         if not matches:
-            raise ValueError(f"Binance option selector {symbol!r} was not found.")
+            raise ValueError(f"Binance option symbol {symbol!r} was not found.")
         if len(matches) > 1:
             raise ValueError(
-                f"Binance option selector {symbol!r} matched multiple contracts: "
+                f"Binance option symbol {symbol!r} matched multiple contracts: "
                 f"{[option_symbol.symbol for option_symbol in matches]!r}."
             )
         target_symbol = matches[0]

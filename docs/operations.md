@@ -46,17 +46,24 @@ On macOS, the code prefers:
 
 This exists because Python.org macOS interpreters often fail certificate validation when they are run outside the project virtual environment.
 
-## Registration Scripts
+## Commands
 
 The canonical top-N asset registration entrypoint is:
 
 ```bash
-./.venv/bin/python scripts/register_asset.py --asset-class spot --top-n 100
-./.venv/bin/python scripts/register_asset.py --asset-class usdm-future --top-n 100
+./.venv/bin/binance-connectors register-top-market-cap-assets --asset-class spot --top-n 100
+./.venv/bin/binance-connectors register-top-market-cap-assets --asset-class usdm-future --top-n 100
+./.venv/bin/binance-connectors create-asset-category market-cap --asset-class usdm-future --top-n 10 --quote-asset USDT
+./.venv/bin/binance-connectors register-asset --asset-class spot --symbol BTC/USDT
+./.venv/bin/binance-connectors register-asset --asset-class option --symbol BTC-260327-100000-C
+./.venv/bin/binance-connectors register-asset --asset-class usdm-future --symbol BTC/USDT
+./.venv/bin/binance-connectors register-asset --asset-class usdm-delivery-future --symbol BTCUSDT_260626
+./.venv/bin/binance-connectors register-asset --asset-class coinm-future --symbol BTCUSD_PERP
+./.venv/bin/binance-connectors run-bars-datanode ohlc --frequency-id 1d --asset-category BINANCE__TOP_100_MCAP_SPOT__USDT
+./.venv/bin/binance-connectors run-bars-datanode ohlc --frequency-id 1d --asset-class spot --ticker BTC/USDT
+./.venv/bin/binance-connectors run-bars-datanode ohlc --frequency-id 1d --asset-class usdm-future --ticker BTC/USDT
 ./.venv/bin/python scripts/sync_binance_raw_files.py --data-kind trades --destination-root s3://your-raw-mirror
 ./.venv/bin/python scripts/sync_binance_raw_files.py --asset-class spot --data-kind trades --symbols BTCUSDT ETHUSDT --start-date 2024-01-01 --end-date 2024-03-31
-./.venv/bin/python scripts/run_daily_trade_bars.py --asset-class spot
-./.venv/bin/python scripts/run_daily_trade_bars.py --asset-class usdm-future
 ./.venv/bin/python scripts/register_single_option.py --symbol BTC-260327-100000-C
 ./.venv/bin/python scripts/register_single_usdm_delivery_future.py --contract BTCUSDT_260626
 ./.venv/bin/python scripts/register_single_coinm_future.py --contract BTCUSD_PERP
@@ -65,18 +72,30 @@ The canonical top-N asset registration entrypoint is:
 To refresh the market-cap state artifact from Binance before registration:
 
 ```bash
-./.venv/bin/python scripts/register_asset.py --asset-class spot --top-n 100 --force-refresh-top-n-market-cap-state
+./.venv/bin/binance-connectors register-top-market-cap-assets --asset-class spot --top-n 100 --force-refresh-top-n-market-cap-state
 ```
 
 ## Validation Rules
 
-- `scripts/register_asset.py` executes registration immediately; it does not have a dry-run flag.
-- `scripts/register_asset.py` reads the top-N market-cap universe from the persisted MainSequence Artifact when it exists; if it is missing, the helper rebuilds and persists it automatically. `--force-refresh-top-n-market-cap-state` still forces a fresh rebuild from Binance.
-- `scripts/register_asset.py` queries MainSequence for the candidate asset `unique_identifier`s before registration and previews which assets already exist versus which ones will be created.
-- `scripts/register_asset.py` refreshes the current top-N `AssetCategory` after each spot or USDM run. The maintained category names are `BINANCE__TOP_<N>_MCAP_SPOT` and `BINANCE__TOP_<N>_MCAP_USDM_FUTURE`.
-- Those category names are keyed by top-N size and asset family, so rerunning with a different quote filter refreshes the same category contents in place.
+- `binance-connectors register-top-market-cap-assets` executes registration immediately; it does not have a dry-run flag.
+- `binance-connectors register-top-market-cap-assets` reads the top-N market-cap universe from the persisted MainSequence Artifact when it exists; if it is missing, the helper rebuilds and persists it automatically. `--force-refresh-top-n-market-cap-state` still forces a fresh rebuild from Binance.
+- `binance-connectors register-top-market-cap-assets` queries MainSequence for the candidate asset `unique_identifier`s before registration and previews which assets already exist versus which ones will be created.
+- `binance-connectors register-top-market-cap-assets` refreshes the current top-N `AssetCategory` after each spot or USDM run. The maintained category names are quote-specific, for example `BINANCE__TOP_<N>_MCAP_SPOT__USDT` and `BINANCE__TOP_<N>_MCAP_USDM_FUTURE__USDT`.
 - In `--asset-class usdm-future` mode, the script only registers trading Binance USDM perpetuals whose pairs are also present in the selected top-market-cap spot universe.
-- If the filtered top-N spot or futures universe is empty, `scripts/register_asset.py` prints the empty preview and exits without attempting registration.
+- If the filtered top-N spot or futures universe is empty, `binance-connectors register-top-market-cap-assets` prints the empty preview and exits without attempting registration.
+- `binance-connectors create-asset-category market-cap --asset-class usdm-future` never registers assets. It resolves the trading Binance futures universe for the selected `top_n` and `quote_asset`, verifies that every expected MainSequence futures asset is already registered, and then replaces the category membership with that exact resolved set.
+- The category-only market-cap flow excludes the quote asset itself from the candidate top-N base universe. For example, `USDT` is removed before any `USDT`-quoted futures category is built.
+- If even one expected futures asset is missing from MainSequence, `create-asset-category market-cap` fails before writing the category.
+- `binance-connectors register-asset` only builds a registration plan when the requested symbol is present in the relevant Binance exchange endpoint, so unavailable spot pairs or contracts fail before any MainSequence write call.
+- `binance-connectors register-asset` queries existing MainSequence assets by `unique_identifier`, compares the full planned payload fields against the persisted asset snapshot, and only creates payloads that are truly missing.
+- If an asset exists under the same `unique_identifier` but with different stored characteristics, `binance-connectors register-asset` raises a conflict instead of silently treating it as equivalent.
+- If an equivalent asset already exists under a different `unique_identifier` for the same queryable characteristics, `binance-connectors register-asset` raises a conflict instead of creating a duplicate.
+- `binance-connectors run-bars-datanode` replaces the old `scripts/run_daily_trade_bars.py` helper.
+- `binance-connectors run-bars-datanode ohlc` now separates DataNode hash configuration from runtime scope.
+- `--frequency-id` is hashed configuration for the OHLC DataNode.
+- `--asset-category` or `--ticker` are runtime scope selectors. Exactly one must be provided.
+- When `--ticker` is used, `--asset-class` is required so the CLI can resolve the registered Binance spot or USD-M perpetual asset without ambiguity.
+- The current `ohlc` command is backed by `BinanceTradeTimeBarsNode` and runs one update cycle with `debug_mode=True`.
 - Verify created assets or updates through the MainSequence CLI instead of assuming success.
 - Use isolated namespaces first for future DataNode work.
 - Keep explicit records of the exact command and outcome when a validation fails.
@@ -91,7 +110,7 @@ To refresh the market-cap state artifact from Binance before registration:
 - The sync script now defaults to trade files, and kline mode defaults to `--frequency-id 1d`.
 - When `scripts/sync_binance_raw_files.py` is run without `--symbols`, it resolves symbols from the persisted top-N market-cap workflow instead of requiring a manual symbol list.
 - The sync script now defaults to `--asset-class both`, `--top-n 100`, `--start-date 2018-01-01`, and `--end-date <yesterday UTC>`. Use `--asset-class spot` or `--asset-class usdm-future` to limit the sync to one market family.
-- In no-symbol mode, the sync script uses the same `quote_asset`, market-cap artifact, and Binance exchange-info filtering rules as the shared top-N registration and daily trade-bar runner paths.
+- In no-symbol mode, the sync script uses the same `quote_asset`, market-cap artifact, and Binance exchange-info filtering rules as the shared top-N registration paths.
 - The Binance bar DataNodes read raw Binance Vision zip files and can be pointed at a local or remote raw-file mirror through `BINANCE_RAW_FILE_MIRROR_ROOT` so large files do not have to be re-downloaded from Binance for every workflow.
 - Native `s3://...` mirrors are supported through the optional `s3` extra and `BINANCE_RAW_FILE_S3_ENDPOINT_URL` for MinIO-style endpoint overrides.
 - `BINANCE_RAW_FILE_SPOT_DATA_PATH` and `BINANCE_RAW_FILE_USDM_DATA_PATH` let the mirror use deployment-specific prefixes while the node logic keeps the same symbol/date conventions.
@@ -101,7 +120,6 @@ To refresh the market-cap state artifact from Binance before registration:
 - If Binance has not published a requested raw zip yet, the sync script now marks that file as `skipped_missing` and continues with the rest of the run instead of aborting the full batch.
 - The bar DataNodes also support `BINANCE_RAW_FILE_CACHE_DIR` for local zip-file reuse across runs.
 - `BINANCE_RAW_FILE_ALLOW_PRIMARY_DOWNLOAD_ON_MISS` controls whether a DataNode may fall back to Binance Vision when the configured mirror is missing a file. Leave it enabled for development; disable it when the separate raw-file sync process is the required ingestion path.
-- `scripts/run_daily_trade_bars.py` syncs the current top-N asset category, builds `BinanceTradeTimeBarsNode(frequency_id='1d')` with that category as updater scope, and then runs one update cycle for either the spot or USDM universe.
 - Trade-derived nodes now aggregate time bars at asset scope instead of keeping one DataFrame per zip file, and the shared update path can compact completed per-asset frames when `BINANCE_BARS_MAX_PENDING_FRAMES` or `BINANCE_BARS_MAX_MEMORY_MB` is configured.
 - `BINANCE_BARS_SOFT_RSS_MB` can stop new asset scheduling when process RSS gets too high, while `BINANCE_BARS_HARD_RSS_MB` raises before the node starts more work after a completed asset or zip.
 - The memory-pressure stop is boundary-based: once a raw Binance zip starts, the node reads that zip fully and only then decides whether to continue with the next zip or asset.

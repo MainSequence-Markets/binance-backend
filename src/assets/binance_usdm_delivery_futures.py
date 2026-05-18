@@ -14,11 +14,9 @@ from ..settings import (
 )
 from .binance_usdm_futures import (
     BinanceUsdmCurrencyAssetDefinition,
-    QuantLibCurrencyDescriptor,
     _build_currency_definition,
     _load_mainsequence_client,
     _load_markets_constants,
-    _resolve_quantlib_currency,
     _spot_pair_lookup,
     _timestamp_ms_to_utc,
     build_futures_currency_unique_identifier,
@@ -51,10 +49,6 @@ class BinanceUsdmDeliveryPricingConfiguration(BaseModel):
     delivery_date: dt.datetime
     onboard_date: dt.datetime
     spot_reference_unique_identifier: str | None = None
-    quantlib_base_currency: QuantLibCurrencyDescriptor | None = None
-    quantlib_quote_currency: QuantLibCurrencyDescriptor | None = None
-    quantlib_margin_currency: QuantLibCurrencyDescriptor | None = None
-    quantlib_exchange_rate_supported: bool = False
 
     def to_backend_payload(
         self,
@@ -87,33 +81,6 @@ class BinanceUsdmDeliveryPricingConfiguration(BaseModel):
             "delivery_date": self.delivery_date.isoformat(),
             "onboard_date": self.onboard_date.isoformat(),
             "spot_reference_unique_identifier": self.spot_reference_unique_identifier,
-            "quantlib": {
-                "base_currency": (
-                    self.quantlib_base_currency.model_dump(mode="json")
-                    if self.quantlib_base_currency
-                    else None
-                ),
-                "quote_currency": (
-                    self.quantlib_quote_currency.model_dump(mode="json")
-                    if self.quantlib_quote_currency
-                    else None
-                ),
-                "margin_currency": (
-                    self.quantlib_margin_currency.model_dump(mode="json")
-                    if self.quantlib_margin_currency
-                    else None
-                ),
-                "exchange_rate_supported": self.quantlib_exchange_rate_supported,
-                "exchange_rate_pair": (
-                    {
-                        "source_currency": self.quantlib_base_currency.resolved_code,
-                        "target_currency": self.quantlib_quote_currency.resolved_code,
-                        "type": "QuantLib.ExchangeRate",
-                    }
-                    if self.quantlib_base_currency and self.quantlib_quote_currency
-                    else None
-                ),
-            },
         }
         if asset_id is not None:
             instrument_payload["main_sequence_asset_id"] = asset_id
@@ -289,9 +256,6 @@ def _build_delivery_future_definition(
         symbol.maturity_code,
     )
 
-    quantlib_base_currency = _resolve_quantlib_currency(base_symbol)
-    quantlib_quote_currency = _resolve_quantlib_currency(quote_symbol)
-    quantlib_margin_currency = _resolve_quantlib_currency(margin_symbol)
     spot_reference_unique_identifier = spot_pairs_by_symbol.get(symbol.pair.upper())
 
     pricing_configuration = BinanceUsdmDeliveryPricingConfiguration(
@@ -309,12 +273,6 @@ def _build_delivery_future_definition(
         delivery_date=symbol.delivery_date,
         onboard_date=symbol.onboard_date,
         spot_reference_unique_identifier=spot_reference_unique_identifier,
-        quantlib_base_currency=quantlib_base_currency,
-        quantlib_quote_currency=quantlib_quote_currency,
-        quantlib_margin_currency=quantlib_margin_currency,
-        quantlib_exchange_rate_supported=(
-            quantlib_base_currency is not None and quantlib_quote_currency is not None
-        ),
     )
     return BinanceUsdmDeliveryFutureAssetDefinition(
         symbol=symbol.symbol,
@@ -392,18 +350,19 @@ def build_single_usdm_delivery_registration_plan(
     if spot_exchange_info is None:
         spot_exchange_info = fetch_binance_spot_exchange_info()
 
-    selector = contract.strip().upper()
+    normalized_symbol = contract.strip().upper()
     delivery_symbols = load_binance_usdm_delivery_symbols(futures_exchange_info)
     matching_symbols = [
         symbol
         for symbol in delivery_symbols
-        if symbol.symbol.upper() == selector or symbol.display_contract.upper() == selector
+        if symbol.symbol.upper() == normalized_symbol
+        or symbol.display_contract.upper() == normalized_symbol
     ]
     if not matching_symbols:
-        raise ValueError(f"Binance USDM delivery selector {contract!r} was not found.")
+        raise ValueError(f"Binance USDM delivery symbol {contract!r} was not found.")
     if len(matching_symbols) > 1:
         raise ValueError(
-            f"Binance USDM delivery selector {contract!r} matched multiple contracts: "
+            f"Binance USDM delivery symbol {contract!r} matched multiple contracts: "
             f"{[symbol.symbol for symbol in matching_symbols]!r}."
         )
 
