@@ -6,15 +6,31 @@ import datetime as dt
 import gc
 import os
 import subprocess
+import uuid
 from collections import OrderedDict, deque
+from collections.abc import Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 
 import mainsequence.client as msc
 import pandas as pd
+from mainsequence.tdag import DataNode
+from msm.asset_indexed_data_node import (
+    AssetIndexedDataNode,
+    AssetIndexedDataNodeConfiguration,
+    MarketAssetScopeItem,
+)
 from pydantic import Field
-from mainsequence.tdag import DataNode, DataNodeConfiguration
 
-from ..binance_bars_support import (
+from ..assets.binance_asset_characteristics import (
+    BinanceAssetCharacteristics,
+    load_binance_spot_asset_characteristics_lookup,
+    resolve_binance_spot_asset_characteristics_by_identity,
+)
+from ..assets.binance_spot_scope import (
+    looks_like_binance_spot_category_unique_identifier,
+    resolve_spot_assets_from_category_unique_identifier,
+)
+from .binance_bars_support import (
     BinanceAssetBinding,
     DEFAULT_TRADE_BATCH_UPDATE_DAYS,
     KLINE_BATCH_UPDATE_DAYS,
@@ -59,9 +75,10 @@ from ..settings import (
 )
 
 UTC = dt.timezone.utc
+MS_MARKETS_SPOT_ASSET_TYPE = "currency_spot"
 
 
-class BinanceBarsBaseConfig(DataNodeConfiguration):
+class BinanceBarsBaseConfig(AssetIndexedDataNodeConfiguration):
     asset_category_unique_identifier: str | None = Field(
         default=None,
         description="Optional AssetCategory unique_identifier used to resolve the updater universe.",
@@ -102,7 +119,7 @@ class BinanceTradeImbalanceBarsConfig(BinanceBarsBaseConfig):
     )
 
 
-class BaseBinanceBarsNode(DataNode):
+class BaseBinanceBarsNode(AssetIndexedDataNode):
     OFFSET_START = dt.datetime(2018, 1, 1, tzinfo=UTC)
     BATCH_UPDATE_DAYS = 30
     LAST_AVAILABLE_DAYS = LAST_AVAILABLE_DAYS
@@ -110,22 +127,26 @@ class BaseBinanceBarsNode(DataNode):
     def __init__(self, config: BinanceBarsBaseConfig, *args, **kwargs):
         self.binance_bars_config = config
         self._asset_bindings: dict[str, BinanceAssetBinding] | None = None
+        self._spot_characteristics_by_unique_identifier: dict[
+            str, BinanceAssetCharacteristics
+        ] | None = None
         super().__init__(config=config, *args, **kwargs)
 
     def dependencies(self) -> dict[str, DataNode]:
         return {}
 
-    def get_asset_list(self) -> list[msc.AssetMixin]:
-        return [binding.asset for binding in self._resolve_asset_bindings().values()]
+    def get_asset_list(self) -> list[MarketAssetScopeItem]:
+        assets = [binding.asset for binding in self._resolve_asset_bindings().values()]
+        return self.validate_asset_list(assets) or []
 
     def _resolve_asset_bindings(self) -> dict[str, BinanceAssetBinding]:
         if self._asset_bindings is not None:
             return self._asset_bindings
 
         config = self.binance_bars_config
-        assets: list[msc.AssetMixin]
+        assets: list[MarketAssetScopeItem]
         if config.asset_list:
-            assets = list(config.asset_list)
+            assets = self.validate_asset_list(config.asset_list) or []
         elif config.asset_category_unique_identifier:
             assets = self._load_assets_from_category_unique_identifier(
                 config.asset_category_unique_identifier
@@ -136,9 +157,96 @@ class BaseBinanceBarsNode(DataNode):
                 "config.asset_category_unique_identifier."
             )
 
-        bindings = {asset.unique_identifier: self._build_asset_binding(asset) for asset in assets}
+        spot_assets = [asset for asset in assets if self._is_migrated_spot_asset(asset)]
+        if spot_assets:
+            self._spot_characteristics_by_unique_identifier = (
+                self._load_spot_characteristics_by_asset_identity(
+                    spot_assets
+                )
+            )
+
+        bindings = {
+            self._asset_unique_identifier(asset): self._build_asset_binding(asset)
+            for asset in assets
+        }
         self._asset_bindings = bindings
         return bindings
+
+    def _is_migrated_spot_asset(self, asset: MarketAssetScopeItem) -> bool:
+        asset_type = (
+            str(asset.get("asset_type") or "")
+            if isinstance(asset, Mapping)
+            else str(getattr(asset, "asset_type", "") or "")
+        )
+        unique_identifier = self._asset_unique_identifier(asset)
+        return asset_type == MS_MARKETS_SPOT_ASSET_TYPE or (
+            "/" in unique_identifier and unique_identifier.endswith("__BINANCE")
+        )
+
+    @staticmethod
+    def _asset_uid(
+        asset: MarketAssetScopeItem,
+    ) -> uuid.UUID | None:
+        if isinstance(asset, str):
+            return None
+        if isinstance(asset, Mapping):
+            raw_uid = asset.get("uid")
+        else:
+            raw_uid = getattr(asset, "uid", None)
+        if raw_uid is None:
+            return None
+        if isinstance(raw_uid, uuid.UUID):
+            return raw_uid
+        return uuid.UUID(str(raw_uid))
+
+    def _load_spot_characteristics_by_asset_identity(
+        self,
+        assets: list[MarketAssetScopeItem],
+    ) -> dict[str, BinanceAssetCharacteristics]:
+        if not assets:
+            return {}
+
+        asset_uids = [
+            asset_uid
+            for asset_uid in (self._asset_uid(asset) for asset in assets)
+            if asset_uid is not None
+        ]
+        unique_identifiers = [
+            self._asset_unique_identifier(asset) for asset in assets
+        ]
+        lookup = load_binance_spot_asset_characteristics_lookup(
+            asset_uids=asset_uids,
+            asset_unique_identifiers=unique_identifiers,
+        )
+        return {
+            unique_identifier: resolve_binance_spot_asset_characteristics_by_identity(
+                asset_uid=self._asset_uid(asset),
+                asset_unique_identifier=unique_identifier,
+                lookup=lookup,
+            )
+            for asset, unique_identifier in zip(assets, unique_identifiers, strict=False)
+        }
+
+    def _get_spot_characteristics(
+        self,
+        unique_identifier: str,
+        *,
+        asset_uid: uuid.UUID | None = None,
+    ) -> BinanceAssetCharacteristics:
+        cached = self._spot_characteristics_by_unique_identifier or {}
+        if unique_identifier not in cached:
+            lookup = load_binance_spot_asset_characteristics_lookup(
+                asset_uids=[asset_uid] if asset_uid is not None else None,
+                asset_unique_identifiers=[unique_identifier],
+            )
+            resolved = resolve_binance_spot_asset_characteristics_by_identity(
+                asset_uid=asset_uid,
+                asset_unique_identifier=unique_identifier,
+                lookup=lookup,
+            )
+            cached = {**cached, unique_identifier: resolved}
+            self._spot_characteristics_by_unique_identifier = cached
+        return cached[unique_identifier]
 
     @staticmethod
     def _coerce_asset_id(asset_or_id: int | msc.AssetMixin) -> int:
@@ -154,7 +262,15 @@ class BaseBinanceBarsNode(DataNode):
     def _load_assets_from_category_unique_identifier(
         self,
         asset_category_unique_identifier: str,
-    ) -> list[msc.AssetMixin]:
+    ) -> list[MarketAssetScopeItem]:
+        if looks_like_binance_spot_category_unique_identifier(
+            asset_category_unique_identifier
+        ):
+            spot_assets = resolve_spot_assets_from_category_unique_identifier(
+                asset_category_unique_identifier,
+            )
+            return self.validate_asset_list(spot_assets, allow_empty=True) or []
+
         asset_category = msc.AssetCategory.get_or_none(
             unique_identifier=asset_category_unique_identifier
         )
@@ -180,7 +296,10 @@ class BaseBinanceBarsNode(DataNode):
             )
         return [assets_by_id[asset_id] for asset_id in category_asset_ids]
 
-    def _build_asset_binding(self, asset: msc.AssetMixin) -> BinanceAssetBinding:
+    def _build_asset_binding(self, asset: MarketAssetScopeItem) -> BinanceAssetBinding:
+        if self._is_migrated_spot_asset(asset):
+            return self._build_ms_markets_spot_asset_binding(asset)
+
         snapshot = asset.current_snapshot
         if snapshot is None:
             raise ValueError(f"Asset {asset.unique_identifier!r} is missing current_snapshot metadata.")
@@ -228,6 +347,31 @@ class BaseBinanceBarsNode(DataNode):
         raise ValueError(
             f"Unsupported Binance bars asset {asset.unique_identifier!r}. "
             "Only Binance spot pairs and Binance USD-M perpetuals are currently supported."
+        )
+
+    def _build_ms_markets_spot_asset_binding(
+        self,
+        asset: MarketAssetScopeItem,
+    ) -> BinanceAssetBinding:
+        unique_identifier = self._asset_unique_identifier(asset)
+        characteristics = self._get_spot_characteristics(
+            unique_identifier,
+            asset_uid=self._asset_uid(asset),
+        )
+        binance_symbol = str(characteristics.binance_symbol or "").upper()
+        if not binance_symbol:
+            raise ValueError(
+                "Migrated Binance spot asset is missing binance_symbol in "
+                f"BinanceAssetCharacteristics: {unique_identifier!r}."
+            )
+        return BinanceAssetBinding(
+            asset=asset,
+            unique_identifier=unique_identifier,
+            binance_symbol=binance_symbol,
+            source_kind=SPOT_SOURCE_KIND,
+            venue=characteristics.venue,
+            market_type=characteristics.market_type,
+            asset_kind=characteristics.asset_kind,
         )
 
     def _status_maps_by_source(self) -> dict[str, dict[str, str]]:

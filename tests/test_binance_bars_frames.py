@@ -32,12 +32,12 @@ class BinanceBarFrameTests(unittest.TestCase):
             },
         )
         cls._module_patcher.start()
-        cls._support = importlib.import_module("src.binance_bars_support")
+        cls._support = importlib.import_module("src.data_nodes.binance_bars_support")
 
     @classmethod
     def tearDownClass(cls) -> None:
         cls._module_patcher.stop()
-        sys.modules.pop("src.binance_bars_support", None)
+        sys.modules.pop("src.data_nodes.binance_bars_support", None)
 
     def test_time_bar_frame_uses_ns_utc_index(self) -> None:
         frame = self._support._build_time_bar_frame_from_agg(

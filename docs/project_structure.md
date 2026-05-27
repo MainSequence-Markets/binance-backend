@@ -7,7 +7,7 @@
 - `src/market_universe.py`: top-market-cap selection and asset-category sync helpers
 - `src/categories/`: category-only workflows built from already-registered assets
 - `src/data_nodes/`: Binance bar DataNode definitions and package exports
-- `src/binance_bars_support.py`: Binance bar calculation, raw-file, and source-resolution helpers
+- `src/data_nodes/binance_bars_support.py`: Binance bar calculation and DataNode-only support helpers
 - `src/settings.py`: shared Binance connector constants
 - `src/registration/`: asset-registration workflows and registration comparison helpers
 - `src/cli/`: packaged CLI entrypoints
@@ -61,7 +61,7 @@ These nodes currently resolve only:
 
 They read raw Binance Vision zip files and can optionally use a local cache directory or a local/remote mirror root configured through environment variables. Their updater scope is now driven by MainSequence asset-category names rather than explicit asset UID lists.
 
-The bar-transformation logic lives in `src/binance_bars_support.py`. Raw-file path planning now lives in `src/binance_raw_locations.py`, and raw-file cache/mirror I/O now lives in `src/binance_raw_storage.py`.
+The bar-transformation logic lives in `src/data_nodes/binance_bars_support.py`. Raw-file path planning lives in `src/binance_raw_locations.py`, and raw-file cache/mirror I/O lives in `src/binance_raw_storage.py`.
 
 The CLI-only bars runner now lives in `src/cli/bars_datanode.py`.
 

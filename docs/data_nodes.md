@@ -4,7 +4,7 @@
 
 The repository now contains a first-pass Binance bar DataNode module at `src/data_nodes/binance_bars.py`.
 
-The node-support logic lives separately in `src/binance_bars_support.py` so the DataNode module stays focused on config models and `DataNode` classes.
+The node-support logic lives separately in `src/data_nodes/binance_bars_support.py` so the DataNode module stays focused on config models and `DataNode` classes.
 
 Raw-file path planning and raw-file storage concerns now live separately in `src/binance_raw_locations.py` and `src/binance_raw_storage.py`. That split allows bulk Binance raw-file ingestion to run outside the DataNode path.
 
@@ -57,21 +57,29 @@ The migrated nodes are intentionally split by dataset meaning instead of reusing
 
 The new nodes do not use the legacy `AssetCurrencyPair` or `AssetFutureUSDM` assumptions.
 
-Instead, they resolve assets from a MainSequence `AssetCategory`, then inspect the custom Binance asset metadata under `asset.current_snapshot.venue_specific_properties`.
+Spot bars now use the ms-markets asset-indexed DataNode foundation. Spot ticker scope resolves to
+registered `currency_spot` assets in ms-markets `AssetTable`, and spot category scope resolves from
+ms-markets `AssetCategory` / `AssetCategoryMembership` UUID memberships. The emitted
+`unique_identifier` remains the registered spot pair identity, such as `BTC/USDT__BINANCE`.
+Spot binding metadata for those migrated assets now comes from the project-owned
+`BinanceAssetCharacteristics` sidecar instead of `asset.current_snapshot.venue_specific_properties`.
+
+USD-M futures still use the legacy MainSequence `AssetCategory` and
+`asset.current_snapshot.venue_specific_properties` reader path until the futures DataNode migration
+is handled separately.
 
 The category-backed flow is:
 
 1. A top-N workflow maintains quote-specific categories such as `BINANCE__TOP_<N>_MCAP_SPOT__USDT` or `BINANCE__TOP_<N>_MCAP_USDM_FUTURE__USDT`.
 2. The DataNode config points at that category by `unique_identifier`.
-3. The node loads the asset ids from the category.
-4. The node loads the corresponding assets and validates their Binance venue metadata.
+3. For spot categories, the node loads ms-markets UUID memberships and bulk-loads the corresponding `currency_spot` asset rows.
+4. For USD-M futures categories, the node loads the legacy category asset ids and validates their Binance venue metadata.
 
 Supported assets today:
 
 - Binance spot pairs where:
-  - `venue = BINANCE`
-  - `asset_kind = spot`
-  - `binance_symbol` is present
+  - `asset_type = currency_spot`
+  - `unique_identifier` uses `<BASE>/<QUOTE>__BINANCE`
 - Binance USD-M perpetuals where:
   - `venue = BINANCE_FUTURES`
   - `asset_kind = usdm_future`
@@ -208,7 +216,7 @@ That extra installs `boto3` only for deployments that actually need native S3 or
 Verified in this repository:
 
 - the new DataNode module exists under `src/data_nodes/binance_bars.py`
-- the support module exists under `src/binance_bars_support.py`
+- the support module exists under `src/data_nodes/binance_bars_support.py`
 - package exports are wired through `src/data_nodes/__init__.py`
 - `python3 -m py_compile` passed for the new DataNode files
 

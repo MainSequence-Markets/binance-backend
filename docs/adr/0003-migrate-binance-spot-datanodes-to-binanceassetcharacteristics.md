@@ -129,30 +129,30 @@ This ADR does not include:
 
 ## Implementation Tasks
 
-- [ ] Migrate spot bars to the supported ms-markets asset-indexed DataNode foundation.
+- [x] Migrate spot bars to the supported ms-markets asset-indexed DataNode foundation.
   Scope: replace the migrated spot path's hand-rolled asset resolution with the concrete
   ms-markets-supported asset-indexed DataNode base class or helpers, while preserving the published
   `(time_index, unique_identifier)` table contract.
 
-- [ ] Replace legacy spot category and ticker asset loading with ms-markets asset lookups.
+- [x] Replace legacy spot category and ticker asset loading with ms-markets asset lookups.
   Scope: resolve direct ticker scope and `asset_category_unique_identifier` scope to ms-markets
   `currency_spot` assets and UUID category memberships. Avoid per-row lookups for large top-N
   universes; use repository helpers or compiled MetaTable operations.
 
-- [ ] Replace spot snapshot metadata reads with `BinanceAssetCharacteristics` reads.
+- [x] Replace spot snapshot metadata reads with `BinanceAssetCharacteristics` reads.
   Scope: update the spot path in `src/data_nodes/binance_bars.py` so the resolver no longer
   requires `current_snapshot.venue_specific_properties` for migrated spot assets.
 
-- [ ] Add a spot metadata lookup helper keyed by registered asset identity.
+- [x] Add a spot metadata lookup helper keyed by registered asset identity.
   Scope: introduce one shared repository/helper path that can resolve the
   `BinanceAssetCharacteristics` row for a migrated spot asset through `asset_uid` and/or
   `asset_unique_identifier`.
 
-- [ ] Preserve `BinanceAssetBinding` behavior for spot bars.
+- [x] Preserve `BinanceAssetBinding` behavior for spot bars.
   Scope: keep the binding fields required by the bars pipeline identical in meaning:
   `unique_identifier`, `binance_symbol`, `source_kind`, `venue`, `market_type`, and `asset_kind`.
 
-- [ ] Add tests for migrated spot reader resolution.
+- [x] Add tests for migrated spot reader resolution.
   Scope: cover direct ticker resolution, category-driven resolution through ms-markets memberships,
   `get_asset_list()` scope behavior, missing `BinanceAssetCharacteristics` rows, and malformed or
   conflicting metadata rows.
@@ -161,6 +161,18 @@ This ADR does not include:
   Scope: run the spot bars flow against at least one migrated asset such as `BTC/USDT__BINANCE`
   and verify that the runtime resolves the expected `binance_symbol` and fetches the expected raw
   Binance history.
+  Status note: attempted on 2026-05-27 and still blocked, but the remaining issue is now narrowed
+  to backend datasource state rather than local discovery. The local API was queried directly and
+  returned two usable dynamic table datasource UIDs:
+  `61a2bc7e-97e-4c9b-ac01-b14ecca34f14` (`MainSequenceDevData`) and
+  `864e7c22-482a-464a-8758-0d3408abd77f` (`Default DB`). The first datasource bootstraps the
+  ms-markets spot schemas successfully, but it contains no registered `BTC/USDT__BINANCE` asset and
+  attempting single-pair migrated spot registration still fails on `AssetType.upsert(...)` with
+  `Compiled SQL database error: there is no unique or exclusion constraint matching the ON CONFLICT
+  specification`. The second datasource still fails earlier during MetaTable registration with
+  `409 ... A physical table with this name already exists but no MetaTable row is registered for
+  it.` The local `mainsequence` CLI still has a separate `ModuleNotFoundError: No module named
+  'click'`, but that is no longer the decisive blocker for this ADR item.
 
 ## Consequences
 

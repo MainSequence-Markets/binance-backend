@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 import json
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from ..assets.binance_spot_scope import resolve_spot_assets_for_tickers
 from ..settings import BINANCE_FUTURES_VENUE, BINANCE_VENUE, PERPETUAL_CONTRACT_TYPE
 
 SPOT_ASSET_CLASS = "spot"
@@ -107,6 +108,9 @@ def _resolve_assets_for_tickers(
     tickers: tuple[str, ...],
     asset_class: str,
 ) -> list[Any]:
+    if asset_class == SPOT_ASSET_CLASS:
+        return resolve_spot_assets_for_tickers(tickers)
+
     msc = _load_mainsequence_client()
     resolved_assets: list[Any] = []
 
@@ -140,6 +144,12 @@ def _build_assets_summary(assets: list[Any]) -> dict[str, Any]:
         "resolved_asset_unique_identifiers": [asset.unique_identifier for asset in assets],
         "resolved_asset_ids": {
             asset.unique_identifier: getattr(asset, "id", None) for asset in assets
+        },
+        "resolved_asset_uids": {
+            asset.unique_identifier: str(getattr(asset, "uid", ""))
+            if getattr(asset, "uid", None) is not None
+            else None
+            for asset in assets
         },
         "resolved_tickers": [
             getattr(getattr(asset, "current_snapshot", None), "ticker", None) for asset in assets

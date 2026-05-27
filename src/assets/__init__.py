@@ -60,7 +60,10 @@ from .binance_spot import (
 )
 from .binance_asset_characteristics import (
     BinanceAssetCharacteristics,
+    BinanceSpotAssetCharacteristicsLookup,
     BinanceAssetCharacteristicsTable,
+    load_binance_spot_asset_characteristics_lookup,
+    resolve_binance_spot_asset_characteristics_by_identity,
     write_binance_spot_asset_characteristics,
 )
 from .msm_runtime import create_spot_markets_runtime
@@ -103,6 +106,7 @@ __all__ = [
     "BINANCE_USDM_FUTURES_EXCHANGE_INFO_URL",
     "BinanceAssetKind",
     "BinanceAssetCharacteristics",
+    "BinanceSpotAssetCharacteristicsLookup",
     "BinanceAssetCharacteristicsTable",
     "BinanceCoinmAssetKind",
     "BinanceCoinmContractAssetDefinition",
@@ -166,6 +170,7 @@ __all__ = [
     "fetch_binance_spot_exchange_info",
     "fetch_binance_usdm_futures_exchange_info",
     "load_binance_spot_symbols",
+    "load_binance_spot_asset_characteristics_lookup",
     "load_binance_usdm_perpetual_symbols",
     "find_binance_spot_symbol",
     "normalize_spot_pair_symbol",
@@ -176,6 +181,7 @@ __all__ = [
     "register_binance_usdm_futures_assets",
     "resolve_binance_usdm_futures_registration_plan",
     "resolve_binance_spot_registration_plan",
+    "resolve_binance_spot_asset_characteristics_by_identity",
     "select_top_market_cap_spot_symbols",
     "write_binance_spot_asset_characteristics",
 ]

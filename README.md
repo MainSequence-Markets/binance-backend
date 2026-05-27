@@ -58,7 +58,7 @@ The repository now tracks a commit-safe `.env.example` with placeholders for Mai
 - Registration workflows: `src/registration/`
 - CLI-only bars runner: `src/cli/bars_datanode.py`
 - Binance bar DataNodes: `src/data_nodes/binance_bars.py`
-- Binance bar support helpers: `src/binance_bars_support.py`
+- Binance bar support helpers: `src/data_nodes/binance_bars_support.py`
 - Raw-file location planning: `src/binance_raw_locations.py`
 - Raw-file mirror and download helpers: `src/binance_raw_storage.py`
 - Raw-file sync script: `scripts/sync_binance_raw_files.py`

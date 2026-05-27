@@ -116,11 +116,30 @@ class BinanceAssetCharacteristics(BaseModel):
     last_seen_at: dt.datetime
 
 
+class BinanceSpotAssetCharacteristicsLookup(BaseModel):
+    """Lookup maps for Binance spot sidecar rows by registered asset identity."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True, frozen=True)
+
+    by_asset_uid: dict[uuid.UUID, BinanceAssetCharacteristics] = Field(
+        default_factory=dict
+    )
+    by_asset_unique_identifier: dict[str, BinanceAssetCharacteristics] = Field(
+        default_factory=dict
+    )
+
+
 def _normalize_timestamp(value: dt.datetime | None) -> dt.datetime:
     resolved = value or dt.datetime.now(dt.timezone.utc)
     if resolved.tzinfo is None:
         return resolved.replace(tzinfo=dt.timezone.utc)
     return resolved.astimezone(dt.timezone.utc)
+
+
+def _coerce_uuid(value: uuid.UUID | str) -> uuid.UUID:
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(str(value))
 
 
 def _clean_filters(filters: Mapping[str, Any]) -> dict[str, Any]:
@@ -204,6 +223,209 @@ def ensure_binance_asset_characteristics_context(
         timeout=timeout,
         namespace=getattr(runtime, "namespace", None),
     )
+
+
+def _load_msm_query_helpers() -> tuple[Any, Any]:
+    from msm.api.base import operation_result_rows
+    from msm.repositories.crud import search_model
+
+    return operation_result_rows, search_model
+
+
+def _search_spot_characteristics_rows(
+    *,
+    context: MarketsRepositoryContext,
+    in_filters: dict[str, list[Any]],
+) -> list[BinanceAssetCharacteristics]:
+    if not in_filters:
+        return []
+
+    query_sizes = [len(values) for values in in_filters.values() if values]
+    if not query_sizes:
+        return []
+
+    operation_result_rows, search_model = _load_msm_query_helpers()
+    result = search_model(
+        context,
+        model=BinanceAssetCharacteristicsTable,
+        filters={
+            "asset_family": BINANCE_SPOT_ASSET_FAMILY,
+            "asset_kind": "spot",
+        },
+        in_filters=in_filters,
+        limit=max(500, max(query_sizes)),
+    )
+    return [
+        BinanceAssetCharacteristics.model_validate(row)
+        for row in operation_result_rows(result)
+    ]
+
+
+def _build_spot_characteristics_lookup(
+    rows: list[BinanceAssetCharacteristics],
+) -> BinanceSpotAssetCharacteristicsLookup:
+    rows_by_pair: dict[tuple[uuid.UUID, str], BinanceAssetCharacteristics] = {}
+    for row in rows:
+        pair = (_coerce_uuid(row.asset_uid), row.asset_unique_identifier)
+        rows_by_pair.setdefault(pair, row)
+
+    by_asset_uid: dict[uuid.UUID, BinanceAssetCharacteristics] = {}
+    duplicate_asset_uids: set[str] = set()
+    by_asset_unique_identifier: dict[str, BinanceAssetCharacteristics] = {}
+    duplicate_unique_identifiers: set[str] = set()
+
+    for row in rows_by_pair.values():
+        asset_uid = _coerce_uuid(row.asset_uid)
+        existing_by_uid = by_asset_uid.get(asset_uid)
+        if (
+            existing_by_uid is not None
+            and existing_by_uid.asset_unique_identifier != row.asset_unique_identifier
+        ):
+            duplicate_asset_uids.add(str(asset_uid))
+        else:
+            by_asset_uid[asset_uid] = row
+
+        existing_by_unique_identifier = by_asset_unique_identifier.get(
+            row.asset_unique_identifier
+        )
+        if (
+            existing_by_unique_identifier is not None
+            and _coerce_uuid(existing_by_unique_identifier.asset_uid) != asset_uid
+        ):
+            duplicate_unique_identifiers.add(row.asset_unique_identifier)
+        else:
+            by_asset_unique_identifier[row.asset_unique_identifier] = row
+
+    if duplicate_asset_uids:
+        raise LookupError(
+            "Multiple BinanceAssetCharacteristics rows matched migrated spot asset_uid values: "
+            f"{sorted(duplicate_asset_uids)!r}."
+        )
+    if duplicate_unique_identifiers:
+        raise LookupError(
+            "Multiple BinanceAssetCharacteristics rows matched migrated spot asset_unique_identifier values: "
+            f"{sorted(duplicate_unique_identifiers)!r}."
+        )
+
+    return BinanceSpotAssetCharacteristicsLookup(
+        by_asset_uid=by_asset_uid,
+        by_asset_unique_identifier=by_asset_unique_identifier,
+    )
+
+
+def load_binance_spot_asset_characteristics_lookup(
+    *,
+    asset_uids: list[uuid.UUID | str] | None = None,
+    asset_unique_identifiers: list[str] | None = None,
+    spot_runtime: Any | None = None,
+    timeout: int | float | tuple[float, float] | None = None,
+) -> BinanceSpotAssetCharacteristicsLookup:
+    normalized_asset_uids = sorted(
+        {_coerce_uuid(asset_uid) for asset_uid in asset_uids or []},
+        key=str,
+    )
+    normalized_unique_identifiers = sorted(
+        {
+            str(asset_unique_identifier)
+            for asset_unique_identifier in asset_unique_identifiers or []
+            if str(asset_unique_identifier)
+        }
+    )
+    if not normalized_asset_uids and not normalized_unique_identifiers:
+        return BinanceSpotAssetCharacteristicsLookup()
+
+    context = ensure_binance_asset_characteristics_context(
+        spot_runtime=spot_runtime,
+        timeout=timeout,
+    )
+    rows: list[BinanceAssetCharacteristics] = []
+    if normalized_asset_uids:
+        rows.extend(
+            _search_spot_characteristics_rows(
+                context=context,
+                in_filters={"asset_uid": normalized_asset_uids},
+            )
+        )
+    if normalized_unique_identifiers:
+        rows.extend(
+            _search_spot_characteristics_rows(
+                context=context,
+                in_filters={"asset_unique_identifier": normalized_unique_identifiers},
+            )
+        )
+    return _build_spot_characteristics_lookup(rows)
+
+
+def resolve_binance_spot_asset_characteristics_by_identity(
+    *,
+    asset_uid: uuid.UUID | str | None = None,
+    asset_unique_identifier: str | None = None,
+    lookup: BinanceSpotAssetCharacteristicsLookup | None = None,
+    spot_runtime: Any | None = None,
+    timeout: int | float | tuple[float, float] | None = None,
+) -> BinanceAssetCharacteristics:
+    if asset_uid is None and not asset_unique_identifier:
+        raise ValueError(
+            "Binance spot asset characteristics resolution requires asset_uid, "
+            "asset_unique_identifier, or both."
+        )
+
+    resolved_lookup = lookup or load_binance_spot_asset_characteristics_lookup(
+        asset_uids=[asset_uid] if asset_uid is not None else None,
+        asset_unique_identifiers=(
+            [asset_unique_identifier] if asset_unique_identifier is not None else None
+        ),
+        spot_runtime=spot_runtime,
+        timeout=timeout,
+    )
+
+    row_by_uid: BinanceAssetCharacteristics | None = None
+    if asset_uid is not None:
+        row_by_uid = resolved_lookup.by_asset_uid.get(_coerce_uuid(asset_uid))
+
+    row_by_unique_identifier: BinanceAssetCharacteristics | None = None
+    if asset_unique_identifier is not None:
+        row_by_unique_identifier = resolved_lookup.by_asset_unique_identifier.get(
+            asset_unique_identifier
+        )
+
+    if row_by_uid is None and row_by_unique_identifier is None:
+        raise ValueError(
+            "Missing BinanceAssetCharacteristics row for migrated spot asset identity: "
+            f"asset_uid={asset_uid!r}, asset_unique_identifier={asset_unique_identifier!r}."
+        )
+
+    if (
+        row_by_uid is not None
+        and row_by_unique_identifier is not None
+        and row_by_uid != row_by_unique_identifier
+    ):
+        raise ValueError(
+            "Conflicting BinanceAssetCharacteristics rows matched migrated spot asset identity: "
+            f"asset_uid={asset_uid!r}, asset_unique_identifier={asset_unique_identifier!r}."
+        )
+
+    resolved_row = row_by_uid or row_by_unique_identifier
+    assert resolved_row is not None
+
+    if asset_uid is not None and _coerce_uuid(resolved_row.asset_uid) != _coerce_uuid(
+        asset_uid
+    ):
+        raise ValueError(
+            "Resolved BinanceAssetCharacteristics row does not match requested asset_uid "
+            f"{asset_uid!r}: {resolved_row.model_dump()!r}."
+        )
+    if (
+        asset_unique_identifier is not None
+        and resolved_row.asset_unique_identifier != asset_unique_identifier
+    ):
+        raise ValueError(
+            "Resolved BinanceAssetCharacteristics row does not match requested "
+            f"asset_unique_identifier {asset_unique_identifier!r}: "
+            f"{resolved_row.model_dump()!r}."
+        )
+
+    return resolved_row
 
 
 def _upsert_characteristics_row(
@@ -296,7 +518,10 @@ def write_binance_spot_asset_characteristics(
 __all__ = [
     "BINANCE_SPOT_ASSET_FAMILY",
     "BinanceAssetCharacteristics",
+    "BinanceSpotAssetCharacteristicsLookup",
     "BinanceAssetCharacteristicsTable",
     "ensure_binance_asset_characteristics_context",
+    "load_binance_spot_asset_characteristics_lookup",
+    "resolve_binance_spot_asset_characteristics_by_identity",
     "write_binance_spot_asset_characteristics",
 ]
