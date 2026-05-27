@@ -16,7 +16,11 @@ from ..settings import (
     BINANCE_USDM_FUTURES_EXCHANGE_INFO_URL,
     PERPETUAL_CONTRACT_TYPE,
 )
-from .binance_spot import build_spot_pair_unique_identifier, fetch_binance_spot_exchange_info, load_binance_spot_symbols
+from .binance_spot import build_spot_pair_unique_identifier
+from .binance_spot_source import (
+    fetch_binance_spot_exchange_info,
+    load_binance_spot_symbols,
+)
 
 if TYPE_CHECKING:
     import mainsequence.client as msc

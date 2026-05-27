@@ -15,8 +15,8 @@ from ..settings import (
     BINANCE_OPTIONS_VENUE,
     DEFAULT_OPTION_SECURITY_TYPE,
 )
-from .binance_spot import (
-    build_spot_pair_unique_identifier,
+from .binance_spot import build_spot_pair_unique_identifier
+from .binance_spot_source import (
     fetch_binance_spot_exchange_info,
     load_binance_spot_symbols,
 )

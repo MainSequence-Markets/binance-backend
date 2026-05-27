@@ -23,7 +23,7 @@ from .binance_usdm_futures import (
     fetch_binance_usdm_futures_exchange_info,
     load_binance_usdm_asset_info,
 )
-from .binance_spot import fetch_binance_spot_exchange_info
+from .binance_spot_source import fetch_binance_spot_exchange_info
 
 
 class BinanceUsdmDeliveryAssetKind(StrEnum):

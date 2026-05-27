@@ -4,11 +4,12 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "binance-connectors"
-version = "0.1.5"
+version = "0.1.6"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "mainsequence",
+    "ms-markets>=0.0.4",
     "pip>=26.0.1",
     "setuptools>=82.0.1",
 ]

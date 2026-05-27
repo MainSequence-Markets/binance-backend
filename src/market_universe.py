@@ -3,12 +3,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .assets import (
-    BinanceSpotSymbol,
     BinanceUsdmPerpetualSymbol,
-    fetch_binance_spot_exchange_info,
     fetch_binance_usdm_futures_exchange_info,
-    load_binance_spot_symbols,
     load_binance_usdm_perpetual_symbols,
+)
+from .assets.binance_spot_source import (
+    BinanceSpotSymbol,
+    fetch_binance_spot_exchange_info,
+    load_binance_spot_symbols,
 )
 from .extractors import MarketCapEntry, get_market_cap_entries
 
@@ -34,6 +36,14 @@ class AssetCategorySyncResult:
     unique_identifier: str
     display_name: str
     asset_ids: list[int]
+
+
+@dataclass(frozen=True)
+class MarketsAssetCategorySyncResult:
+    unique_identifier: str
+    display_name: str
+    asset_uids: list[str]
+    category_uid: str
 
 
 @dataclass(frozen=True)
@@ -136,6 +146,51 @@ def sync_top_market_cap_asset_category(
         unique_identifier=category.unique_identifier,
         display_name=category.display_name,
         asset_ids=[_coerce_asset_id(asset_id) for asset_id in category.assets],
+    )
+
+
+def sync_top_market_cap_spot_asset_category(
+    *,
+    top_n: int,
+    quote_asset: str | None = None,
+    asset_uids: list[str],
+) -> MarketsAssetCategorySyncResult:
+    from msm.api.assets import AssetCategory
+
+    from .assets import create_spot_markets_runtime
+
+    unique_identifier = build_top_market_cap_asset_category_unique_identifier(
+        top_n=top_n,
+        asset_type="spot",
+        quote_asset=quote_asset,
+    )
+    normalized_quote_asset = _normalize_quote_asset(quote_asset)
+    description = (
+        f"Current Binance top-{top_n} market-cap SPOT universe backed by ms-markets assets."
+    )
+    if normalized_quote_asset is not None:
+        description = (
+            f"Current Binance top-{top_n} market-cap SPOT universe backed by ms-markets assets "
+            f"for quote asset {normalized_quote_asset}."
+        )
+
+    create_spot_markets_runtime(include_categories=True)
+    ordered_asset_uids = list(dict.fromkeys(str(asset_uid) for asset_uid in asset_uids))
+    category = AssetCategory.upsert(
+        unique_identifier=unique_identifier,
+        display_name=unique_identifier,
+        description=description,
+    )
+    AssetCategory.replace_memberships(
+        category_uid=category.uid,
+        asset_uids=ordered_asset_uids,
+    )
+
+    return MarketsAssetCategorySyncResult(
+        unique_identifier=category.unique_identifier,
+        display_name=category.display_name,
+        asset_uids=ordered_asset_uids,
+        category_uid=str(category.uid),
     )
 
 
@@ -275,6 +330,7 @@ def resolve_top_market_cap_usdm_universe(
 
 __all__ = [
     "AssetCategorySyncResult",
+    "MarketsAssetCategorySyncResult",
     "ResolvedTopMarketCapSpotUniverse",
     "ResolvedTopMarketCapUsdmUniverse",
     "TopMarketCapSpotSelection",
@@ -287,4 +343,5 @@ __all__ = [
     "select_top_market_cap_spot_symbols",
     "select_top_market_cap_usdm_perpetual_symbols",
     "sync_top_market_cap_asset_category",
+    "sync_top_market_cap_spot_asset_category",
 ]

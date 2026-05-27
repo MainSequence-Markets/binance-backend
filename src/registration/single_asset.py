@@ -133,12 +133,104 @@ def _create_missing_assets(
     return {asset.unique_identifier: asset for asset in assets}
 
 
+def _serialize_asset_uids(assets_by_unique_identifier: dict[str, Any]) -> dict[str, str]:
+    return {
+        unique_identifier: str(asset.uid)
+        for unique_identifier, asset in assets_by_unique_identifier.items()
+    }
+
+
+def _run_spot_single_asset_registration(
+    request: SingleAssetRegistrationRequest,
+    *,
+    emit: EmitFn = print,
+    timeout: float | None = None,
+) -> None:
+    from ..assets import (
+        build_single_spot_pair_registration_plan,
+        register_binance_spot_assets,
+        resolve_binance_spot_registration_plan,
+    )
+
+    plan = build_single_spot_pair_registration_plan(request.symbol)
+    resolution = resolve_binance_spot_registration_plan(plan, timeout=timeout)
+
+    if resolution.has_conflicts:
+        raise RuntimeError(
+            "Conflicting existing ms-markets spot assets were found for the planned registration:\n"
+            + json.dumps(
+                resolution.conflicting_assets_by_unique_identifier,
+                indent=2,
+                sort_keys=True,
+            )
+        )
+
+    emit("Planned Binance SPOT asset registration")
+    _emit_json(
+        emit,
+        {
+            "asset_class": request.asset_class,
+            "symbol": request.symbol,
+            "plan_summary": plan.summary(),
+            "existing_counts": {
+                "currencies": len(resolution.existing_currency_uids_by_unique_identifier),
+                "spot_pairs": len(resolution.existing_spot_pair_uids_by_unique_identifier),
+            },
+            "to_create_counts": {
+                "currencies": len(resolution.missing_currencies),
+                "spot_pairs": len(resolution.missing_spot_pairs),
+            },
+            "existing_unique_identifiers": sorted(
+                [
+                    *resolution.existing_currency_uids_by_unique_identifier.keys(),
+                    *resolution.existing_spot_pair_uids_by_unique_identifier.keys(),
+                ]
+            ),
+            "to_create_unique_identifiers": sorted(
+                [
+                    *(asset.unique_identifier for asset in resolution.missing_currencies),
+                    *(asset.unique_identifier for asset in resolution.missing_spot_pairs),
+                ]
+            ),
+        },
+    )
+
+    emit("Executing registration against MainSequence...")
+    results = register_binance_spot_assets(
+        plan=plan,
+        attach_pricing_details=request.attach_pricing_details,
+        registration_resolution=resolution,
+        timeout=timeout,
+    )
+    _emit_json(
+        emit,
+        {
+            "asset_class": request.asset_class,
+            "symbol": request.symbol,
+            "resolved_currencies": _serialize_asset_uids(results["currencies"]),
+            "resolved_spot_pairs": _serialize_asset_uids(results["spot_pairs"]),
+            "existing_currencies": _serialize_asset_uids(results["existing_currencies"]),
+            "existing_spot_pairs": _serialize_asset_uids(results["existing_spot_pairs"]),
+            "created_currencies": _serialize_asset_uids(results["created_currencies"]),
+            "created_spot_pairs": _serialize_asset_uids(results["created_spot_pairs"]),
+        },
+    )
+
+
 def run_single_asset_registration(
     request: SingleAssetRegistrationRequest,
     *,
     emit: EmitFn = print,
     timeout: float | None = None,
 ) -> None:
+    if request.asset_class == SPOT_ASSET_CLASS:
+        _run_spot_single_asset_registration(
+            request,
+            emit=emit,
+            timeout=timeout,
+        )
+        return
+
     spec = _build_registration_spec(request.asset_class)
     plan = spec.build_plan(request.symbol)
     payloads_by_group = _payloads_for_plan(plan, spec.group_names)

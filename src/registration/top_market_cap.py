@@ -32,7 +32,7 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
     from ..market_universe import (
         build_top_market_cap_asset_category_unique_identifier,
         resolve_top_market_cap_spot_universe,
-        sync_top_market_cap_asset_category,
+        sync_top_market_cap_spot_asset_category,
     )
 
     category_unique_identifier = build_top_market_cap_asset_category_unique_identifier(
@@ -49,11 +49,10 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
     selected_symbols = selection.selected_symbols
     missing_market_cap_symbols = selection.missing_market_cap_symbols
     if not selected_symbols:
-        category = sync_top_market_cap_asset_category(
+        category = sync_top_market_cap_spot_asset_category(
             top_n=request.top_n,
-            asset_type=SPOT_ASSET_CLASS,
             quote_asset=request.quote_asset,
-            asset_ids=[],
+            asset_uids=[],
         )
         emit("Planned Binance SPOT registration")
         _emit_json(
@@ -63,7 +62,8 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
                 "requested_top_n": request.top_n,
                 "market_cap_source_refreshed": request.force_refresh_top_n_market_cap_state,
                 "asset_category_unique_identifier": category.unique_identifier,
-                "asset_category_asset_ids": category.asset_ids,
+                "asset_category_uid": category.category_uid,
+                "asset_category_asset_uids": category.asset_uids,
                 "matched_base_assets": [],
                 "missing_top_market_cap_symbols_without_spot_pair": missing_market_cap_symbols,
                 "existing_currencies": {},
@@ -80,10 +80,22 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
 
     plan = build_spot_registration_plan_for_symbols(selected_symbols)
     registration_resolution = resolve_binance_spot_registration_plan(plan)
+    if registration_resolution.has_conflicts:
+        raise RuntimeError(
+            "Conflicting existing ms-markets spot assets were found for the planned top-N registration:\n"
+            + json.dumps(
+                registration_resolution.conflicting_assets_by_unique_identifier,
+                indent=2,
+                sort_keys=True,
+            )
+        )
 
     matched_base_assets = [spot_pair.base_asset_symbol for spot_pair in plan.spot_pairs]
-    currency_payloads = [
-        asset.to_mainsequence_payload()
+    currencies_to_create = [
+        {
+            "unique_identifier": asset.unique_identifier,
+            "asset_type": "currency",
+        }
         for asset in registration_resolution.missing_currencies
     ]
 
@@ -104,17 +116,17 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
     )
     emit("Existing currencies:")
     for unique_identifier, asset_id in (
-        registration_resolution.existing_currency_ids_by_unique_identifier.items()
+        registration_resolution.existing_currency_uids_by_unique_identifier.items()
     ):
-        emit(f"  - {unique_identifier} (id={asset_id})")
+        emit(f"  - {unique_identifier} (uid={asset_id})")
     emit("Currencies to create:")
     for asset in registration_resolution.missing_currencies:
         emit(f"  - {asset.unique_identifier}")
     emit("Existing spot pairs:")
     for unique_identifier, asset_id in (
-        registration_resolution.existing_spot_pair_ids_by_unique_identifier.items()
+        registration_resolution.existing_spot_pair_uids_by_unique_identifier.items()
     ):
-        emit(f"  - {unique_identifier} (id={asset_id})")
+        emit(f"  - {unique_identifier} (uid={asset_id})")
     emit("Spot pairs to create:")
     for asset in registration_resolution.missing_spot_pairs:
         emit(f"  - {asset.unique_identifier}")
@@ -127,13 +139,19 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
             "asset_category_unique_identifier": category_unique_identifier,
             "matched_base_assets": matched_base_assets,
             "missing_top_market_cap_symbols_without_spot_pair": missing_market_cap_symbols,
-            "existing_currencies": (
-                registration_resolution.existing_currency_ids_by_unique_identifier
-            ),
-            "currencies_to_create": currency_payloads,
-            "existing_spot_pairs": (
-                registration_resolution.existing_spot_pair_ids_by_unique_identifier
-            ),
+            "existing_currencies": {
+                unique_identifier: str(asset_uid)
+                for unique_identifier, asset_uid in (
+                    registration_resolution.existing_currency_uids_by_unique_identifier.items()
+                )
+            },
+            "currencies_to_create": currencies_to_create,
+            "existing_spot_pairs": {
+                unique_identifier: str(asset_uid)
+                for unique_identifier, asset_uid in (
+                    registration_resolution.existing_spot_pair_uids_by_unique_identifier.items()
+                )
+            },
             "spot_pairs_to_create": [
                 {
                     "unique_identifier": spot_pair.unique_identifier,
@@ -154,12 +172,11 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
         attach_pricing_details=request.attach_pricing_details,
         registration_resolution=registration_resolution,
     )
-    category = sync_top_market_cap_asset_category(
+    category = sync_top_market_cap_spot_asset_category(
         top_n=request.top_n,
-        asset_type=SPOT_ASSET_CLASS,
         quote_asset=request.quote_asset,
-        asset_ids=[
-            results["spot_pairs"][spot_pair.unique_identifier].id
+        asset_uids=[
+            str(results["spot_pairs"][spot_pair.unique_identifier].uid)
             for spot_pair in plan.spot_pairs
         ],
     )
@@ -170,31 +187,32 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
             "requested_top_n": request.top_n,
             "market_cap_source_refreshed": request.force_refresh_top_n_market_cap_state,
             "asset_category_unique_identifier": category.unique_identifier,
-            "asset_category_asset_ids": category.asset_ids,
+            "asset_category_uid": category.category_uid,
+            "asset_category_asset_uids": category.asset_uids,
             "matched_base_assets": matched_base_assets,
             "missing_top_market_cap_symbols_without_spot_pair": missing_market_cap_symbols,
             "resolved_currencies": {
-                unique_identifier: asset.id
+                unique_identifier: str(asset.uid)
                 for unique_identifier, asset in results["currencies"].items()
             },
             "resolved_spot_pairs": {
-                unique_identifier: asset.id
+                unique_identifier: str(asset.uid)
                 for unique_identifier, asset in results["spot_pairs"].items()
             },
             "existing_currencies": {
-                unique_identifier: asset.id
+                unique_identifier: str(asset.uid)
                 for unique_identifier, asset in results["existing_currencies"].items()
             },
             "existing_spot_pairs": {
-                unique_identifier: asset.id
+                unique_identifier: str(asset.uid)
                 for unique_identifier, asset in results["existing_spot_pairs"].items()
             },
             "created_currencies": {
-                unique_identifier: asset.id
+                unique_identifier: str(asset.uid)
                 for unique_identifier, asset in results["created_currencies"].items()
             },
             "created_spot_pairs": {
-                unique_identifier: asset.id
+                unique_identifier: str(asset.uid)
                 for unique_identifier, asset in results["created_spot_pairs"].items()
             },
         },

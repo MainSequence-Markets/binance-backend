@@ -16,10 +16,12 @@ import mainsequence.client as msc
 import pandas as pd
 
 from .assets import (
-    fetch_binance_spot_exchange_info,
     fetch_binance_usdm_futures_exchange_info,
-    load_binance_spot_symbols,
     load_binance_usdm_perpetual_symbols,
+)
+from .assets.binance_spot_source import (
+    fetch_binance_spot_exchange_info,
+    load_binance_spot_symbols,
 )
 from .http_utils import DEFAULT_USER_AGENT, build_ssl_context
 from .settings import (

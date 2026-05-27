@@ -3,12 +3,14 @@ from __future__ import annotations
 from decimal import Decimal
 from types import SimpleNamespace
 import unittest
+import uuid
 from unittest.mock import patch
 
 from src.extractors.market_cap import MarketCapEntry
 from src.market_universe import (
     build_top_market_cap_asset_category_unique_identifier,
     select_top_market_cap_spot_symbols,
+    sync_top_market_cap_spot_asset_category,
 )
 
 
@@ -71,6 +73,43 @@ class MarketUniverseTests(unittest.TestCase):
 
         self.assertEqual(selection.selected_symbols, [btc_spot_symbol])
         self.assertEqual(selection.missing_market_cap_symbols, [])
+
+    def test_sync_top_market_cap_spot_asset_category_replaces_uuid_memberships(self) -> None:
+        category_uid = uuid.uuid4()
+        replace_membership_calls: list[dict[str, object]] = []
+
+        with (
+            patch("src.assets.create_spot_markets_runtime"),
+            patch(
+                "msm.api.assets.AssetCategory.upsert",
+                return_value=SimpleNamespace(
+                    uid=category_uid,
+                    unique_identifier="BINANCE__TOP_2_MCAP_SPOT__USDT",
+                    display_name="BINANCE__TOP_2_MCAP_SPOT__USDT",
+                ),
+            ),
+            patch(
+                "msm.api.assets.AssetCategory.replace_memberships",
+                side_effect=lambda **kwargs: replace_membership_calls.append(kwargs),
+            ),
+        ):
+            result = sync_top_market_cap_spot_asset_category(
+                top_n=2,
+                quote_asset="usdt",
+                asset_uids=["asset-btc", "asset-eth", "asset-btc"],
+            )
+
+        self.assertEqual(
+            replace_membership_calls,
+            [
+                {
+                    "category_uid": category_uid,
+                    "asset_uids": ["asset-btc", "asset-eth"],
+                }
+            ],
+        )
+        self.assertEqual(result.asset_uids, ["asset-btc", "asset-eth"])
+        self.assertEqual(result.category_uid, str(category_uid))
 
 
 if __name__ == "__main__":
