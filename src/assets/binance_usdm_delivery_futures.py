@@ -4,13 +4,12 @@ import datetime as dt
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from ..settings import (
     BINANCE_FUTURES_MARKET_TYPE,
     BINANCE_FUTURES_TYPE,
     BINANCE_FUTURES_VENUE,
-    USDM_DELIVERY_CONTRACT_TYPES,
 )
 from .binance_usdm_futures import (
     BinanceUsdmCurrencyAssetDefinition,
@@ -18,10 +17,13 @@ from .binance_usdm_futures import (
     _load_mainsequence_client,
     _load_markets_constants,
     _spot_pair_lookup,
-    _timestamp_ms_to_utc,
-    build_futures_currency_unique_identifier,
+)
+from .binance_usdm_futures_source import (
+    BinanceUsdmDeliverySymbol,
     fetch_binance_usdm_futures_exchange_info,
+    find_binance_usdm_delivery_symbol,
     load_binance_usdm_asset_info,
+    load_binance_usdm_delivery_symbols,
 )
 from .binance_spot_source import fetch_binance_spot_exchange_info
 
@@ -89,51 +91,6 @@ class BinanceUsdmDeliveryPricingConfiguration(BaseModel):
             "instrument": instrument_payload,
             "pricing_details_date": as_of.timestamp(),
         }
-
-
-class BinanceUsdmDeliverySymbol(BaseModel):
-    model_config = ConfigDict(extra="ignore", populate_by_name=True)
-
-    symbol: str
-    pair: str
-    status: str
-    contract_type: str = Field(alias="contractType")
-    base_asset: str = Field(alias="baseAsset")
-    quote_asset: str = Field(alias="quoteAsset")
-    margin_asset: str = Field(alias="marginAsset")
-    delivery_date_ms: int = Field(alias="deliveryDate")
-    onboard_date_ms: int = Field(alias="onboardDate")
-    underlying_type: str | None = Field(default=None, alias="underlyingType")
-    underlying_sub_type: list[str] = Field(
-        default_factory=list,
-        alias="underlyingSubType",
-    )
-
-    @property
-    def maturity_code(self) -> str:
-        return self.symbol.rsplit("_", maxsplit=1)[-1]
-
-    @property
-    def display_symbol(self) -> str:
-        return f"{self.base_asset}/{self.quote_asset}"
-
-    @property
-    def display_contract(self) -> str:
-        return f"{self.display_symbol}_{self.maturity_code}"
-
-    @property
-    def delivery_date(self) -> dt.datetime:
-        timestamp = _timestamp_ms_to_utc(self.delivery_date_ms)
-        if timestamp is None:
-            raise ValueError(f"Delivery date missing for {self.symbol}")
-        return timestamp
-
-    @property
-    def onboard_date(self) -> dt.datetime:
-        timestamp = _timestamp_ms_to_utc(self.onboard_date_ms)
-        if timestamp is None:
-            raise ValueError(f"Onboard date missing for {self.symbol}")
-        return timestamp
 
 
 class BinanceUsdmDeliveryFutureAssetDefinition(BaseModel):
@@ -228,17 +185,6 @@ def build_usdm_delivery_future_unique_identifier(
         f"{base_asset_symbol.upper()}/{quote_asset_symbol.upper()}_{maturity_code.upper()}"
         f"__BINANCE_FUTURES"
     )
-
-
-def load_binance_usdm_delivery_symbols(
-    exchange_info: dict[str, Any],
-) -> list[BinanceUsdmDeliverySymbol]:
-    delivery_symbols: list[BinanceUsdmDeliverySymbol] = []
-    for raw_symbol in exchange_info.get("symbols", []):
-        symbol = BinanceUsdmDeliverySymbol.model_validate(raw_symbol)
-        if symbol.contract_type in USDM_DELIVERY_CONTRACT_TYPES and symbol.status == "TRADING":
-            delivery_symbols.append(symbol)
-    return sorted(delivery_symbols, key=lambda item: item.symbol)
 
 
 def _build_delivery_future_definition(
@@ -350,23 +296,10 @@ def build_single_usdm_delivery_registration_plan(
     if spot_exchange_info is None:
         spot_exchange_info = fetch_binance_spot_exchange_info()
 
-    normalized_symbol = contract.strip().upper()
-    delivery_symbols = load_binance_usdm_delivery_symbols(futures_exchange_info)
-    matching_symbols = [
-        symbol
-        for symbol in delivery_symbols
-        if symbol.symbol.upper() == normalized_symbol
-        or symbol.display_contract.upper() == normalized_symbol
-    ]
-    if not matching_symbols:
-        raise ValueError(f"Binance USDM delivery symbol {contract!r} was not found.")
-    if len(matching_symbols) > 1:
-        raise ValueError(
-            f"Binance USDM delivery symbol {contract!r} matched multiple contracts: "
-            f"{[symbol.symbol for symbol in matching_symbols]!r}."
-        )
-
-    target_symbol = matching_symbols[0]
+    target_symbol = find_binance_usdm_delivery_symbol(
+        contract,
+        exchange_info=futures_exchange_info,
+    )
     asset_info_by_symbol = load_binance_usdm_asset_info(futures_exchange_info)
     currency_symbols = sorted(
         {

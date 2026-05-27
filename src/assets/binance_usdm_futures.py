@@ -1,30 +1,30 @@
 from __future__ import annotations
 
 import datetime as dt
-import json
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from ..http_utils import fetch_json
 from ..settings import (
     BINANCE_FUTURES_MARKET_TYPE,
     BINANCE_FUTURES_TYPE,
     BINANCE_FUTURES_UID_SUFFIX,
     BINANCE_FUTURES_VENUE,
-    BINANCE_USDM_FUTURES_EXCHANGE_INFO_URL,
-    PERPETUAL_CONTRACT_TYPE,
 )
 from .binance_spot import build_spot_pair_unique_identifier
 from .binance_spot_source import (
     fetch_binance_spot_exchange_info,
     load_binance_spot_symbols,
 )
-
-if TYPE_CHECKING:
-    import mainsequence.client as msc
-
+from .binance_usdm_futures_source import (
+    BinanceUsdmAssetInfo,
+    BinanceUsdmPerpetualSymbol,
+    fetch_binance_usdm_futures_exchange_info,
+    find_binance_usdm_perpetual_symbol,
+    load_binance_usdm_asset_info,
+    load_binance_usdm_perpetual_symbols,
+)
 
 class BinanceUsdmAssetKind(StrEnum):
     CURRENCY = "currency"
@@ -83,45 +83,6 @@ class BinanceUsdmPricingConfiguration(BaseModel):
             "instrument": instrument_payload,
             "pricing_details_date": as_of.timestamp(),
         }
-
-
-class BinanceUsdmAssetInfo(BaseModel):
-    model_config = ConfigDict(extra="ignore", populate_by_name=True)
-
-    asset_symbol: str = Field(alias="asset")
-    margin_available: bool = Field(alias="marginAvailable")
-    auto_asset_exchange: str = Field(alias="autoAssetExchange")
-
-
-class BinanceUsdmPerpetualSymbol(BaseModel):
-    model_config = ConfigDict(extra="ignore", populate_by_name=True)
-
-    symbol: str
-    pair: str
-    status: str
-    contract_type: str = Field(alias="contractType")
-    base_asset: str = Field(alias="baseAsset")
-    quote_asset: str = Field(alias="quoteAsset")
-    margin_asset: str = Field(alias="marginAsset")
-    delivery_date_ms: int = Field(alias="deliveryDate")
-    onboard_date_ms: int = Field(alias="onboardDate")
-    underlying_type: str | None = Field(default=None, alias="underlyingType")
-    underlying_sub_type: list[str] = Field(
-        default_factory=list,
-        alias="underlyingSubType",
-    )
-
-    @property
-    def display_symbol(self) -> str:
-        return f"{self.base_asset}/{self.quote_asset}"
-
-    @property
-    def delivery_date(self) -> dt.datetime | None:
-        return _timestamp_ms_to_utc(self.delivery_date_ms)
-
-    @property
-    def onboard_date(self) -> dt.datetime | None:
-        return _timestamp_ms_to_utc(self.onboard_date_ms)
 
 
 class BinanceUsdmCurrencyAssetDefinition(BaseModel):
@@ -260,24 +221,12 @@ class BinanceUsdmFuturesRegistrationResolution(BaseModel):
         }
 
 
-def _normalize_pair_symbol(pair: str) -> tuple[str, str]:
-    normalized_pair = pair.strip().upper()
-    normalized_binance_symbol = normalized_pair.replace("/", "")
-    return normalized_pair, normalized_binance_symbol
-
-
 def build_futures_currency_unique_identifier(asset_symbol: str) -> str:
     return f"{asset_symbol.upper()}{BINANCE_FUTURES_UID_SUFFIX}"
 
 
 def build_usdm_perpetual_unique_identifier(base_asset_symbol: str, quote_asset_symbol: str) -> str:
     return f"{base_asset_symbol.upper()}/{quote_asset_symbol.upper()}{BINANCE_FUTURES_UID_SUFFIX}"
-
-
-def fetch_binance_usdm_futures_exchange_info(
-    url: str = BINANCE_USDM_FUTURES_EXCHANGE_INFO_URL,
-) -> dict[str, Any]:
-    return fetch_json(url, source_name="Binance USDM exchangeInfo")
 
 
 def _load_markets_constants() -> Any:
@@ -292,33 +241,6 @@ def _load_markets_constants() -> Any:
             "the project MAINSEQUENCE_* environment variables before building Binance "
             "USDM futures payloads."
         ) from exc
-
-
-def _timestamp_ms_to_utc(timestamp_ms: int | None) -> dt.datetime | None:
-    if timestamp_ms is None:
-        return None
-    return dt.datetime.fromtimestamp(timestamp_ms / 1000, tz=dt.timezone.utc)
-
-
-def load_binance_usdm_asset_info(
-    exchange_info: dict[str, Any],
-) -> dict[str, BinanceUsdmAssetInfo]:
-    asset_info_by_symbol: dict[str, BinanceUsdmAssetInfo] = {}
-    for raw_asset in exchange_info.get("assets", []):
-        asset = BinanceUsdmAssetInfo.model_validate(raw_asset)
-        asset_info_by_symbol[asset.asset_symbol.upper()] = asset
-    return asset_info_by_symbol
-
-
-def load_binance_usdm_perpetual_symbols(
-    exchange_info: dict[str, Any],
-) -> list[BinanceUsdmPerpetualSymbol]:
-    perpetuals: list[BinanceUsdmPerpetualSymbol] = []
-    for raw_symbol in exchange_info.get("symbols", []):
-        symbol = BinanceUsdmPerpetualSymbol.model_validate(raw_symbol)
-        if symbol.contract_type == PERPETUAL_CONTRACT_TYPE:
-            perpetuals.append(symbol)
-    return sorted(perpetuals, key=lambda item: item.symbol)
 
 
 def _build_currency_definition(
@@ -516,24 +438,10 @@ def build_single_usdm_perpetual_registration_plan(
     if spot_exchange_info is None:
         spot_exchange_info = fetch_binance_spot_exchange_info()
 
-    normalized_pair, normalized_binance_symbol = _normalize_pair_symbol(pair)
-    perpetual_symbols = load_binance_usdm_perpetual_symbols(futures_exchange_info)
-    matching_symbols = [
-        symbol
-        for symbol in perpetual_symbols
-        if symbol.display_symbol.upper() == normalized_pair
-        or symbol.symbol.upper() == normalized_binance_symbol
-        or symbol.pair.upper() == normalized_binance_symbol
-    ]
-    if not matching_symbols:
-        raise ValueError(f"Binance USDM perpetual symbol {pair!r} was not found in exchangeInfo.")
-    if len(matching_symbols) > 1:
-        raise ValueError(
-            f"Binance USDM perpetual symbol {pair!r} matched multiple contracts: "
-            f"{[symbol.symbol for symbol in matching_symbols]!r}."
-        )
-
-    target_symbol = matching_symbols[0]
+    target_symbol = find_binance_usdm_perpetual_symbol(
+        pair,
+        exchange_info=futures_exchange_info,
+    )
     asset_info_by_symbol = load_binance_usdm_asset_info(futures_exchange_info)
     currency_symbols = sorted(
         {

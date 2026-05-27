@@ -1,20 +1,22 @@
 """Asset registration helpers for Binance connectors."""
 
 from .binance_coinm_futures import (
-    BINANCE_COINM_FUTURES_EXCHANGE_INFO_URL,
     BinanceCoinmAssetKind,
     BinanceCoinmContractAssetDefinition,
     BinanceCoinmCurrencyAssetDefinition,
     BinanceCoinmPricingConfiguration,
     BinanceCoinmRegistrationPlan,
-    BinanceCoinmSymbol,
     build_binance_coinm_futures_registration_plan,
     build_coinm_currency_unique_identifier,
     build_coinm_delivery_future_unique_identifier,
     build_coinm_perpetual_unique_identifier,
     build_single_coinm_registration_plan,
-    fetch_binance_coinm_futures_exchange_info,
     register_binance_coinm_futures_assets,
+)
+from .binance_coinm_futures_source import (
+    BINANCE_COINM_FUTURES_EXCHANGE_INFO_URL,
+    BinanceCoinmSymbol,
+    fetch_binance_coinm_futures_exchange_info,
 )
 from .binance_options import (
     BINANCE_OPTIONS_EXCHANGE_INFO_URL,
@@ -66,33 +68,35 @@ from .binance_asset_characteristics import (
     resolve_binance_spot_asset_characteristics_by_identity,
     write_binance_spot_asset_characteristics,
 )
-from .msm_runtime import create_spot_markets_runtime
+from .msm_runtime import create_futures_markets_runtime, create_spot_markets_runtime
 from .binance_usdm_futures import (
-    BINANCE_USDM_FUTURES_EXCHANGE_INFO_URL,
-    BinanceUsdmAssetInfo,
     BinanceUsdmAssetKind,
     BinanceUsdmCurrencyAssetDefinition,
     BinanceUsdmFuturesRegistrationPlan,
     BinanceUsdmFuturesRegistrationResolution,
     BinanceUsdmPerpetualAssetDefinition,
-    BinanceUsdmPerpetualSymbol,
     BinanceUsdmPricingConfiguration,
     build_binance_usdm_futures_registration_plan,
     build_futures_currency_unique_identifier,
     build_usdm_futures_registration_plan_for_symbols,
     build_single_usdm_perpetual_registration_plan,
     build_usdm_perpetual_unique_identifier,
-    fetch_binance_usdm_futures_exchange_info,
-    load_binance_usdm_perpetual_symbols,
     register_binance_usdm_futures_assets,
     resolve_binance_usdm_futures_registration_plan,
+)
+from .binance_usdm_futures_source import (
+    BINANCE_USDM_FUTURES_EXCHANGE_INFO_URL,
+    BinanceUsdmAssetInfo,
+    BinanceUsdmDeliverySymbol,
+    BinanceUsdmPerpetualSymbol,
+    fetch_binance_usdm_futures_exchange_info,
+    load_binance_usdm_perpetual_symbols,
 )
 from .binance_usdm_delivery_futures import (
     BinanceUsdmDeliveryAssetKind,
     BinanceUsdmDeliveryFutureAssetDefinition,
     BinanceUsdmDeliveryPricingConfiguration,
     BinanceUsdmDeliveryRegistrationPlan,
-    BinanceUsdmDeliverySymbol,
     build_binance_usdm_delivery_registration_plan,
     build_single_usdm_delivery_registration_plan,
     build_usdm_delivery_future_unique_identifier,
@@ -164,6 +168,7 @@ __all__ = [
     "build_top_market_cap_spot_registration_plan",
     "build_usdm_delivery_future_unique_identifier",
     "build_usdm_perpetual_unique_identifier",
+    "create_futures_markets_runtime",
     "create_spot_markets_runtime",
     "fetch_binance_coinm_futures_exchange_info",
     "fetch_binance_options_exchange_info",

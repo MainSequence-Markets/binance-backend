@@ -33,7 +33,7 @@ wheels = [
 
 [[package]]
 name = "binance-connectors"
-version = "0.1.7"
+version = "0.1.8"
 source = { editable = "." }
 dependencies = [
     { name = "mainsequence" },
@@ -430,7 +430,7 @@ wheels = [
 
 [[package]]
 name = "ms-markets"
-version = "0.0.8"
+version = "0.0.9"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "cachetools" },
@@ -443,8 +443,9 @@ dependencies = [
     { name = "requests" },
     { name = "sqlalchemy" },
 ]
+sdist = { url = "https://files.pythonhosted.org/packages/e8/4f/77f5b70849f1a88a566cf6cf553d8b53950bd3ef0f1d3865205f7cc251e8/ms_markets-0.0.9.tar.gz", hash = "sha256:9e61f40a8569b9bd50e590a475ea0cdaa5a9951a276066ad858838285027585b", size = 281268, upload-time = "2026-05-27T15:37:56.409Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b8/6e/d294c3ed76ab96c7a98a3150fbc85f56a78f766493d3777423c3d7aa1dce/ms_markets-0.0.8-py3-none-any.whl", hash = "sha256:8914e74cf7b1f1c18b458fff5d86040632ef531d8bd9382b2c6c5fc6c10cef1a", size = 258392, upload-time = "2026-05-27T15:05:22.958Z" },
+    { url = "https://files.pythonhosted.org/packages/6d/1d/f860a6e1195a04560e4937ff137fb9826a8c62a2ce730476d733aba00dac/ms_markets-0.0.9-py3-none-any.whl", hash = "sha256:a963c1d2ba1237fa1e874b12e83d1566bffed419cf2de9a915f67e8d8e478f31", size = 258391, upload-time = "2026-05-27T15:37:54.688Z" },
 ]
 
 [[package]]

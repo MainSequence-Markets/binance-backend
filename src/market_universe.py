@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .assets import (
+from .assets.binance_usdm_futures_source import (
     BinanceUsdmPerpetualSymbol,
     fetch_binance_usdm_futures_exchange_info,
     load_binance_usdm_perpetual_symbols,

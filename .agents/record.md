@@ -22,3 +22,6 @@
 - Verified dynamic table datasource candidates from the local API:
   - `61a2bc7e-97e9-4c9b-ac01-b14ecca34f14` -> `MainSequenceDevData`
   - `864e7c22-482a-464a-8758-0d3408abd77f` -> `Default DB`
+- Futures migration plan:
+  - `docs/adr/0004-migrate-binance-futures-registration-to-ms-markets-future.md`
+  - target model uses `msm.api.indices.Index` plus `msm.api.derivatives.Future`

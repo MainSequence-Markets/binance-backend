@@ -10,6 +10,7 @@ from src.extractors.market_cap import MarketCapEntry
 from src.market_universe import (
     build_top_market_cap_asset_category_unique_identifier,
     select_top_market_cap_spot_symbols,
+    select_top_market_cap_usdm_perpetual_symbols,
     sync_top_market_cap_spot_asset_category,
 )
 
@@ -110,6 +111,75 @@ class MarketUniverseTests(unittest.TestCase):
         )
         self.assertEqual(result.asset_uids, ["asset-btc", "asset-eth"])
         self.assertEqual(result.category_uid, str(category_uid))
+
+    def test_select_top_market_cap_usdm_symbols_preserves_quote_filter_and_missing_pairs(self) -> None:
+        market_cap_entries = [
+            MarketCapEntry(
+                rank=1,
+                symbol="BTC",
+                asset_name="Bitcoin",
+                selected_pair="BTCUSDT",
+                quote_asset="USDT",
+                price_usd=Decimal("70000"),
+                circulating_supply=Decimal("19000000"),
+                market_cap_usd=Decimal("1330000000000"),
+            ),
+            MarketCapEntry(
+                rank=2,
+                symbol="ETH",
+                asset_name="Ethereum",
+                selected_pair="ETHUSDT",
+                quote_asset="USDT",
+                price_usd=Decimal("3500"),
+                circulating_supply=Decimal("120000000"),
+                market_cap_usd=Decimal("420000000000"),
+            ),
+        ]
+        btc_spot_symbol = SimpleNamespace(
+            base_asset="BTC",
+            quote_asset="USDT",
+            display_symbol="BTC/USDT",
+        )
+        eth_spot_symbol = SimpleNamespace(
+            base_asset="ETH",
+            quote_asset="USDT",
+            display_symbol="ETH/USDT",
+        )
+        btc_future_symbol = SimpleNamespace(
+            base_asset="BTC",
+            quote_asset="USDT",
+            status="TRADING",
+            display_symbol="BTC/USDT",
+        )
+        ignored_quote_symbol = SimpleNamespace(
+            base_asset="ETH",
+            quote_asset="USDC",
+            status="TRADING",
+            display_symbol="ETH/USDC",
+        )
+
+        with (
+            patch(
+                "src.market_universe.load_binance_spot_symbols",
+                return_value=[btc_spot_symbol, eth_spot_symbol],
+            ),
+            patch(
+                "src.market_universe.load_binance_usdm_perpetual_symbols",
+                return_value=[ignored_quote_symbol, btc_future_symbol],
+            ),
+        ):
+            selection = select_top_market_cap_usdm_perpetual_symbols(
+                market_cap_entries=market_cap_entries,
+                quote_asset="USDT",
+                spot_exchange_info={},
+                futures_exchange_info={},
+            )
+
+        self.assertEqual(selection.selected_perpetual_symbols, [btc_future_symbol])
+        self.assertEqual(
+            selection.missing_top_spot_pairs_without_trading_future,
+            ["ETH/USDT"],
+        )
 
 
 if __name__ == "__main__":
