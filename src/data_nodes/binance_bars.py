@@ -13,12 +13,11 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 
 import mainsequence.client as msc
 import pandas as pd
-from mainsequence.tdag import DataNode
-from msm.asset_indexed_data_node import (
+from msm.data_nodes import (
     AssetIndexedDataNode,
     AssetIndexedDataNodeConfiguration,
-    MarketAssetScopeItem,
 )
+from msm.data_nodes.assets import MarketAssetScopeItem
 from pydantic import Field
 
 from ..assets.binance_asset_characteristics import (
@@ -40,13 +39,17 @@ from .binance_bars_support import (
     _build_information_bars_from_zip,
     _build_time_bar_frame_from_agg,
     _build_kline_frame_from_zip,
-    _coerce_data_frequency,
     _env_int,
     _filter_frame_to_requested_range,
     _range_window,
     _request_json_payload,
     _spot_status_map,
     _usdm_perpetual_status_map,
+)
+from .binance_bars_storage import (
+    BinanceTradeImbalanceBarsStorage,
+    kline_bars_storage,
+    trade_time_bars_storage,
 )
 from ..binance_raw_locations import (
     SPOT_SOURCE_KIND,
@@ -132,7 +135,7 @@ class BaseBinanceBarsNode(AssetIndexedDataNode):
         ] | None = None
         super().__init__(config=config, *args, **kwargs)
 
-    def dependencies(self) -> dict[str, DataNode]:
+    def dependencies(self) -> dict:
         return {}
 
     def get_asset_list(self) -> list[MarketAssetScopeItem]:
@@ -781,56 +784,12 @@ class BinanceKlineBarsNode(BaseBinanceBarsNode):
     def __init__(self, config: BinanceKlineBarsConfig, *args, **kwargs):
         self.kline_config = config
         self.frequency_id = normalize_frequency_id(config.frequency_id)
-        super().__init__(config=config, *args, **kwargs)
-
-    def get_table_metadata(self) -> msc.TableMetaData:
-        return msc.TableMetaData(
-            identifier=f"binance_{self.frequency_id}_kline_bars",
-            description=(
-                f"Binance {self.frequency_id} bars from Binance Vision klines. "
-                "These bars do not derive VWAP from raw trades."
-            ),
-            data_frequency_id=_coerce_data_frequency(self.frequency_id),
+        super().__init__(
+            config=config,
+            storage_table=kline_bars_storage(self.frequency_id),
+            *args,
+            **kwargs,
         )
-
-    def get_column_metadata(self) -> list[msc.ColumnMetaData]:
-        return [
-            msc.ColumnMetaData(column_name="open", dtype="float64", label="Open", description="Bar open price."),
-            msc.ColumnMetaData(column_name="high", dtype="float64", label="High", description="Bar high price."),
-            msc.ColumnMetaData(column_name="low", dtype="float64", label="Low", description="Bar low price."),
-            msc.ColumnMetaData(column_name="close", dtype="float64", label="Close", description="Bar close price."),
-            msc.ColumnMetaData(column_name="volume", dtype="float64", label="Volume", description="Base-asset traded volume."),
-            msc.ColumnMetaData(
-                column_name="quote_asset_volume",
-                dtype="float64",
-                label="Quote Volume",
-                description="Quote-asset traded volume from Binance klines.",
-            ),
-            msc.ColumnMetaData(
-                column_name="number_of_trades",
-                dtype="float64",
-                label="Trades",
-                description="Number of trades in the Binance kline.",
-            ),
-            msc.ColumnMetaData(
-                column_name="taker_buy_base_asset_volume",
-                dtype="float64",
-                label="Taker Buy Base Volume",
-                description="Taker-buy base volume from Binance klines.",
-            ),
-            msc.ColumnMetaData(
-                column_name="taker_buy_quote_asset_volume",
-                dtype="float64",
-                label="Taker Buy Quote Volume",
-                description="Taker-buy quote volume from Binance klines.",
-            ),
-            msc.ColumnMetaData(
-                column_name="open_time",
-                dtype="int64",
-                label="Open Time",
-                description="Opening timestamp reported by Binance for the bar as UTC epoch nanoseconds.",
-            ),
-        ]
 
     def _process_single_asset(
         self,
@@ -898,38 +857,18 @@ class BinanceTradeTimeBarsNode(BaseBinanceBarsNode):
     def __init__(self, config: BinanceTradeTimeBarsConfig, *args, **kwargs):
         self.trade_bars_config = config
         self.frequency_id = normalize_frequency_id(config.frequency_id)
-        super().__init__(config=config, *args, **kwargs)
+        super().__init__(
+            config=config,
+            storage_table=trade_time_bars_storage(self.frequency_id),
+            *args,
+            **kwargs,
+        )
 
     def _batch_update_days(self) -> int:
         return _env_int(BINANCE_TRADES_BATCH_UPDATE_DAYS_ENV, DEFAULT_TRADE_BATCH_UPDATE_DAYS)
 
     def _trade_chunksize(self) -> int:
         return max(1_000, _env_int(BINANCE_TRADES_READ_CHUNK_ROWS_ENV, 250_000))
-
-    def get_table_metadata(self) -> msc.TableMetaData:
-        return msc.TableMetaData(
-            identifier=f"binance_{self.frequency_id}_trade_bars",
-            description=(
-                f"Binance {self.frequency_id} bars aggregated from raw Binance Vision trades with VWAP."
-            ),
-            data_frequency_id=_coerce_data_frequency(self.frequency_id),
-        )
-
-    def get_column_metadata(self) -> list[msc.ColumnMetaData]:
-        return [
-            msc.ColumnMetaData(column_name="open", dtype="float64", label="Open", description="Bar open price."),
-            msc.ColumnMetaData(column_name="high", dtype="float64", label="High", description="Bar high price."),
-            msc.ColumnMetaData(column_name="low", dtype="float64", label="Low", description="Bar low price."),
-            msc.ColumnMetaData(column_name="close", dtype="float64", label="Close", description="Bar close price."),
-            msc.ColumnMetaData(column_name="volume", dtype="float64", label="Volume", description="Base-asset traded volume."),
-            msc.ColumnMetaData(column_name="vwap", dtype="float64", label="VWAP", description="Volume-weighted average trade price."),
-            msc.ColumnMetaData(
-                column_name="open_time",
-                dtype="int64",
-                label="Open Time",
-                description="Floored bar start time derived from the raw trade timestamps as UTC epoch nanoseconds.",
-            ),
-        ]
 
     def _process_single_asset(
         self,
@@ -1002,43 +941,15 @@ class BinanceTradeImbalanceBarsNode(BaseBinanceBarsNode):
         self.imbalance_config = config
         super().__init__(config=config, *args, **kwargs)
 
+    @classmethod
+    def _required_storage_table(cls) -> type[BinanceTradeImbalanceBarsStorage]:
+        return BinanceTradeImbalanceBarsStorage
+
     def _batch_update_days(self) -> int:
         return _env_int(BINANCE_TRADES_BATCH_UPDATE_DAYS_ENV, DEFAULT_TRADE_BATCH_UPDATE_DAYS)
 
     def _trade_chunksize(self) -> int:
         return max(1_000, _env_int(BINANCE_TRADES_READ_CHUNK_ROWS_ENV, 250_000))
-
-    def get_table_metadata(self) -> msc.TableMetaData:
-        return msc.TableMetaData(
-            identifier="binance_trade_imbalance_bars",
-            description=(
-                "Binance information-driven bars aggregated from raw trades using the tick-rule "
-                "imbalance method."
-            ),
-            data_frequency_id=None,
-        )
-
-    def get_column_metadata(self) -> list[msc.ColumnMetaData]:
-        return [
-            msc.ColumnMetaData(column_name="open", dtype="float64", label="Open", description="Bar open price."),
-            msc.ColumnMetaData(column_name="high", dtype="float64", label="High", description="Bar high price."),
-            msc.ColumnMetaData(column_name="low", dtype="float64", label="Low", description="Bar low price."),
-            msc.ColumnMetaData(column_name="close", dtype="float64", label="Close", description="Bar close price."),
-            msc.ColumnMetaData(column_name="volume", dtype="float64", label="Volume", description="Base-asset traded volume."),
-            msc.ColumnMetaData(column_name="vwap", dtype="float64", label="VWAP", description="Volume-weighted average trade price."),
-            msc.ColumnMetaData(
-                column_name="open_time",
-                dtype="int64",
-                label="Open Time",
-                description="Timestamp of the first trade included in the information bar as UTC epoch nanoseconds.",
-            ),
-            msc.ColumnMetaData(
-                column_name="imbalance_at_close",
-                dtype="float64",
-                label="Imbalance At Close",
-                description="Signed volume imbalance that triggered the completed bar.",
-            ),
-        ]
 
     def _process_single_asset(
         self,

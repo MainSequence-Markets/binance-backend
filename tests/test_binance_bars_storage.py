@@ -1,0 +1,127 @@
+from __future__ import annotations
+
+import unittest
+
+from src.data_nodes.binance_bars_storage import (
+    BinanceTradeImbalanceBarsStorage,
+    kline_bars_storage,
+    trade_time_bars_storage,
+)
+
+# The exact table contracts the migration must preserve (migration plan B1).
+# Index for all three: (time_index, unique_identifier); open_time is int64 epoch-ns.
+_INDEX = ["time_index", "unique_identifier"]
+_KLINE_COLUMNS = [
+    "time_index",
+    "unique_identifier",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "quote_asset_volume",
+    "number_of_trades",
+    "taker_buy_base_asset_volume",
+    "taker_buy_quote_asset_volume",
+    "open_time",
+]
+_TRADE_TIME_COLUMNS = [
+    "time_index",
+    "unique_identifier",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "vwap",
+    "open_time",
+]
+_IMBALANCE_COLUMNS = [
+    "time_index",
+    "unique_identifier",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "vwap",
+    "open_time",
+    "imbalance_at_close",
+]
+
+
+def _column_names(storage_table) -> list[str]:
+    return [column.name for column in storage_table.__table__.columns]
+
+
+def _unique_identifier_fk_target(storage_table) -> str | None:
+    foreign_keys = list(storage_table.__table__.c.unique_identifier.foreign_keys)
+    return foreign_keys[0].target_fullname if foreign_keys else None
+
+
+class BinanceBarsStorageContractTests(unittest.TestCase):
+    def test_kline_storage_preserves_identifier_columns_and_index(self) -> None:
+        storage = kline_bars_storage("1d")
+        self.assertEqual(storage.__markets_base_identifier__, "binance_1d_kline_bars")
+        self.assertEqual(_column_names(storage), _KLINE_COLUMNS)
+        self.assertEqual(list(storage.__index_names__), _INDEX)
+        self.assertEqual(storage.__time_index_name__, "time_index")
+
+    def test_trade_time_storage_preserves_identifier_columns_and_index(self) -> None:
+        storage = trade_time_bars_storage("1d")
+        self.assertEqual(storage.__markets_base_identifier__, "binance_1d_trade_bars")
+        self.assertEqual(_column_names(storage), _TRADE_TIME_COLUMNS)
+        self.assertEqual(list(storage.__index_names__), _INDEX)
+
+    def test_imbalance_storage_preserves_fixed_identifier_columns_and_index(self) -> None:
+        self.assertEqual(
+            BinanceTradeImbalanceBarsStorage.__markets_base_identifier__,
+            "binance_trade_imbalance_bars",
+        )
+        self.assertEqual(_column_names(BinanceTradeImbalanceBarsStorage), _IMBALANCE_COLUMNS)
+        self.assertEqual(list(BinanceTradeImbalanceBarsStorage.__index_names__), _INDEX)
+
+    def test_frequency_normalised_into_identifier(self) -> None:
+        self.assertEqual(
+            kline_bars_storage("1day").__markets_base_identifier__,
+            "binance_1d_kline_bars",
+        )
+
+    def test_factory_is_memoised_per_frequency(self) -> None:
+        self.assertIs(kline_bars_storage("1d"), kline_bars_storage("1d"))
+        self.assertIs(trade_time_bars_storage("1h"), trade_time_bars_storage("1h"))
+
+    def test_storage_tables_declare_asset_foreign_key(self) -> None:
+        # The unique_identifier column must FK to AssetTable.unique_identifier
+        # (ms-markets asset-indexed storage contract).
+        for storage in (
+            kline_bars_storage("1d"),
+            trade_time_bars_storage("1d"),
+            BinanceTradeImbalanceBarsStorage,
+        ):
+            target = _unique_identifier_fk_target(storage)
+            self.assertIsNotNone(target, f"{storage.__name__} is missing the asset FK")
+            self.assertTrue(
+                target.endswith(".unique_identifier"),
+                f"{storage.__name__} FK should target AssetTable.unique_identifier, got {target!r}",
+            )
+
+    def test_each_frequency_maps_to_a_distinct_physical_table(self) -> None:
+        one_day = kline_bars_storage("1d")
+        one_hour = kline_bars_storage("1h")
+        self.assertIsNot(one_day, one_hour)
+        self.assertNotEqual(
+            one_day.__markets_base_identifier__,
+            one_hour.__markets_base_identifier__,
+        )
+        # Same column shape -> the unique extra hash component must keep them on
+        # separate physical tables.
+        self.assertNotEqual(
+            one_day.__metatable_extra_hash_components__,
+            one_hour.__metatable_extra_hash_components__,
+        )
+        self.assertNotEqual(one_day.__table__.fullname, one_hour.__table__.fullname)
+
+
+if __name__ == "__main__":
+    unittest.main()

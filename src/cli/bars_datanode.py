@@ -75,6 +75,20 @@ def _load_ohlc_node_types() -> tuple[Any, Any]:
     return BinanceTradeTimeBarsConfig, BinanceTradeTimeBarsNode
 
 
+def _register_ohlc_storage(frequency_id: str) -> None:
+    """Register the trade-time bar StorageTable before the DataNode is constructed.
+
+    A bar DataNode cannot be built until its storage_table is registered (the SDK requires a
+    resolved MetaTable UID and data-source UID), so the runner registers the storage schema first.
+    """
+
+    _load_repo_env()
+    from ..assets.msm_runtime import register_bars_storage_runtime
+    from ..data_nodes.binance_bars_storage import trade_time_bars_storage
+
+    register_bars_storage_runtime([trade_time_bars_storage(frequency_id)])
+
+
 def _emit_json(emit: EmitFn, payload: dict[str, Any]) -> None:
     emit(json.dumps(payload, indent=2, sort_keys=True))
 
@@ -165,6 +179,7 @@ def _build_ohlc_node_from_asset_category(
         frequency_id=request.frequency_id,
         asset_category_unique_identifier=request.asset_category_unique_identifier,
     )
+    _register_ohlc_storage(request.frequency_id)
     node = BinanceTradeTimeBarsNode(config=config)
     assets = node.get_asset_list()
     summary = {
@@ -192,6 +207,7 @@ def _build_ohlc_node_from_tickers(
         frequency_id=request.frequency_id,
         asset_list=assets,
     )
+    _register_ohlc_storage(request.frequency_id)
     node = BinanceTradeTimeBarsNode(config=config)
     summary = {
         "dataset": "ohlc",
@@ -223,7 +239,7 @@ def run_ohlc_bars_datanode(
         emit("The selected runtime scope resolved no assets. Nothing to run.")
         return
 
-    emit(f"DataNode identifier: {node.get_table_metadata().identifier}")
+    emit(f"DataNode identifier: {node.storage_table.__markets_base_identifier__}")
     emit(f"DataNode storage_hash: {node.storage_hash}")
     emit(f"DataNode update_hash: {node.update_hash}")
     emit("Running DataNode update...")

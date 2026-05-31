@@ -1,0 +1,221 @@
+from __future__ import annotations
+
+"""Storage-first ``PlatformTimeIndexMetaData`` declarations for Binance bar DataNodes.
+
+Each class is the single source of truth for one bar table's column schema, dtypes,
+descriptions, time index, and identity. The DataNodes in ``binance_bars.py`` bind to these
+StorageTables (via ``_required_storage_table()`` for the fixed-identity imbalance table, or via
+``storage_table=`` for the per-frequency kline and trade-time tables); the platform registers the
+table from the declaration on build/run.
+
+These mirror the ms-markets storage pattern (``msm/data_nodes/storage.py``): subclass the
+``MarketsTimeIndexMetaTableMixin, MarketsBase`` time-indexed bases, declare ``time_index`` +
+``unique_identifier`` + the payload columns, and set a unique
+``__metatable_extra_hash_components__`` so same-shape tables do not collide on the physical name.
+"""
+
+import datetime as dt
+from functools import lru_cache
+from typing import Any, ClassVar
+
+from msm.base import MarketsBase, MarketsTimeIndexMetaTableMixin
+from msm.models import AssetTable
+from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from ..binance_raw_locations import normalize_frequency_id
+
+
+def _time_index_column() -> Mapped[dt.datetime]:
+    return mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        info={"label": "Time Index", "description": "Bar close time as a UTC timestamp."},
+    )
+
+
+def _unique_identifier_column() -> Mapped[str]:
+    """Asset ``unique_identifier`` column with the canonical FK to ``AssetTable.unique_identifier``.
+
+    The ``ForeignKey`` is intentionally unnamed (as in the ms-markets asset-indexed storage example):
+    each per-frequency table is a distinct physical table, so SQLAlchemy/Postgres auto-names the
+    constraint per table and the kline/trade-time families that share this column shape do not
+    collide on a constraint name.
+    """
+
+    return mapped_column(
+        String(255),
+        ForeignKey(
+            f"{AssetTable.__table__.fullname}.unique_identifier",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        info={
+            "label": "Unique Identifier",
+            "description": "Binance asset unique identifier, for example BTC/USDT__BINANCE.",
+        },
+    )
+
+
+class _BinanceKlineBarsColumns(MarketsTimeIndexMetaTableMixin, MarketsBase):
+    """Shared column schema for Binance kline bar tables (one concrete table per frequency)."""
+
+    __abstract__ = True
+    __time_index_name__: ClassVar[str] = "time_index"
+    __index_names__: ClassVar[list[str]] = ["time_index", "unique_identifier"]
+
+    time_index: Mapped[dt.datetime] = _time_index_column()
+    unique_identifier: Mapped[str] = _unique_identifier_column()
+    open: Mapped[float] = mapped_column(Float, info={"label": "Open", "description": "Bar open price."})
+    high: Mapped[float] = mapped_column(Float, info={"label": "High", "description": "Bar high price."})
+    low: Mapped[float] = mapped_column(Float, info={"label": "Low", "description": "Bar low price."})
+    close: Mapped[float] = mapped_column(Float, info={"label": "Close", "description": "Bar close price."})
+    volume: Mapped[float] = mapped_column(
+        Float, info={"label": "Volume", "description": "Base-asset traded volume."}
+    )
+    quote_asset_volume: Mapped[float] = mapped_column(
+        Float,
+        info={"label": "Quote Volume", "description": "Quote-asset traded volume from Binance klines."},
+    )
+    number_of_trades: Mapped[float] = mapped_column(
+        Float, info={"label": "Trades", "description": "Number of trades in the Binance kline."}
+    )
+    taker_buy_base_asset_volume: Mapped[float] = mapped_column(
+        Float,
+        info={"label": "Taker Buy Base Volume", "description": "Taker-buy base volume from Binance klines."},
+    )
+    taker_buy_quote_asset_volume: Mapped[float] = mapped_column(
+        Float,
+        info={
+            "label": "Taker Buy Quote Volume",
+            "description": "Taker-buy quote volume from Binance klines.",
+        },
+    )
+    open_time: Mapped[int] = mapped_column(
+        BigInteger,
+        info={
+            "label": "Open Time",
+            "description": "Opening timestamp reported by Binance for the bar as UTC epoch nanoseconds.",
+        },
+    )
+
+
+class _BinanceTradeTimeBarsColumns(MarketsTimeIndexMetaTableMixin, MarketsBase):
+    """Shared column schema for Binance trade-derived time-bar tables (one table per frequency)."""
+
+    __abstract__ = True
+    __time_index_name__: ClassVar[str] = "time_index"
+    __index_names__: ClassVar[list[str]] = ["time_index", "unique_identifier"]
+
+    time_index: Mapped[dt.datetime] = _time_index_column()
+    unique_identifier: Mapped[str] = _unique_identifier_column()
+    open: Mapped[float] = mapped_column(Float, info={"label": "Open", "description": "Bar open price."})
+    high: Mapped[float] = mapped_column(Float, info={"label": "High", "description": "Bar high price."})
+    low: Mapped[float] = mapped_column(Float, info={"label": "Low", "description": "Bar low price."})
+    close: Mapped[float] = mapped_column(Float, info={"label": "Close", "description": "Bar close price."})
+    volume: Mapped[float] = mapped_column(
+        Float, info={"label": "Volume", "description": "Base-asset traded volume."}
+    )
+    vwap: Mapped[float] = mapped_column(
+        Float, info={"label": "VWAP", "description": "Volume-weighted average trade price."}
+    )
+    open_time: Mapped[int] = mapped_column(
+        BigInteger,
+        info={
+            "label": "Open Time",
+            "description": (
+                "Floored bar start time derived from the raw trade timestamps as UTC epoch nanoseconds."
+            ),
+        },
+    )
+
+
+class BinanceTradeImbalanceBarsStorage(MarketsTimeIndexMetaTableMixin, MarketsBase):
+    """Binance information-driven (tick-rule imbalance) bars keyed by asset unique identifier."""
+
+    __markets_base_identifier__: ClassVar[str] = "binance_trade_imbalance_bars"
+    __metatable_extra_hash_components__: ClassVar[dict[str, Any]] = {
+        "storage_name": "binance_trade_imbalance_bars",
+    }
+    __time_index_name__: ClassVar[str] = "time_index"
+    __index_names__: ClassVar[list[str]] = ["time_index", "unique_identifier"]
+
+    time_index: Mapped[dt.datetime] = _time_index_column()
+    unique_identifier: Mapped[str] = _unique_identifier_column()
+    open: Mapped[float] = mapped_column(Float, info={"label": "Open", "description": "Bar open price."})
+    high: Mapped[float] = mapped_column(Float, info={"label": "High", "description": "Bar high price."})
+    low: Mapped[float] = mapped_column(Float, info={"label": "Low", "description": "Bar low price."})
+    close: Mapped[float] = mapped_column(Float, info={"label": "Close", "description": "Bar close price."})
+    volume: Mapped[float] = mapped_column(
+        Float, info={"label": "Volume", "description": "Base-asset traded volume."}
+    )
+    vwap: Mapped[float] = mapped_column(
+        Float, info={"label": "VWAP", "description": "Volume-weighted average trade price."}
+    )
+    open_time: Mapped[int] = mapped_column(
+        BigInteger,
+        info={
+            "label": "Open Time",
+            "description": (
+                "Timestamp of the first trade included in the information bar as UTC epoch nanoseconds."
+            ),
+        },
+    )
+    imbalance_at_close: Mapped[float] = mapped_column(
+        Float,
+        info={
+            "label": "Imbalance At Close",
+            "description": "Signed volume imbalance that triggered the completed bar.",
+        },
+    )
+
+
+@lru_cache(maxsize=None)
+def _build_kline_bars_storage(normalized: str) -> type[_BinanceKlineBarsColumns]:
+    identifier = f"binance_{normalized}_kline_bars"
+    return type(
+        f"BinanceKlineBarsStorage_{normalized}",
+        (_BinanceKlineBarsColumns,),
+        {
+            "__markets_base_identifier__": identifier,
+            "__metatable_extra_hash_components__": {"storage_name": identifier},
+        },
+    )
+
+
+def kline_bars_storage(frequency_id: str) -> type[_BinanceKlineBarsColumns]:
+    """Return the kline StorageTable class for ``frequency_id`` (memoised, one class per frequency).
+
+    The identifier preserves the existing ``binance_<frequency>_kline_bars`` table name, and the
+    matching ``__metatable_extra_hash_components__`` keeps each frequency on its own physical table.
+    The cache key is the *normalized* frequency so aliases (``1day`` / ``1d``) resolve to one class.
+    """
+
+    return _build_kline_bars_storage(normalize_frequency_id(frequency_id))
+
+
+@lru_cache(maxsize=None)
+def trade_time_bars_storage(frequency_id: str) -> type[_BinanceTradeTimeBarsColumns]:
+    """Return the trade-time-bar StorageTable class for ``frequency_id`` (memoised, one per freq).
+
+    Preserves the existing ``binance_<frequency>_trade_bars`` table name with a matching unique
+    ``__metatable_extra_hash_components__``.
+    """
+
+    normalized = normalize_frequency_id(frequency_id)
+    identifier = f"binance_{normalized}_trade_bars"
+    return type(
+        f"BinanceTradeTimeBarsStorage_{normalized}",
+        (_BinanceTradeTimeBarsColumns,),
+        {
+            "__markets_base_identifier__": identifier,
+            "__metatable_extra_hash_components__": {"storage_name": identifier},
+        },
+    )
+
+
+__all__ = [
+    "BinanceTradeImbalanceBarsStorage",
+    "kline_bars_storage",
+    "trade_time_bars_storage",
+]
