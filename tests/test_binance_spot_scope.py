@@ -5,7 +5,7 @@ import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from msm.asset_indexed_data_node import (
+from msm.data_nodes import (
     AssetIndexedDataNode,
     AssetIndexedDataNodeConfiguration,
 )

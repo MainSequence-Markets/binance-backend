@@ -230,14 +230,18 @@ def build_usdm_perpetual_unique_identifier(base_asset_symbol: str, quote_asset_s
 
 
 def _load_markets_constants() -> Any:
-    from mainsequence.client.utils import MARKETS_CONSTANTS
+    # MARKETS_CONSTANTS was removed from mainsequence.client; the current backend-backed
+    # constants object is META_TABLES_CONSTANTS (a LazyConstants that fetches keys on first
+    # access). The BINANCE_FUTURES_EV_SYMBOL key is resolved from the backend, so this probe
+    # still requires valid auth and cannot be verified offline.
+    from mainsequence.client.utils import META_TABLES_CONSTANTS
 
     try:
-        _ = MARKETS_CONSTANTS.BINANCE_FUTURES_EV_SYMBOL
-        return MARKETS_CONSTANTS
+        _ = META_TABLES_CONSTANTS.BINANCE_FUTURES_EV_SYMBOL
+        return META_TABLES_CONSTANTS
     except Exception as exc:  # pragma: no cover - depends on external auth state.
         raise RuntimeError(
-            "Unable to load MainSequence MARKETS_CONSTANTS. Refresh the token and load "
+            "Unable to load MainSequence META_TABLES_CONSTANTS. Refresh the token and load "
             "the project MAINSEQUENCE_* environment variables before building Binance "
             "USDM futures payloads."
         ) from exc
@@ -501,38 +505,10 @@ def resolve_binance_usdm_futures_registration_plan(
     plan: BinanceUsdmFuturesRegistrationPlan,
     *,
     timeout: float | None = None,
-) -> BinanceUsdmFuturesRegistrationResolution:
-    existing_assets_by_uid = _query_existing_assets_by_unique_identifier(
-        [asset.unique_identifier for asset in plan.currencies]
-        + [asset.unique_identifier for asset in plan.perpetuals],
-        timeout=timeout,
-    )
+) -> Any:
+    from .binance_futures_msm import resolve_binance_futures_registration_plan
 
-    existing_currency_ids_by_uid: dict[str, int | None] = {}
-    missing_currencies: list[BinanceUsdmCurrencyAssetDefinition] = []
-    for currency in plan.currencies:
-        existing_asset = existing_assets_by_uid.get(currency.unique_identifier)
-        if existing_asset is None:
-            missing_currencies.append(currency)
-            continue
-        existing_currency_ids_by_uid[currency.unique_identifier] = existing_asset.id
-
-    existing_perpetual_ids_by_uid: dict[str, int | None] = {}
-    missing_perpetuals: list[BinanceUsdmPerpetualAssetDefinition] = []
-    for perpetual in plan.perpetuals:
-        existing_asset = existing_assets_by_uid.get(perpetual.unique_identifier)
-        if existing_asset is None:
-            missing_perpetuals.append(perpetual)
-            continue
-        existing_perpetual_ids_by_uid[perpetual.unique_identifier] = existing_asset.id
-
-    return BinanceUsdmFuturesRegistrationResolution(
-        existing_currency_ids_by_unique_identifier=existing_currency_ids_by_uid,
-        missing_currencies=missing_currencies,
-        existing_perpetual_ids_by_unique_identifier=existing_perpetual_ids_by_uid,
-        missing_perpetuals=missing_perpetuals,
-        existing_assets_by_unique_identifier=existing_assets_by_uid,
-    )
+    return resolve_binance_futures_registration_plan(plan, timeout=timeout)
 
 
 def apply_binance_usdm_pricing_configurations(
@@ -562,72 +538,43 @@ def register_binance_usdm_futures_assets(
     pricing_details_date: dt.datetime | None = None,
     registration_resolution: BinanceUsdmFuturesRegistrationResolution | None = None,
 ) -> dict[str, dict[str, Any]]:
-    msc = _load_mainsequence_client()
     plan = plan or build_binance_usdm_futures_registration_plan()
-    registration_resolution = registration_resolution or resolve_binance_usdm_futures_registration_plan(
+    from .binance_futures_msm import register_binance_futures_assets
+
+    results = register_binance_futures_assets(
         plan,
         timeout=timeout,
+        attach_pricing_details=attach_pricing_details,
+        pricing_details_date=pricing_details_date,
+        registration_resolution=registration_resolution,
     )
-
-    existing_currencies_by_uid = {
-        unique_identifier: registration_resolution.existing_assets_by_unique_identifier[unique_identifier]
-        for unique_identifier in registration_resolution.existing_currency_ids_by_unique_identifier
+    perpetual_unique_identifiers = {
+        perpetual.unique_identifier for perpetual in plan.perpetuals
     }
-    existing_perpetuals_by_uid = {
-        unique_identifier: registration_resolution.existing_assets_by_unique_identifier[unique_identifier]
-        for unique_identifier in registration_resolution.existing_perpetual_ids_by_unique_identifier
-    }
-
-    created_currency_assets = (
-        msc.Asset.batch_get_or_register_custom_assets(
-            [asset.to_mainsequence_payload() for asset in registration_resolution.missing_currencies],
-            timeout=timeout,
-        )
-        if registration_resolution.missing_currencies
-        else []
-    )
-    created_currencies_by_uid = {
-        asset.unique_identifier: asset for asset in created_currency_assets
-    }
-
-    created_perpetual_assets = (
-        msc.Asset.batch_get_or_register_custom_assets(
-            [asset.to_mainsequence_payload() for asset in registration_resolution.missing_perpetuals],
-            timeout=timeout,
-        )
-        if registration_resolution.missing_perpetuals
-        else []
-    )
-    created_perpetuals_by_uid = {
-        asset.unique_identifier: asset for asset in created_perpetual_assets
-    }
-
-    currencies_by_uid = {
-        **existing_currencies_by_uid,
-        **created_currencies_by_uid,
-    }
-    perpetuals_by_uid = {
-        **existing_perpetuals_by_uid,
-        **created_perpetuals_by_uid,
-    }
-
-    if attach_pricing_details:
-        assets_by_uid = {
-            **currencies_by_uid,
-            **perpetuals_by_uid,
-        }
-        apply_binance_usdm_pricing_configurations(
-            assets_by_unique_identifier=assets_by_uid,
-            plan=plan,
-            pricing_details_date=pricing_details_date,
-            timeout=timeout,
-        )
 
     return {
-        "currencies": currencies_by_uid,
-        "perpetuals": perpetuals_by_uid,
-        "existing_currencies": existing_currencies_by_uid,
-        "created_currencies": created_currencies_by_uid,
-        "existing_perpetuals": existing_perpetuals_by_uid,
-        "created_perpetuals": created_perpetuals_by_uid,
+        "currencies": results["currency_references"],
+        "currency_references": results["currency_references"],
+        "underlying_indexes": results["underlying_indexes"],
+        "perpetuals": {
+            unique_identifier: asset
+            for unique_identifier, asset in results["futures"].items()
+            if unique_identifier in perpetual_unique_identifiers
+        },
+        "existing_currencies": results["existing_currency_references"],
+        "created_currencies": results["created_currency_references"],
+        "existing_currency_references": results["existing_currency_references"],
+        "created_currency_references": results["created_currency_references"],
+        "existing_underlying_indexes": results["existing_underlying_indexes"],
+        "created_underlying_indexes": results["created_underlying_indexes"],
+        "existing_perpetuals": {
+            unique_identifier: asset
+            for unique_identifier, asset in results["existing_futures"].items()
+            if unique_identifier in perpetual_unique_identifiers
+        },
+        "created_perpetuals": {
+            unique_identifier: asset
+            for unique_identifier, asset in results["created_futures"].items()
+            if unique_identifier in perpetual_unique_identifiers
+        },
     }

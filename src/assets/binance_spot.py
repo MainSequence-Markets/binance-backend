@@ -431,12 +431,12 @@ def _query_currency_spot_details_by_asset_uid(
     create_spot_markets_runtime(timeout=timeout)
     _, _, CurrencySpot = _load_msm_assets_api()
     _, search_model = _load_msm_query_helpers()
-    from msm.models import CurrencySpotTable
+    from msm.models import CurrencySpotAssetDetailsTable
 
     normalized_uids = sorted({_coerce_uuid(asset_uid) for asset_uid in asset_uids}, key=str)
     result = search_model(
         CurrencySpot._active_context(),
-        model=CurrencySpotTable,
+        model=CurrencySpotAssetDetailsTable,
         in_filters={"asset_uid": normalized_uids},
         limit=max(500, len(normalized_uids)),
     )
@@ -458,7 +458,7 @@ def _query_currency_spot_details_by_relation(
     create_spot_markets_runtime(timeout=timeout)
     _, _, CurrencySpot = _load_msm_assets_api()
     operation_result_rows, search_model = _load_msm_query_helpers()
-    from msm.models import CurrencySpotTable
+    from msm.models import CurrencySpotAssetDetailsTable
 
     max_relation_count = max(
         500,
@@ -466,7 +466,7 @@ def _query_currency_spot_details_by_relation(
     )
     result = search_model(
         CurrencySpot._active_context(),
-        model=CurrencySpotTable,
+        model=CurrencySpotAssetDetailsTable,
         in_filters={
             "base_currency_uid": sorted(base_currency_uids, key=str),
             "quote_currency_uid": sorted(quote_currency_uids, key=str),
