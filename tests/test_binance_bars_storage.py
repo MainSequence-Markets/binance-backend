@@ -123,5 +123,32 @@ class BinanceBarsStorageContractTests(unittest.TestCase):
         self.assertNotEqual(one_day.__table__.fullname, one_hour.__table__.fullname)
 
 
+class UpdateStatisticsWatermarkContractTests(unittest.TestCase):
+    """Lock the UpdateStatistics watermark API that BaseBinanceBarsNode.update() depends on.
+
+    The bars previously called ``update_statistics.get_last_update_index_2d(...)``, which does not
+    exist on the ms-markets ``UpdateStatistics`` class; the supported method is
+    ``get_last_update_for_identity(...)`` and it returns ``None`` for a never-updated asset (the
+    first-run fallback path in ``_last_update_for_asset``). This test fails loudly if either changes.
+    """
+
+    def test_update_statistics_exposes_get_last_update_for_identity(self) -> None:
+        from mainsequence.client.models_metatables import UpdateStatistics
+
+        stats = UpdateStatistics.return_empty()
+        self.assertTrue(hasattr(stats, "get_last_update_for_identity"))
+        self.assertFalse(
+            hasattr(stats, "get_last_update_index_2d"),
+            "get_last_update_index_2d reappeared; revisit _last_update_for_asset.",
+        )
+
+    def test_get_last_update_for_identity_returns_none_for_unknown_asset(self) -> None:
+        from mainsequence.client.models_metatables import UpdateStatistics
+
+        stats = UpdateStatistics.return_empty()
+        # None is the signal that _last_update_for_asset() must coerce to get_offset_start().
+        self.assertIsNone(stats.get_last_update_for_identity("BTC/USDT__BINANCE"))
+
+
 if __name__ == "__main__":
     unittest.main()

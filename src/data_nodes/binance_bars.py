@@ -403,6 +403,18 @@ class BaseBinanceBarsNode(AssetIndexedDataNode):
         first_trade_ms = int(payload[0][0])
         return dt.datetime.fromtimestamp(first_trade_ms / 1000, tz=UTC).date()
 
+    def _last_update_for_asset(self, unique_identifier: str) -> dt.datetime:
+        """Return the last persisted ``time_index`` for an asset, or the node offset start.
+
+        The ms-markets ``UpdateStatistics.get_last_update_for_identity`` returns ``None`` for an
+        asset that has never been updated, so first-run assets fall back to ``get_offset_start()``.
+        """
+
+        last_update = self.update_statistics.get_last_update_for_identity(unique_identifier)
+        if last_update is None:
+            return self.get_offset_start()
+        return last_update
+
     def _get_active_assets_and_start_dates(self) -> dict[str, dt.date]:
         bindings = self._resolve_asset_bindings()
         status_maps = self._status_maps_by_source()
@@ -418,7 +430,7 @@ class BaseBinanceBarsNode(AssetIndexedDataNode):
                 )
                 continue
 
-            last_update = self.update_statistics.get_last_update_index_2d(unique_identifier)
+            last_update = self._last_update_for_asset(unique_identifier)
             if last_update > self.OFFSET_START:
                 start_date_map[unique_identifier] = last_update.date()
                 continue
@@ -445,7 +457,7 @@ class BaseBinanceBarsNode(AssetIndexedDataNode):
             last_available_date = min(last_available_date, self.update_statistics.limit_update_time.date())
 
         for unique_identifier, historical_start in start_date_map.items():
-            last_update = self.update_statistics.get_last_update_index_2d(unique_identifier).date()
+            last_update = self._last_update_for_asset(unique_identifier).date()
             start_date = max(historical_start, last_update)
             end_date = min(
                 start_date + dt.timedelta(days=self._batch_update_days()),
