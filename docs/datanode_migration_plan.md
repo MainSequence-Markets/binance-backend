@@ -405,7 +405,13 @@ that overrides `_required_storage_table()`).
 
 ## B4. Implementation tasks
 
-### Task 0 — Confirm (no open decisions remain)
+> **Status (2026-06-01):** Tasks 0–8 are **done** and committed on branch
+> `migrate-bars-datanodes-msm` (`90f2251` code, `4de0e0b` docs, `088cfed` watermark fix); 37 offline
+> tests pass. The only outstanding item is the **authenticated live register-then-update run**
+> (B6 / ADR 0005), which is blocked offline because node construction requires MainSequence auth and
+> a data-source UID.
+
+### Task 0 — Confirm (no open decisions remain) — ✅ done
 - **Bases are settled**: node base `AssetIndexedDataNode` / `AssetIndexedDataNodeConfiguration` from
   `msm.data_nodes`; StorageTable base `MarketsTimeIndexMetaTableMixin, MarketsBase` from `msm.base` —
   the same `msm.base` pattern the repo already uses for `BinanceAssetCharacteristics`
@@ -417,7 +423,7 @@ that overrides `_required_storage_table()`).
   AssetIndexedDataNodeConfiguration, MarketAssetScopeItem` resolves, and `AssetIndexedDataNode.__init__`
   accepts `storage_table=` (verified: it does, overriding `_required_storage_table()`).
 
-### Task 1 — Add `src/data_nodes/binance_bars_storage.py`
+### Task 1 — Add `src/data_nodes/binance_bars_storage.py` — ✅ done
 - One plain class `BinanceTradeImbalanceBarsStorage` (fixed identifier) and two
   `__abstract__` columns bases + memoised factories `kline_bars_storage(frequency_id)` /
   `trade_time_bars_storage(frequency_id)`, all per B3. Reproduce B1 identifiers/columns/dtypes and the
@@ -426,13 +432,13 @@ that overrides `_required_storage_table()`).
 - Verify the `__abstract__`-base column inheritance under the venv's SQLAlchemy (B3 note); fall back
   to explicit per-frequency classes only if needed.
 
-### Task 2 — Fix the imports in `binance_bars.py`
+### Task 2 — Fix the imports in `binance_bars.py` — ✅ done
 - Delete `from mainsequence.tdag import DataNode`. Change `from msm.asset_indexed_data_node import …`
   → `from msm.data_nodes import …`. For the `dependencies()` return hint use `AssetIndexedDataNode`.
   Keep `mainsequence.client` only if still needed for non-schema helpers; the
   `msc.TableMetaData`/`msc.ColumnMetaData` usage goes away with Task 3.
 
-### Task 3 — Bind nodes to StorageTables; delete inline metadata
+### Task 3 — Bind nodes to StorageTables; delete inline metadata — ✅ done
 - **Imbalance node** (fixed identifier): add `_required_storage_table()` returning
   `BinanceTradeImbalanceBarsStorage`.
 - **Kline & trade-time nodes** (per-frequency): in `__init__`, pass the factory result through to the
@@ -442,7 +448,7 @@ that overrides `_required_storage_table()`).
 - In all three, **delete** `get_table_metadata()` / `get_column_metadata()` and the
   `msc.TableMetaData` / `msc.ColumnMetaData` usage.
 
-### Task 4 — Keep update; register before construction
+### Task 4 — Keep update; register before construction — ✅ done
 - `update(self)` stays for data production and returns the `(time_index, unique_identifier)`-indexed
   frame as-is; the SDK base validates it against the registered StorageTable contract during
   `_execute_local_update()`. (Plain `AssetIndexedDataNode` has no `validate_frame()`.)
@@ -450,19 +456,28 @@ that overrides `_required_storage_table()`).
   calls `msm.start_engine(models=storage_tables, data_source_uid=...)`, and call it from the CLI
   runner before constructing each node (Task 6). `start_engine` is idempotent across runs.
 
-### Task 5 — Confirm the watermark surface
-- `update(self)` stays argument-free and keeps `self.update_statistics`. Verify
-  `get_last_update_index_2d(...)` / `limit_update_time` still exist on the ms-markets base's
-  `update_statistics`; adjust only if renamed.
+### Task 5 — Reconcile the watermark surface — ✅ done (a method was renamed)
+- `update(self)` stays argument-free and keeps `self.update_statistics`, but the old per-asset
+  watermark call **was renamed**: the legacy `update_statistics.get_last_update_index_2d(...)` does
+  **not** exist on the ms-markets `UpdateStatistics` class. The supported method is
+  `get_last_update_for_identity(unique_identifier)`, which returns `None` for a never-updated asset.
+- Fix (`088cfed`): added `BaseBinanceBarsNode._last_update_for_asset()` that calls
+  `get_last_update_for_identity(...)` and coerces `None` → `self.get_offset_start()` (preserving the
+  prior "fall back to `OFFSET_START`" behavior), and routed both call sites through it.
+  `limit_update_time` is unchanged (it still exists). A watermark-contract test pins the method name
+  and the `None`-for-unknown-asset behavior so this can't silently drift again.
 
-### Task 6 — CLI runner
+### Task 6 — CLI runner — ✅ done
 - In [`src/cli/bars_datanode.py`](cli/bars_datanode.py), update node construction
   (`_build_ohlc_node_from_asset_category`, `_build_ohlc_node_from_tickers`) for the new node shape.
   Keep the CLI split: `--frequency-id` = identity; `--asset-category` / `--ticker` = runtime scope.
 
-### Task 7 — Tests
-- Update `tests/test_bars_datanode_runner.py`, `tests/test_binance_bars_frames.py`,
-  `tests/test_msm_runtime.py` for the corrected `msm` imports/base.
+### Task 7 — Tests — ✅ done
+- Added `tests/test_binance_bars_storage.py` (contract parity, asset FK, per-frequency table
+  distinctness, factory memoisation, and the `UpdateStatistics` watermark contract). The existing
+  `tests/test_bars_datanode_runner.py` / `tests/test_msm_runtime.py` continue to pass against the new
+  `msm` imports/base. (`tests/test_binance_bars_frames.py` exercises only the support module's frame
+  builders, which were unchanged.)
 - **Contract-parity test**: each StorageTable's columns/dtypes/index equal the frame produced by the
   corresponding support builder — no missing/extra columns; index is `(time_index, unique_identifier)`.
   (ms-markets `data_nodes/utils` exposes a storage→dtype map helper; use it if available.)
@@ -472,10 +487,12 @@ that overrides `_required_storage_table()`).
   `kline_bars_storage("1d") is kline_bars_storage("1d")` (memoised — same object).
 - Import smoke test: `import src.data_nodes` raises no `ModuleNotFoundError`.
 
-### Task 8 — Docs & ADR
-- Add ADR **0005** "Migrate Binance bar DataNodes to ms-markets StorageTables
-  (`MarketsTimeIndexMetaTableMixin`)". Update [`docs/data_nodes.md`](data_nodes.md) ("Dataset
-  Contracts", "Config Model") and the README DataNode lines.
+### Task 8 — Docs & ADR — ✅ done
+- Added ADR **0005** "Migrate Binance Bar DataNodes To Storage-First ms-markets MetaTables" and
+  linked it from `docs/adr/index.md`; updated [`docs/data_nodes.md`](data_nodes.md) ("Dataset
+  Contracts", "Validation State", "Required Workflow") and the README DataNode lines. (The README
+  edit is staged but left uncommitted because it overlaps the in-progress futures-registration README
+  changes already in the working tree.)
 
 ## B5. Sequencing
 Task 0 → Task 1 → (Tasks 2–4 for the **kline** node first, with the Task 7 parity test) → repeat for
@@ -484,8 +501,11 @@ trade-time and imbalance → Task 5 → Task 6 → Task 8. Do the **kline** node
 `_required_storage_table()` case).
 
 ## B6. Validation
-- `uv run pytest tests/test_binance_bars_frames.py tests/test_bars_datanode_runner.py tests/test_msm_runtime.py`.
-- Run one frequency/ticker and confirm the table comes up with the StorageTable-declared schema,
+- Offline (done, 37 tests): `pytest` is not installed in the venv, so run with `unittest`:
+  `PYTHONWARNINGS=ignore .venv/bin/python -m unittest tests.test_binance_bars_storage
+  tests.test_bars_datanode_runner tests.test_cli_main tests.test_msm_runtime`.
+- Live (pending auth): run one frequency/ticker and confirm the table comes up with the
+  StorageTable-declared schema,
   then re-run for idempotency (no duplicate table; only new rows append):
   `./.venv/bin/binance-connectors run-bars-datanode ohlc --frequency-id 1d --asset-class spot --ticker BTC/USDT`
   (export `BINANCE_MARKETS_DATA_SOURCE_UID` if no default dynamic-table data source is set; requires
