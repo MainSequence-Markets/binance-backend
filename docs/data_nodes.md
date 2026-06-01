@@ -6,6 +6,8 @@ The repository now contains a first-pass Binance bar DataNode module at `src/dat
 
 The node-support logic lives separately in `src/data_nodes/binance_bars_support.py` so the DataNode module stays focused on config models and `DataNode` classes.
 
+The table schema for each dataset is declared storage-first in `src/data_nodes/binance_bars_storage.py` (one `MarketsTimeIndexMetaTableMixin, MarketsBase` StorageTable per dataset), not inline on the node. See [ADR 0005](adr/0005-migrate-binance-bar-datanodes-to-storage-first-metatables.md) and the [DataNode migration plan](datanode_migration_plan.md).
+
 Raw-file path planning and raw-file storage concerns now live separately in `src/binance_raw_locations.py` and `src/binance_raw_storage.py`. That split allows bulk Binance raw-file ingestion to run outside the DataNode path.
 
 The repository also includes `scripts/sync_binance_raw_files.py` for raw-file ingestion and `binance-connectors run-bars-datanode`, which builds a bars DataNode from explicit hashed configuration plus an explicit runtime scope and then runs one update cycle. The raw sync script can ingest an explicit symbol list, or when `--symbols` is omitted it resolves the same top-N spot and USD-M perpetual universes that the registration workflows use.
@@ -28,6 +30,13 @@ The package exports are available through `src/data_nodes/__init__.py`.
 ## Dataset Contracts
 
 The migrated nodes are intentionally split by dataset meaning instead of reusing one legacy class for multiple incompatible outputs.
+
+Each dataset's identity and column schema is owned by a storage-first StorageTable in `src/data_nodes/binance_bars_storage.py`:
+
+- `BinanceTradeImbalanceBarsStorage` — fixed identifier, declared as a plain class.
+- `kline_bars_storage(frequency_id)` / `trade_time_bars_storage(frequency_id)` — memoised factories that build one StorageTable subclass per frequency (off a shared `__abstract__` columns base), each with a distinct `__markets_base_identifier__` and `__metatable_extra_hash_components__` so same-shape per-frequency tables stay on separate physical tables.
+
+Every StorageTable declares the `(time_index, unique_identifier)` index and the canonical `unique_identifier -> AssetTable.unique_identifier` foreign key. The node binds to its StorageTable (`_required_storage_table()` for the imbalance node; `storage_table=<factory>(frequency_id)` for the kline and trade-time nodes) and no longer defines `get_table_metadata()` / `get_column_metadata()`. The identifiers and columns below are unchanged by the migration.
 
 ### `BinanceKlineBarsNode`
 
@@ -213,25 +222,39 @@ That extra installs `boto3` only for deployments that actually need native S3 or
 
 ## Validation State
 
-Verified in this repository:
+Verified offline in this repository (see ADR 0005):
 
-- the new DataNode module exists under `src/data_nodes/binance_bars.py`
-- the support module exists under `src/data_nodes/binance_bars_support.py`
-- package exports are wired through `src/data_nodes/__init__.py`
-- `python3 -m py_compile` passed for the new DataNode files
+- `import src.data_nodes` resolves and exports the three node + four config classes — the
+  `mainsequence.tdag` import and the stale `msm.asset_indexed_data_node` path are gone.
+- the StorageTables build with the expected identifiers, columns, `(time_index, unique_identifier)`
+  index, and the `unique_identifier -> AssetTable.unique_identifier` foreign key.
+- each frequency maps to a distinct physical table and the storage factories are memoised
+  (`tests/test_binance_bars_storage.py`).
+- the touched test suites pass under `unittest`
+  (`tests/test_binance_bars_storage.py`, `tests/test_bars_datanode_runner.py`,
+  `tests/test_cli_main.py`, `tests/test_msm_runtime.py`).
 
-Not yet verified here:
+Not yet verified here (requires MainSequence auth):
 
-- a sourced-auth import path for the DataNode module
-- any live table creation or update against MainSequence
+- live StorageTable registration via `msm.start_engine(models=[...])`
+- node construction (the SDK gates it on a registered `storage_table` with a resolved MetaTable UID
+  and data-source UID)
+- any live table update against MainSequence
 
-One important operational detail: importing `mainsequence.tdag` without the required MainSequence auth environment fails before a node can be instantiated, because the SDK bootstraps project/auth context during import.
+Operational detail: importing `src.data_nodes` triggers the `msm` / `mainsequence` SDK bootstrap, so
+without the required auth environment the import fails before a node can be instantiated. `pytest` is
+not installed in the project venv; run tests with
+`PYTHONWARNINGS=ignore .venv/bin/python -m unittest tests.<module>`.
 
 ## Required Workflow
 
 Before the first real validation run:
 
 1. Refresh the project token with `mainsequence project refresh_token --path .`.
-2. Ensure the Python process that imports `src.data_nodes` has the required MainSequence auth environment.
-3. Start with a small asset set and a narrow date range.
-4. Verify the resulting table metadata, columns, updates, and stored data through the CLI before any wider rollout.
+2. Ensure the Python process that imports `src.data_nodes` has the required MainSequence auth
+   environment, and export `BINANCE_MARKETS_DATA_SOURCE_UID` (the dynamic-table data-source UID).
+3. The CLI runner registers the StorageTable through `msm.start_engine(models=[...])` before building
+   the node; on the first run confirm the table is registered with the declared schema before any
+   rows are written.
+4. Start with a small asset set and a narrow date range, then re-run to confirm idempotency (no
+   duplicate table; only new rows append).
