@@ -18,9 +18,10 @@ import datetime as dt
 from functools import lru_cache
 from typing import Any, ClassVar
 
+from mainsequence.meta_tables import MetaTableForeignKey
 from msm.base import MarketsBase, MarketsTimeIndexMetaTableMixin
 from msm.models import AssetTable
-from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, String
+from sqlalchemy import BigInteger, DateTime, Float, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..binance_raw_locations import normalize_frequency_id
@@ -37,16 +38,17 @@ def _time_index_column() -> Mapped[dt.datetime]:
 def _unique_identifier_column() -> Mapped[str]:
     """Asset ``unique_identifier`` column with the canonical FK to ``AssetTable.unique_identifier``.
 
-    The ``ForeignKey`` is intentionally unnamed (as in the ms-markets asset-indexed storage example):
-    each per-frequency table is a distinct physical table, so SQLAlchemy/Postgres auto-names the
-    constraint per table and the kline/trade-time families that share this column shape do not
-    collide on a constraint name.
+    Uses ``MetaTableForeignKey`` (the current ms-markets idiom, as in the asset-indexed storage
+    example) rather than a raw SQLAlchemy ``ForeignKey``. ``MetaTableForeignKey`` is what makes the
+    storage table's FK target (``AssetTable``) get pulled in transitively during
+    ``msm.start_engine(models=[...])`` registration.
     """
 
     return mapped_column(
         String(255),
-        ForeignKey(
-            f"{AssetTable.__table__.fullname}.unique_identifier",
+        MetaTableForeignKey(
+            AssetTable,
+            column="unique_identifier",
             ondelete="RESTRICT",
         ),
         nullable=False,

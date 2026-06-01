@@ -76,10 +76,14 @@ def _load_ohlc_node_types() -> tuple[Any, Any]:
 
 
 def _register_ohlc_storage(frequency_id: str) -> None:
-    """Register the trade-time bar StorageTable before the DataNode is constructed.
+    """Bootstrap the markets runtime for an OHLC bars run before the DataNode is constructed.
 
     A bar DataNode cannot be built until its storage_table is registered (the SDK requires a
-    resolved MetaTable UID and data-source UID), so the runner registers the storage schema first.
+    resolved MetaTable UID and data-source UID). This is the first ms-markets bootstrap in the run,
+    so it registers the union the run needs in one ``start_engine`` call: the trade-time bar
+    StorageTable plus the spot asset/category models the updater's scope resolution queries. A later
+    scope resolver then reuses this runtime instead of bootstrapping again with a different model
+    set (which the startup-scoped engine would reject).
     """
 
     _load_repo_env()

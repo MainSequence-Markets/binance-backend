@@ -17,8 +17,8 @@ from msm.api.base import operation_result_rows
 from msm.base import (
     MarketsBase,
     MarketsMetaTableMixin,
-    markets_fk_name,
     markets_index_name,
+    markets_postgres_identifier,
     markets_table_args,
 )
 from msm.models import AssetTable
@@ -39,6 +39,24 @@ from .msm_runtime import create_spot_markets_runtime
 BINANCE_SPOT_ASSET_FAMILY = "spot"
 BINANCE_USDM_FUTURES_ASSET_FAMILY = "usdm_futures"
 BINANCE_COINM_FUTURES_ASSET_FAMILY = "coinm_futures"
+
+
+def markets_fk_name(source_identifier: str, target_identifier: str, *columns: str) -> str:
+    """Build a stable Postgres-safe foreign-key constraint name.
+
+    ``msm.base.markets_fk_name`` was removed (ms-markets now declares foreign keys with
+    ``MetaTableForeignKey``). This sidecar still uses a raw SQLAlchemy ``ForeignKey``, so it keeps
+    the original name format locally by reusing the same ``markets_postgres_identifier`` builder the
+    removed helper wrapped.
+    """
+
+    return markets_postgres_identifier(
+        "mainsequence_markets",
+        source_identifier,
+        target_identifier,
+        *columns,
+        suffix="fkey",
+    )
 
 
 class BinanceAssetCharacteristicsTable(MarketsMetaTableMixin, MarketsBase):

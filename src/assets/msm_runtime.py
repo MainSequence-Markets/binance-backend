@@ -16,25 +16,68 @@ def _apply_runtime_data_source_uid(schema_kwargs: dict[str, Any]) -> None:
         schema_kwargs["data_source_uid"] = data_source_uid
 
 
+def _ensure_markets_engine(models: Sequence[Any], **schema_kwargs: Any) -> Any:
+    """Bootstrap the markets runtime once, reusing it on subsequent calls.
+
+    ms-markets bootstrap is startup-scoped: ``msm.start_engine(...)`` registers MetaTables once and
+    raises if it is called again in the same process with a *different* schema configuration (a
+    different ``models`` set counts as different). The asset-registration helpers, the bars runner,
+    and the asset-scope resolvers each need different model subsets, so calling ``start_engine``
+    per-helper would crash on the second call.
+
+    This helper makes bootstrap re-entrant: if a runtime is already up it is reused as-is (the
+    caller's models must already be registered in it — see the note below); otherwise it bootstraps
+    once with the requested models. So whichever helper runs first must request every model the
+    process will need; for a bars run that union is assembled in the CLI runner.
+    """
+
+    import msm
+
+    requested_models = list(models)
+    if not requested_models:
+        raise ValueError("_ensure_markets_engine requires at least one model.")
+
+    try:
+        # Reuse an already-initialized runtime instead of re-running start_engine with a
+        # different schema config (which would raise "already initialized ...").
+        return msm.get_runtime()
+    except RuntimeError:
+        pass
+
+    _apply_runtime_data_source_uid(schema_kwargs)
+    return msm.start_engine(models=requested_models, **schema_kwargs)
+
+
+def _spot_markets_models(*, include_categories: bool) -> list[Any]:
+    from msm.api.assets import AssetCategoryMembership, CurrencySpot
+
+    models: list[Any] = list(CurrencySpot.__required_tables__)
+    if include_categories:
+        models.extend(AssetCategoryMembership.__required_tables__)
+    return models
+
+
+def _futures_markets_models(*, include_categories: bool) -> list[Any]:
+    from msm.api.assets import AssetCategoryMembership
+    from msm.api.derivatives import Future
+
+    models: list[Any] = list(Future.__required_tables__)
+    if include_categories:
+        models.extend(AssetCategoryMembership.__required_tables__)
+    return models
+
+
 def create_spot_markets_runtime(
     *,
     include_categories: bool = False,
     models: Sequence[Any] | None = None,
     **schema_kwargs: Any,
 ) -> Any:
-    """Initialize the minimum ms-markets schemas needed by spot registration."""
+    """Initialize (or reuse) the ms-markets runtime for spot registration/resolution."""
 
-    from msm.api.assets import AssetCategoryMembership, CurrencySpot
-
-    _apply_runtime_data_source_uid(schema_kwargs)
-
-    requested_models = list(models or ())
-    if include_categories:
-        requested_models.extend(AssetCategoryMembership.__required_tables__)
-
-    if requested_models:
-        return CurrencySpot.create_schemas(models=requested_models, **schema_kwargs)
-    return CurrencySpot.create_schemas(**schema_kwargs)
+    requested = _spot_markets_models(include_categories=include_categories)
+    requested.extend(models or ())
+    return _ensure_markets_engine(requested, **schema_kwargs)
 
 
 def create_futures_markets_runtime(
@@ -43,47 +86,45 @@ def create_futures_markets_runtime(
     models: Sequence[Any] | None = None,
     **schema_kwargs: Any,
 ) -> Any:
-    """Initialize the minimum ms-markets schemas needed by futures registration."""
+    """Initialize (or reuse) the ms-markets runtime for futures registration/resolution."""
 
-    from msm.api.assets import AssetCategoryMembership
-    from msm.api.derivatives import Future
-
-    _apply_runtime_data_source_uid(schema_kwargs)
-
-    requested_models = list(models or ())
-    if include_categories:
-        requested_models.extend(AssetCategoryMembership.__required_tables__)
-
-    if requested_models:
-        return Future.create_schemas(models=requested_models, **schema_kwargs)
-    return Future.create_schemas(**schema_kwargs)
+    requested = _futures_markets_models(include_categories=include_categories)
+    requested.extend(models or ())
+    return _ensure_markets_engine(requested, **schema_kwargs)
 
 
 def register_bars_storage_runtime(
     storage_tables: Sequence[Any],
-    **engine_kwargs: Any,
+    *,
+    include_spot_scope: bool = True,
+    include_futures_scope: bool = False,
+    **schema_kwargs: Any,
 ) -> Any:
-    """Register Binance bar StorageTables through the markets engine before update.
+    """Register Binance bar StorageTables and the asset models the updater scope needs.
 
-    Binance bar StorageTables are storage-first ``PlatformTimeIndexMetaData`` models, so they are
-    registered through ``msm.start_engine(models=[...])`` — *not* ``create_schemas`` (that path is
-    for the row-model API classes such as ``CurrencySpot`` / ``Future``) and *not* a manual
-    ``PlatformTimeIndexMetaData.register(...)`` call (the bootstrap resolves the MetaTable UID,
-    data-source UID, and hash; callers must not bind them by hand).
+    Binance bar StorageTables are storage-first ``PlatformTimeIndexMetaData`` models, registered
+    through ``msm.start_engine(models=[...])`` (the documented bootstrap boundary) — not
+    ``create_schemas`` and not a manual ``PlatformTimeIndexMetaData.register(...)``.
 
-    ``start_engine`` is idempotent: it reuses an already-running markets engine and only registers
-    models that were not registered before, so the runner can call this before every bars run. The
-    ``data_source_uid`` defaults to ``BINANCE_MARKETS_DATA_SOURCE_UID`` when not supplied.
+    The bars updater resolves its asset scope through the spot (and optionally futures) row APIs
+    (``AssetCategory``, ``CurrencySpot``, ``AssetCategoryMembership``), whose tables must be in the
+    same runtime. Because bootstrap is startup-scoped and re-entrant (see ``_ensure_markets_engine``),
+    this is the first bootstrap in a bars run, so it must request the union of the bar StorageTables
+    and those scope models up front; otherwise a later scope resolution would find the runtime
+    missing models.
     """
-
-    import msm
 
     requested_tables = list(storage_tables)
     if not requested_tables:
         raise ValueError("register_bars_storage_runtime requires at least one storage table.")
 
-    _apply_runtime_data_source_uid(engine_kwargs)
-    return msm.start_engine(models=requested_tables, **engine_kwargs)
+    models: list[Any] = list(requested_tables)
+    if include_spot_scope:
+        models.extend(_spot_markets_models(include_categories=True))
+    if include_futures_scope:
+        models.extend(_futures_markets_models(include_categories=True))
+
+    return _ensure_markets_engine(models, **schema_kwargs)
 
 
 __all__ = [
