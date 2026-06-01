@@ -11,6 +11,7 @@ from src.market_universe import (
     build_top_market_cap_asset_category_unique_identifier,
     select_top_market_cap_spot_symbols,
     select_top_market_cap_usdm_perpetual_symbols,
+    sync_top_market_cap_futures_asset_category,
     sync_top_market_cap_spot_asset_category,
 )
 
@@ -110,6 +111,44 @@ class MarketUniverseTests(unittest.TestCase):
             ],
         )
         self.assertEqual(result.asset_uids, ["asset-btc", "asset-eth"])
+        self.assertEqual(result.category_uid, str(category_uid))
+
+    def test_sync_top_market_cap_futures_asset_category_replaces_uuid_memberships(self) -> None:
+        category_uid = uuid.uuid4()
+        replace_membership_calls: list[dict[str, object]] = []
+
+        with (
+            patch("src.assets.create_futures_markets_runtime"),
+            patch(
+                "msm.api.assets.AssetCategory.upsert",
+                return_value=SimpleNamespace(
+                    uid=category_uid,
+                    unique_identifier="BINANCE__TOP_2_MCAP_USDM_FUTURE__USDT",
+                    display_name="BINANCE__TOP_2_MCAP_USDM_FUTURE__USDT",
+                ),
+            ),
+            patch(
+                "msm.api.assets.AssetCategory.replace_memberships",
+                side_effect=lambda **kwargs: replace_membership_calls.append(kwargs),
+            ),
+        ):
+            result = sync_top_market_cap_futures_asset_category(
+                top_n=2,
+                asset_type="usdm-future",
+                quote_asset="usdt",
+                asset_uids=["future-btc", "future-eth", "future-btc"],
+            )
+
+        self.assertEqual(
+            replace_membership_calls,
+            [
+                {
+                    "category_uid": category_uid,
+                    "asset_uids": ["future-btc", "future-eth"],
+                }
+            ],
+        )
+        self.assertEqual(result.asset_uids, ["future-btc", "future-eth"])
         self.assertEqual(result.category_uid, str(category_uid))
 
     def test_select_top_market_cap_usdm_symbols_preserves_quote_filter_and_missing_pairs(self) -> None:

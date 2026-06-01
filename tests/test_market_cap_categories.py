@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 import unittest
+import uuid
 from unittest.mock import patch
 
 from src.categories.market_cap import (
@@ -32,29 +33,20 @@ class MarketCapCategoryTests(unittest.TestCase):
                 missing_top_spot_pairs_without_trading_future=[],
             )
         )
-        fake_msc = SimpleNamespace(
-            Asset=SimpleNamespace(
-                query=lambda **kwargs: [
-                    SimpleNamespace(
-                        unique_identifier="BTC/USDT__BINANCE_FUTURES",
-                        id=11,
-                    )
-                ]
-            )
-        )
-
         with patch(
             "src.market_universe.resolve_top_market_cap_usdm_universe",
             return_value=universe,
         ), patch(
-            "src.market_universe.sync_top_market_cap_asset_category",
+            "src.market_universe.sync_top_market_cap_futures_asset_category",
         ) as sync_mock, patch(
-            "src.categories.market_cap._load_mainsequence_client",
-            return_value=fake_msc,
+            "src.categories.market_cap.resolve_registered_futures_assets_by_unique_identifier",
+            side_effect=ValueError(
+                "The futures category can only reference registered ms-markets Future assets."
+            ),
         ):
             with self.assertRaisesRegex(
                 ValueError,
-                "Missing Binance USDM perpetual assets",
+                "registered ms-markets Future assets",
             ):
                 create_top_market_cap_asset_category(
                     TopMarketCapAssetCategoryRequest(
@@ -87,23 +79,22 @@ class MarketCapCategoryTests(unittest.TestCase):
                 missing_top_spot_pairs_without_trading_future=[],
             )
         )
-        fake_msc = SimpleNamespace(
-            Asset=SimpleNamespace(
-                query=lambda **kwargs: [
-                    SimpleNamespace(
-                        unique_identifier="BTC/USDT__BINANCE_FUTURES",
-                        id=11,
-                    ),
-                    SimpleNamespace(
-                        unique_identifier="ETH/USDT__BINANCE_FUTURES",
-                        id=22,
-                    ),
-                ]
-            )
-        )
+        btc_uid = uuid.uuid4()
+        eth_uid = uuid.uuid4()
+        registered_assets = {
+            "BTC/USDT__BINANCE_FUTURES": SimpleNamespace(
+                unique_identifier="BTC/USDT__BINANCE_FUTURES",
+                uid=btc_uid,
+            ),
+            "ETH/USDT__BINANCE_FUTURES": SimpleNamespace(
+                unique_identifier="ETH/USDT__BINANCE_FUTURES",
+                uid=eth_uid,
+            ),
+        }
         category = SimpleNamespace(
             unique_identifier="BINANCE__TOP_10_MCAP_USDM_FUTURE__USDT",
-            asset_ids=[11, 22],
+            category_uid=str(uuid.uuid4()),
+            asset_uids=[str(btc_uid), str(eth_uid)],
         )
         emitted_lines: list[str] = []
 
@@ -111,11 +102,11 @@ class MarketCapCategoryTests(unittest.TestCase):
             "src.market_universe.resolve_top_market_cap_usdm_universe",
             return_value=universe,
         ), patch(
-            "src.market_universe.sync_top_market_cap_asset_category",
+            "src.market_universe.sync_top_market_cap_futures_asset_category",
             return_value=category,
         ) as sync_mock, patch(
-            "src.categories.market_cap._load_mainsequence_client",
-            return_value=fake_msc,
+            "src.categories.market_cap.resolve_registered_futures_assets_by_unique_identifier",
+            return_value=registered_assets,
         ):
             create_top_market_cap_asset_category(
                 TopMarketCapAssetCategoryRequest(
@@ -130,7 +121,7 @@ class MarketCapCategoryTests(unittest.TestCase):
             top_n=10,
             asset_type="usdm-future",
             quote_asset="USDT",
-            asset_ids=[11, 22],
+            asset_uids=[str(btc_uid), str(eth_uid)],
         )
         self.assertEqual(emitted_lines[0], "Updated Binance market-cap futures asset category")
         self.assertIn("BINANCE__TOP_10_MCAP_USDM_FUTURE__USDT", emitted_lines[1])

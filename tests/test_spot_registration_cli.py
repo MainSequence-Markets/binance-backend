@@ -9,6 +9,7 @@ from unittest.mock import patch
 from src.registration.single_asset import (
     SPOT_ASSET_CLASS as SINGLE_SPOT_ASSET_CLASS,
     SingleAssetRegistrationRequest,
+    USDM_FUTURE_ASSET_CLASS,
     run_single_asset_registration,
 )
 from src.registration.top_market_cap import (
@@ -108,6 +109,99 @@ class SpotRegistrationCliTests(unittest.TestCase):
         self.assertEqual(
             result_payload["created_spot_pairs"],
             {"BTC/USDT__BINANCE": str(pair_asset.uid)},
+        )
+
+    def test_run_single_asset_registration_emits_uid_based_futures_results(self) -> None:
+        currency_uid = uuid.uuid4()
+        index_uid = uuid.uuid4()
+        future_uid = uuid.uuid4()
+        future_definition = SimpleNamespace(
+            unique_identifier="BTC/USDT__BINANCE_FUTURES",
+        )
+        index_definition = SimpleNamespace(
+            unique_identifier="BTC/USDT__BINANCE_INDEX",
+        )
+        plan = SimpleNamespace(
+            summary=lambda: {"currency_assets": 2, "usdm_perpetuals": 1},
+            perpetuals=[future_definition],
+            delivery_futures=[],
+        )
+        resolution = SimpleNamespace(
+            has_conflicts=False,
+            existing_currency_uids_by_unique_identifier={},
+            missing_currency_unique_identifiers=["USDT__BINANCE"],
+            existing_index_uids_by_unique_identifier={},
+            missing_indexes=[index_definition],
+            existing_future_uids_by_unique_identifier={},
+            missing_futures=[future_definition],
+        )
+        currency = SimpleNamespace(
+            unique_identifier="USDT__BINANCE",
+            uid=currency_uid,
+        )
+        index = SimpleNamespace(
+            unique_identifier="BTC/USDT__BINANCE_INDEX",
+            uid=index_uid,
+        )
+        future = SimpleNamespace(
+            unique_identifier="BTC/USDT__BINANCE_FUTURES",
+            uid=future_uid,
+        )
+        emitted_lines: list[str] = []
+
+        with (
+            patch(
+                "src.assets.build_single_usdm_perpetual_registration_plan",
+                return_value=plan,
+            ),
+            patch(
+                "src.assets.resolve_binance_futures_registration_plan",
+                return_value=resolution,
+            ),
+            patch(
+                "src.assets.register_binance_futures_assets",
+                return_value={
+                    "currency_references": {"USDT__BINANCE": currency},
+                    "underlying_indexes": {"BTC/USDT__BINANCE_INDEX": index},
+                    "futures": {"BTC/USDT__BINANCE_FUTURES": future},
+                    "existing_currency_references": {},
+                    "existing_underlying_indexes": {},
+                    "existing_futures": {},
+                    "created_currency_references": {"USDT__BINANCE": currency},
+                    "created_underlying_indexes": {
+                        "BTC/USDT__BINANCE_INDEX": index
+                    },
+                    "created_futures": {
+                        "BTC/USDT__BINANCE_FUTURES": future
+                    },
+                },
+            ),
+        ):
+            run_single_asset_registration(
+                SingleAssetRegistrationRequest(
+                    asset_class=USDM_FUTURE_ASSET_CLASS,
+                    symbol="BTC/USDT",
+                ),
+                emit=emitted_lines.append,
+            )
+
+        planned_payload = json.loads(emitted_lines[1])
+        result_payload = json.loads(emitted_lines[3])
+        self.assertEqual(
+            planned_payload["to_create_unique_identifiers"],
+            [
+                "BTC/USDT__BINANCE_FUTURES",
+                "BTC/USDT__BINANCE_INDEX",
+                "USDT__BINANCE",
+            ],
+        )
+        self.assertEqual(
+            result_payload["resolved_futures"],
+            {"BTC/USDT__BINANCE_FUTURES": str(future_uid)},
+        )
+        self.assertEqual(
+            result_payload["created_underlying_indexes"],
+            {"BTC/USDT__BINANCE_INDEX": str(index_uid)},
         )
 
     def test_run_top_market_cap_registration_emits_category_uid_and_asset_uids_for_spot(self) -> None:

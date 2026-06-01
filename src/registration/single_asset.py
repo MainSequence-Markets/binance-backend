@@ -217,6 +217,111 @@ def _run_spot_single_asset_registration(
     )
 
 
+def _run_futures_single_asset_registration(
+    request: SingleAssetRegistrationRequest,
+    *,
+    emit: EmitFn = print,
+    timeout: float | None = None,
+) -> None:
+    from ..assets import (
+        register_binance_futures_assets,
+        resolve_binance_futures_registration_plan,
+    )
+
+    spec = _build_registration_spec(request.asset_class)
+    plan = spec.build_plan(request.symbol)
+    resolution = resolve_binance_futures_registration_plan(plan, timeout=timeout)
+
+    if resolution.has_conflicts:
+        raise RuntimeError(
+            "Conflicting existing ms-markets futures assets were found for the planned registration:\n"
+            + json.dumps(
+                resolution.conflicting_assets_by_unique_identifier,
+                indent=2,
+                sort_keys=True,
+            )
+        )
+
+    emit(f"Planned {spec.title}")
+    _emit_json(
+        emit,
+        {
+            "asset_class": request.asset_class,
+            "symbol": request.symbol,
+            "plan_summary": plan.summary(),
+            "existing_counts": {
+                "currency_references": len(
+                    resolution.existing_currency_uids_by_unique_identifier
+                ),
+                "underlying_indexes": len(
+                    resolution.existing_index_uids_by_unique_identifier
+                ),
+                "futures": len(resolution.existing_future_uids_by_unique_identifier),
+            },
+            "to_create_counts": {
+                "currency_references": len(
+                    resolution.missing_currency_unique_identifiers
+                ),
+                "underlying_indexes": len(resolution.missing_indexes),
+                "futures": len(resolution.missing_futures),
+            },
+            "existing_unique_identifiers": sorted(
+                [
+                    *resolution.existing_currency_uids_by_unique_identifier.keys(),
+                    *resolution.existing_index_uids_by_unique_identifier.keys(),
+                    *resolution.existing_future_uids_by_unique_identifier.keys(),
+                ]
+            ),
+            "to_create_unique_identifiers": sorted(
+                [
+                    *resolution.missing_currency_unique_identifiers,
+                    *(index.unique_identifier for index in resolution.missing_indexes),
+                    *(future.unique_identifier for future in resolution.missing_futures),
+                ]
+            ),
+        },
+    )
+
+    emit("Executing registration against MainSequence...")
+    results = register_binance_futures_assets(
+        plan,
+        attach_pricing_details=request.attach_pricing_details,
+        registration_resolution=resolution,
+        timeout=timeout,
+    )
+    _emit_json(
+        emit,
+        {
+            "asset_class": request.asset_class,
+            "symbol": request.symbol,
+            "resolved_currency_references": _serialize_asset_uids(
+                results["currency_references"]
+            ),
+            "resolved_underlying_indexes": {
+                unique_identifier: str(index.uid)
+                for unique_identifier, index in results["underlying_indexes"].items()
+            },
+            "resolved_futures": _serialize_asset_uids(results["futures"]),
+            "existing_currency_references": _serialize_asset_uids(
+                results["existing_currency_references"]
+            ),
+            "existing_underlying_indexes": {
+                unique_identifier: str(index.uid)
+                for unique_identifier, index in results["existing_underlying_indexes"].items()
+            },
+            "existing_futures": _serialize_asset_uids(results["existing_futures"]),
+            "created_currency_references": _serialize_asset_uids(
+                results["created_currency_references"]
+            ),
+            "created_underlying_indexes": {
+                unique_identifier: str(index.uid)
+                for unique_identifier, index in results["created_underlying_indexes"].items()
+            },
+            "created_futures": _serialize_asset_uids(results["created_futures"]),
+        },
+    )
+
+
 def run_single_asset_registration(
     request: SingleAssetRegistrationRequest,
     *,
@@ -225,6 +330,18 @@ def run_single_asset_registration(
 ) -> None:
     if request.asset_class == SPOT_ASSET_CLASS:
         _run_spot_single_asset_registration(
+            request,
+            emit=emit,
+            timeout=timeout,
+        )
+        return
+
+    if request.asset_class in {
+        USDM_FUTURE_ASSET_CLASS,
+        USDM_DELIVERY_FUTURE_ASSET_CLASS,
+        COINM_FUTURE_ASSET_CLASS,
+    }:
+        _run_futures_single_asset_registration(
             request,
             emit=emit,
             timeout=timeout,

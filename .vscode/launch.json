@@ -25,6 +25,124 @@
         "PYTHONPATH": "${workspaceFolder}"
       },
       "justMyCode": true
+    },
+
+    {
+      "name": "CLI: register-asset (spot BTC/USDT)",
+      "type": "python",
+      "request": "launch",
+      "module": "src.cli.main",
+      "args": ["register-asset", "--asset-class", "spot", "--symbol", "BTC/USDT"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      },
+      "justMyCode": false
+    },
+    {
+      "name": "CLI: register-asset (usdm-future BTCUSDT)",
+      "type": "python",
+      "request": "launch",
+      "module": "src.cli.main",
+      "args": ["register-asset", "--asset-class", "usdm-future", "--symbol", "BTCUSDT"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      },
+      "justMyCode": false
+    },
+    {
+      "name": "CLI: register-top-market-cap-assets (spot top 10 USDT)",
+      "type": "python",
+      "request": "launch",
+      "module": "src.cli.main",
+      "args": [
+        "register-top-market-cap-assets",
+        "--asset-class",
+        "spot",
+        "--top-n",
+        "10",
+        "--quote-asset",
+        "USDT"
+      ],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      },
+      "justMyCode": false
+    },
+    {
+      "name": "CLI: create-asset-category market-cap (usdm-future top 10 USDT)",
+      "type": "python",
+      "request": "launch",
+      "module": "src.cli.main",
+      "args": [
+        "create-asset-category",
+        "market-cap",
+        "--asset-class",
+        "usdm-future",
+        "--top-n",
+        "10",
+        "--quote-asset",
+        "USDT"
+      ],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      },
+      "justMyCode": false
+    },
+    {
+      "name": "CLI: run-bars-datanode ohlc (1d, ticker BTC/USDT spot)",
+      "type": "python",
+      "request": "launch",
+      "module": "src.cli.main",
+      "args": [
+        "run-bars-datanode",
+        "ohlc",
+        "--frequency-id",
+        "1d",
+        "--asset-class",
+        "spot",
+        "--ticker",
+        "BTC/USDT"
+      ],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      },
+      "justMyCode": false
+    },
+    {
+      "name": "CLI: run-bars-datanode ohlc (1d, category top-100 spot USDT)",
+      "type": "python",
+      "request": "launch",
+      "module": "src.cli.main",
+      "args": [
+        "run-bars-datanode",
+        "ohlc",
+        "--frequency-id",
+        "1d",
+        "--asset-category",
+        "BINANCE__TOP_100_MCAP_SPOT__USDT"
+      ],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      },
+      "justMyCode": false
     }
   ]
 }

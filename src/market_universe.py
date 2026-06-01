@@ -194,6 +194,54 @@ def sync_top_market_cap_spot_asset_category(
     )
 
 
+def sync_top_market_cap_futures_asset_category(
+    *,
+    top_n: int,
+    asset_type: str,
+    quote_asset: str | None = None,
+    asset_uids: list[str],
+) -> MarketsAssetCategorySyncResult:
+    from msm.api.assets import AssetCategory
+
+    from .assets import create_futures_markets_runtime
+
+    unique_identifier = build_top_market_cap_asset_category_unique_identifier(
+        top_n=top_n,
+        asset_type=asset_type,
+        quote_asset=quote_asset,
+    )
+    normalized_asset_type = _normalize_asset_category_type(asset_type)
+    normalized_quote_asset = _normalize_quote_asset(quote_asset)
+    description = (
+        f"Current Binance top-{top_n} market-cap {normalized_asset_type} universe "
+        "backed by ms-markets futures."
+    )
+    if normalized_quote_asset is not None:
+        description = (
+            f"Current Binance top-{top_n} market-cap {normalized_asset_type} universe "
+            f"backed by ms-markets futures for quote asset {normalized_quote_asset}."
+        )
+
+    create_futures_markets_runtime(include_categories=True)
+    ordered_asset_uids = list(dict.fromkeys(str(asset_uid) for asset_uid in asset_uids))
+    category = AssetCategory.upsert(
+        unique_identifier=unique_identifier,
+        display_name=unique_identifier,
+        description=description,
+    )
+    AssetCategory.replace_memberships(
+        category_uid=category.uid,
+        asset_uids=ordered_asset_uids,
+    )
+
+    return MarketsAssetCategorySyncResult(
+        unique_identifier=category.unique_identifier,
+        display_name=category.display_name,
+        asset_uids=ordered_asset_uids,
+        category_uid=str(category.uid),
+    )
+
+
 def market_cap_rank_by_symbol(market_cap_entries: list[MarketCapEntry]) -> dict[str, int]:
     return {entry.symbol.upper(): entry.rank for entry in market_cap_entries}
 
@@ -343,5 +391,6 @@ __all__ = [
     "select_top_market_cap_spot_symbols",
     "select_top_market_cap_usdm_perpetual_symbols",
     "sync_top_market_cap_asset_category",
+    "sync_top_market_cap_futures_asset_category",
     "sync_top_market_cap_spot_asset_category",
 ]

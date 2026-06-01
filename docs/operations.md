@@ -67,6 +67,7 @@ The canonical top-N asset registration entrypoint is:
 ./.venv/bin/python scripts/register_single_option.py --symbol BTC-260327-100000-C
 ./.venv/bin/python scripts/register_single_usdm_delivery_future.py --contract BTCUSDT_260626
 ./.venv/bin/python scripts/register_single_coinm_future.py --contract BTCUSD_PERP
+./.venv/bin/python scripts/validate_binance_futures_migration.py --top-n 10 --quote-asset USDT
 ```
 
 To refresh the market-cap state artifact from Binance before registration:
@@ -90,6 +91,7 @@ To refresh the market-cap state artifact from Binance before registration:
 - `binance-connectors register-asset` queries existing MainSequence assets by `unique_identifier`, compares the full planned payload fields against the persisted asset snapshot, and only creates payloads that are truly missing.
 - If an asset exists under the same `unique_identifier` but with different stored characteristics, `binance-connectors register-asset` raises a conflict instead of silently treating it as equivalent.
 - If an equivalent asset already exists under a different `unique_identifier` for the same queryable characteristics, `binance-connectors register-asset` raises a conflict instead of creating a duplicate.
+- `scripts/validate_binance_futures_migration.py` is the ADR 0004 authenticated validation helper. It registers and verifies USD-M `BTC/USDT`, validates one secondary futures family contract by default through COIN-M `BTCUSD_PERP`, and verifies the UUID-backed top-N USD-M category. Run it only after `mainsequence project refresh_token --path .` succeeds and a dynamic table data source is available through `BINANCE_MARKETS_DATA_SOURCE_UID` or a session default.
 - `binance-connectors run-bars-datanode` replaces the old `scripts/run_daily_trade_bars.py` helper.
 - `binance-connectors run-bars-datanode ohlc` now separates DataNode hash configuration from runtime scope.
 - `--frequency-id` is hashed configuration for the OHLC DataNode.

@@ -225,13 +225,13 @@ def _run_usdm_future_registration(
 ) -> None:
     from ..assets import (
         build_usdm_futures_registration_plan_for_symbols,
-        register_binance_usdm_futures_assets,
-        resolve_binance_usdm_futures_registration_plan,
+        register_binance_futures_assets,
+        resolve_binance_futures_registration_plan,
     )
     from ..market_universe import (
         build_top_market_cap_asset_category_unique_identifier,
         resolve_top_market_cap_usdm_universe,
-        sync_top_market_cap_asset_category,
+        sync_top_market_cap_futures_asset_category,
     )
 
     category_unique_identifier = build_top_market_cap_asset_category_unique_identifier(
@@ -255,11 +255,11 @@ def _run_usdm_future_registration(
     )
     if not selected_perpetual_symbols:
         matched_spot_pairs = [symbol.display_symbol for symbol in selected_spot_symbols]
-        category = sync_top_market_cap_asset_category(
+        category = sync_top_market_cap_futures_asset_category(
             top_n=request.top_n,
             asset_type=USDM_FUTURE_ASSET_CLASS,
             quote_asset=request.quote_asset,
-            asset_ids=[],
+            asset_uids=[],
         )
         emit("Planned Binance USDM futures registration")
         _emit_json(
@@ -269,15 +269,18 @@ def _run_usdm_future_registration(
                 "requested_top_n": request.top_n,
                 "market_cap_source_refreshed": request.force_refresh_top_n_market_cap_state,
                 "asset_category_unique_identifier": category.unique_identifier,
-                "asset_category_asset_ids": category.asset_ids,
+                "asset_category_uid": category.category_uid,
+                "asset_category_asset_uids": category.asset_uids,
                 "matched_top_market_cap_spot_pairs": matched_spot_pairs,
                 "matched_trading_usdm_future_pairs": [],
                 "missing_top_market_cap_symbols_without_spot_pair": missing_market_cap_symbols,
                 "missing_top_spot_pairs_without_trading_usdm_future": (
                     missing_top_spot_pairs_without_trading_future
                 ),
-                "existing_currencies": {},
-                "currencies_to_create": [],
+                "existing_currency_references": {},
+                "currency_references_to_create": [],
+                "existing_underlying_indexes": {},
+                "underlying_indexes_to_create": [],
                 "existing_perpetuals": {},
                 "perpetuals_to_create": [],
             },
@@ -293,15 +296,31 @@ def _run_usdm_future_registration(
         futures_exchange_info=futures_exchange_info,
         spot_exchange_info=spot_exchange_info,
     )
-    registration_resolution = resolve_binance_usdm_futures_registration_plan(plan)
+    registration_resolution = resolve_binance_futures_registration_plan(plan)
+    if registration_resolution.has_conflicts:
+        raise RuntimeError(
+            "Conflicting existing ms-markets futures assets were found for the planned top-N registration:\n"
+            + json.dumps(
+                registration_resolution.conflicting_assets_by_unique_identifier,
+                indent=2,
+                sort_keys=True,
+            )
+        )
 
     matched_spot_pairs = [symbol.display_symbol for symbol in selected_spot_symbols]
     matched_future_pairs = [
         perpetual.display_symbol for perpetual in selected_perpetual_symbols
     ]
-    currency_payloads = [
-        asset.to_mainsequence_payload()
-        for asset in registration_resolution.missing_currencies
+    currency_references_to_create = [
+        {
+            "unique_identifier": unique_identifier,
+            "asset_type": "currency",
+        }
+        for unique_identifier in registration_resolution.missing_currency_unique_identifiers
+    ]
+    underlying_indexes_to_create = [
+        index.model_dump(mode="json")
+        for index in registration_resolution.missing_indexes
     ]
 
     emit("Planned Binance USDM futures registration")
@@ -320,21 +339,29 @@ def _run_usdm_future_registration(
         f"{len(selected_spot_symbols)}"
     )
     emit(f"Matched trading USDM futures pairs: {len(selected_perpetual_symbols)}")
-    emit("Existing futures currencies:")
-    for unique_identifier, asset_id in (
-        registration_resolution.existing_currency_ids_by_unique_identifier.items()
+    emit("Existing futures currency references:")
+    for unique_identifier, asset_uid in (
+        registration_resolution.existing_currency_uids_by_unique_identifier.items()
     ):
-        emit(f"  - {unique_identifier} (id={asset_id})")
-    emit("Futures currencies to create:")
-    for asset in registration_resolution.missing_currencies:
-        emit(f"  - {asset.unique_identifier}")
+        emit(f"  - {unique_identifier} (uid={asset_uid})")
+    emit("Futures currency references to create:")
+    for unique_identifier in registration_resolution.missing_currency_unique_identifiers:
+        emit(f"  - {unique_identifier}")
+    emit("Existing underlying indexes:")
+    for unique_identifier, index_uid in (
+        registration_resolution.existing_index_uids_by_unique_identifier.items()
+    ):
+        emit(f"  - {unique_identifier} (uid={index_uid})")
+    emit("Underlying indexes to create:")
+    for index in registration_resolution.missing_indexes:
+        emit(f"  - {index.unique_identifier}")
     emit("Existing USDM perpetuals:")
-    for unique_identifier, asset_id in (
-        registration_resolution.existing_perpetual_ids_by_unique_identifier.items()
+    for unique_identifier, asset_uid in (
+        registration_resolution.existing_future_uids_by_unique_identifier.items()
     ):
-        emit(f"  - {unique_identifier} (id={asset_id})")
+        emit(f"  - {unique_identifier} (uid={asset_uid})")
     emit("USDM perpetuals to create:")
-    for asset in registration_resolution.missing_perpetuals:
+    for asset in registration_resolution.missing_futures:
         emit(f"  - {asset.unique_identifier}")
     _emit_json(
         emit,
@@ -349,12 +376,27 @@ def _run_usdm_future_registration(
             "missing_top_spot_pairs_without_trading_usdm_future": (
                 missing_top_spot_pairs_without_trading_future
             ),
-            "existing_currencies": (
-                registration_resolution.existing_currency_ids_by_unique_identifier
-            ),
-            "currencies_to_create": currency_payloads,
+            "existing_currency_references": {
+                unique_identifier: str(asset_uid)
+                for unique_identifier, asset_uid in (
+                    registration_resolution.existing_currency_uids_by_unique_identifier.items()
+                )
+            },
+            "currency_references_to_create": currency_references_to_create,
+            "existing_underlying_indexes": {
+                unique_identifier: str(index_uid)
+                for unique_identifier, index_uid in (
+                    registration_resolution.existing_index_uids_by_unique_identifier.items()
+                )
+            },
+            "underlying_indexes_to_create": underlying_indexes_to_create,
             "existing_perpetuals": (
-                registration_resolution.existing_perpetual_ids_by_unique_identifier
+                {
+                    unique_identifier: str(asset_uid)
+                    for unique_identifier, asset_uid in (
+                        registration_resolution.existing_future_uids_by_unique_identifier.items()
+                    )
+                }
             ),
             "perpetuals_to_create": [
                 {
@@ -370,22 +412,22 @@ def _run_usdm_future_registration(
                         exclude_none=True,
                     ),
                 }
-                for perpetual in registration_resolution.missing_perpetuals
+                for perpetual in registration_resolution.missing_futures
             ],
         },
     )
     emit("Executing registration against MainSequence...")
-    results = register_binance_usdm_futures_assets(
-        plan=plan,
+    results = register_binance_futures_assets(
+        plan,
         attach_pricing_details=request.attach_pricing_details,
         registration_resolution=registration_resolution,
     )
-    category = sync_top_market_cap_asset_category(
+    category = sync_top_market_cap_futures_asset_category(
         top_n=request.top_n,
         asset_type=USDM_FUTURE_ASSET_CLASS,
         quote_asset=request.quote_asset,
-        asset_ids=[
-            results["perpetuals"][perpetual.unique_identifier].id
+        asset_uids=[
+            str(results["futures"][perpetual.unique_identifier].uid)
             for perpetual in plan.perpetuals
         ],
     )
@@ -396,36 +438,49 @@ def _run_usdm_future_registration(
             "requested_top_n": request.top_n,
             "market_cap_source_refreshed": request.force_refresh_top_n_market_cap_state,
             "asset_category_unique_identifier": category.unique_identifier,
-            "asset_category_asset_ids": category.asset_ids,
+            "asset_category_uid": category.category_uid,
+            "asset_category_asset_uids": category.asset_uids,
             "matched_top_market_cap_spot_pairs": matched_spot_pairs,
             "matched_trading_usdm_future_pairs": matched_future_pairs,
             "missing_top_market_cap_symbols_without_spot_pair": missing_market_cap_symbols,
             "missing_top_spot_pairs_without_trading_usdm_future": (
                 missing_top_spot_pairs_without_trading_future
             ),
-            "resolved_currencies": {
-                unique_identifier: asset.id
-                for unique_identifier, asset in results["currencies"].items()
+            "resolved_currency_references": {
+                unique_identifier: str(asset.uid)
+                for unique_identifier, asset in results["currency_references"].items()
+            },
+            "resolved_underlying_indexes": {
+                unique_identifier: str(index.uid)
+                for unique_identifier, index in results["underlying_indexes"].items()
             },
             "resolved_perpetuals": {
-                unique_identifier: asset.id
-                for unique_identifier, asset in results["perpetuals"].items()
+                unique_identifier: str(asset.uid)
+                for unique_identifier, asset in results["futures"].items()
             },
-            "existing_currencies": {
-                unique_identifier: asset.id
-                for unique_identifier, asset in results["existing_currencies"].items()
+            "existing_currency_references": {
+                unique_identifier: str(asset.uid)
+                for unique_identifier, asset in results["existing_currency_references"].items()
+            },
+            "existing_underlying_indexes": {
+                unique_identifier: str(index.uid)
+                for unique_identifier, index in results["existing_underlying_indexes"].items()
             },
             "existing_perpetuals": {
-                unique_identifier: asset.id
-                for unique_identifier, asset in results["existing_perpetuals"].items()
+                unique_identifier: str(asset.uid)
+                for unique_identifier, asset in results["existing_futures"].items()
             },
-            "created_currencies": {
-                unique_identifier: asset.id
-                for unique_identifier, asset in results["created_currencies"].items()
+            "created_currency_references": {
+                unique_identifier: str(asset.uid)
+                for unique_identifier, asset in results["created_currency_references"].items()
+            },
+            "created_underlying_indexes": {
+                unique_identifier: str(index.uid)
+                for unique_identifier, index in results["created_underlying_indexes"].items()
             },
             "created_perpetuals": {
-                unique_identifier: asset.id
-                for unique_identifier, asset in results["created_perpetuals"].items()
+                unique_identifier: str(asset.uid)
+                for unique_identifier, asset in results["created_futures"].items()
             },
         },
     )

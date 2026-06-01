@@ -14,9 +14,9 @@ certifi==2026.5.20
 charset-normalizer==3.4.7
     # via requests
 click==8.4.1
-    # via mainsequence
-cloudpickle==3.1.2
-    # via mainsequence
+    # via
+    #   mainsequence
+    #   uvicorn
 colorama==0.4.6 ; sys_platform == 'win32'
     # via
     #   click
@@ -30,11 +30,13 @@ googleapis-common-protos==1.75.0
     #   opentelemetry-exporter-otlp-proto-http
 greenlet==3.5.1 ; platform_machine == 'AMD64' or platform_machine == 'WIN32' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'ppc64le' or platform_machine == 'win32' or platform_machine == 'x86_64'
     # via sqlalchemy
-grpcio==1.80.0
+grpcio==1.81.0
     # via opentelemetry-exporter-otlp-proto-grpc
-idna==3.16
+h11==0.16.0
+    # via uvicorn
+idna==3.17
     # via requests
-mainsequence==4.0.12
+mainsequence==4.1.11
     # via
     #   binance-connectors
     #   ms-markets
@@ -42,7 +44,7 @@ markdown-it-py==4.2.0
     # via rich
 mdurl==0.1.2
     # via markdown-it-py
-ms-markets==0.0.9
+ms-markets==0.0.18
     # via binance-connectors
 numpy==2.4.6
     # via
@@ -82,7 +84,7 @@ pandas==3.0.3
     # via
     #   mainsequence
     #   ms-markets
-pip==26.1.1
+pip==26.1.2
     # via
     #   binance-connectors
     #   ms-markets
@@ -112,6 +114,8 @@ pywin32==311 ; sys_platform == 'win32'
     # via portalocker
 pyyaml==6.0.3
     # via mainsequence
+quantlib==1.42.1
+    # via ms-markets
 requests==2.34.2
     # via
     #   mainsequence
@@ -131,7 +135,7 @@ structlog==25.5.0
     # via mainsequence
 tqdm==4.67.3
     # via mainsequence
-typer==0.26.2
+typer==0.26.4
     # via mainsequence
 typing-extensions==4.15.0
     # via
@@ -153,3 +157,5 @@ urllib3==2.7.0
     # via
     #   mainsequence
     #   requests
+uvicorn==0.48.0
+    # via ms-markets
