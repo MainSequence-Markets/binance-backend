@@ -5,3 +5,10 @@ __pycache__/
 *.pyc
 .DS_Store
 *.egg-info/
+
+# Runtime/tooling artifacts (not created by project code):
+# .tdag = MainSequence SDK local working dir (logs/temp/ray); .uv-cache = uv package cache.
+.tdag/
+.uv-cache/
+.uv-cache
+.pytest_cache/
