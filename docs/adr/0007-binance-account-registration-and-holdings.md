@@ -98,6 +98,71 @@ platform convention before coding; do not hash the secret.
 - Signed requests follow Binance spec: `signature = HMAC_SHA256(query_string, secret)`, header
   `X-MBX-APIKEY: <key>`, with `timestamp` and `recvWindow`.
 
+## Detail MetaTable schemas (T2)
+
+Both tables follow the `BinanceAssetCharacteristicsTable` precedent: `MarketsMetaTableMixin,
+MarketsBase`; `account_uid` is the **primary key and the FK** to `AccountTable.uid`
+(`MetaTableForeignKey(AccountTable, column="uid", ondelete="CASCADE")`, no separate `uid`); the table
+identifier/namespace use `PROJECT_NAMESPACE`. Columns are typed (`String`/`Boolean`/`BigInteger`/
+`DateTime`/`JSON`), not stringly-typed. Each carries the family-stable identity fields plus a JSON
+`raw_account_payload` holding the full Binance response (minus balances/positions, which become
+holdings rows) so nothing is silently dropped. The exact balance/position numbers are **not** stored
+here — they are timestamped holdings written to `AccountHoldingsStorage` (T5), since these detail
+tables are one-row-per-account current metadata, not history.
+
+> The field lists below map to the documented Binance authenticated account endpoints. Field
+> presence/casing should be re-confirmed against a real response during T2/T4 (no live call has been
+> made); unknown/extra fields are preserved in `raw_account_payload`.
+
+### Common columns (both tables)
+
+| column | type | null | notes |
+| --- | --- | --- | --- |
+| `account_uid` | `Uuid` | no | **PK + FK** → `AccountTable.uid`, `ondelete=CASCADE` |
+| `account_unique_identifier` | `String(255)` | no | the `Account.unique_identifier` (ADR T1 scheme); unique index |
+| `account_family` | `String(32)` | no | `spot` / `usdm_futures` |
+| `venue` | `String(64)` | no | `BINANCE` / `BINANCE_FUTURES` (from settings) |
+| `api_key_fingerprint` | `String(32)` | no | `sha256(api_key)[:16]`; indexed. Never the raw key/secret |
+| `account_type` | `String(32)` | yes | spot `accountType` (e.g. `SPOT`); futures fixed `USDM` |
+| `can_trade` | `Boolean` | yes | `canTrade` |
+| `can_deposit` | `Boolean` | yes | `canDeposit` |
+| `can_withdraw` | `Boolean` | yes | `canWithdraw` |
+| `update_time` | `DateTime(tz)` | yes | from `updateTime` (ms epoch → UTC) |
+| `raw_account_payload` | `JSON` | yes | full endpoint response sans balances/positions |
+
+### `BinanceSpotAccountDetails` — extra columns (`GET /api/v3/account`)
+
+| column | type | null | source field |
+| --- | --- | --- | --- |
+| `maker_commission` | `BigInteger` | yes | `makerCommission` |
+| `taker_commission` | `BigInteger` | yes | `takerCommission` |
+| `buyer_commission` | `BigInteger` | yes | `buyerCommission` |
+| `seller_commission` | `BigInteger` | yes | `sellerCommission` |
+| `brokered` | `Boolean` | yes | `brokered` |
+| `require_self_trade_prevention` | `Boolean` | yes | `requireSelfTradePrevention` |
+| `permissions` | `JSON` | yes | `permissions[]` (e.g. `["SPOT"]`) |
+
+`__metatable_identifier__ = "BinanceSpotAccountDetails"`,
+`__metatable_extra_hash_components__ = {"storage_name": "binance_spot_account_details"}`.
+
+### `BinanceFuturesAccountDetail` — extra columns (`GET /fapi/v2/account`)
+
+| column | type | null | source field |
+| --- | --- | --- | --- |
+| `fee_tier` | `BigInteger` | yes | `feeTier` |
+| `multi_assets_margin` | `Boolean` | yes | `multiAssetsMargin` |
+| `trade_group_id` | `BigInteger` | yes | `tradeGroupId` |
+
+Portfolio-level numeric totals (`totalWalletBalance`, `totalMarginBalance`, `availableBalance`, …)
+are point-in-time values, so they are **not** columns here; they are captured per-snapshot via the
+holdings path / `raw_account_payload`, not as current-metadata columns.
+
+`__metatable_identifier__ = "BinanceFuturesAccountDetail"`,
+`__metatable_extra_hash_components__ = {"storage_name": "binance_futures_account_detail"}`.
+
+> Note on naming: the user specified the singular `BinanceFuturesAccountDetail` (vs. plural
+> `BinanceSpotAccountDetails`); kept verbatim.
+
 ## Implementation Tasks
 
 - [x] **T1 — Account identity + package skeleton** (done). `src/account/__init__.py`: account-family
@@ -109,7 +174,8 @@ platform convention before coding; do not hash the secret.
 - [ ] **T2 — Detail MetaTables.** `src/account/binance_account_details.py`:
   `BinanceSpotAccountDetails` + `BinanceFuturesAccountDetail` (`MarketsMetaTableMixin, MarketsBase`;
   `account_uid` PK+FK to `AccountTable.uid`, `ondelete="CASCADE"`). Reuse the project namespace
-  (`PROJECT_NAMESPACE`) and the existing FK-name helper convention.
+  (`PROJECT_NAMESPACE`) and the existing FK-name helper convention. **The exact columns are specified
+  in the "Detail MetaTable schemas (T2)" section below.**
 - [ ] **T3 — Register the detail tables in the SDK migration provider.** Add both tables to
   `migrations/__init__.py` `metatable_models`; generate + apply a migration
   (`mainsequence migrations revision --provider migrations:migration --autogenerate ...` then
