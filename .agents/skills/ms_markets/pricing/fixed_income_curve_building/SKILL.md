@@ -69,8 +69,8 @@ Before changing code, inspect the local implementation relevant to the task:
 5. `src/msm_pricing/data_nodes/curves.py`
 6. `src/msm_pricing/pricing_engine/resolvers.py`
 7. `src/msm_pricing/meta_tables.py`
-8. `examples/pricing/bond_pricing_example/main.py`
-9. `examples/pricing/utils/mock_market_data.py`
+8. `examples/msm_pricing/bond_pricing_example/main.py`
+9. `examples/msm_pricing/utils/mock_market_data.py`
 10. `docs/ADR/0013-current-asset-pricing-details.md`
 
 For generic SDK semantics, verify against the latest Main Sequence docs instead
@@ -105,7 +105,10 @@ identity override.
 rows describe which convention/index the curve belongs to and how to interpret
 published curve observations.
 
-Pricing startup order matters:
+Pricing runtime attachment order matters. `create_pricing_schemas(...)` is a
+legacy-named startup entrypoint; in current code it attaches already-registered
+pricing MetaTables and configures pricing market-data bindings. It does not
+create schemas or register missing MetaTables at runtime:
 
 ```python
 from msm_pricing.bootstrap import create_pricing_schemas
@@ -114,11 +117,12 @@ create_pricing_schemas()
 ```
 
 `create_pricing_schemas(...)` uses the same maintenance catalog bootstrap as
-`msm.start_engine(...)`: already-cataloged tables are attached, missing tables
-are registered, and dependencies are processed in FK order. The dependency order
-includes `AssetTable`, `IndexTypeTable`, `IndexTable`,
-`IndexConventionDetailsTable`, `CurveTable`, then pricing details and pricing
-DataNode storage tables.
+`msm.start_engine(...)`: already-cataloged tables are attached, and dependency
+order is resolved before runtime binding. The dependency order includes
+`AssetTable`, `IndexTypeTable`, `IndexTable`, `IndexConventionDetailsTable`,
+`CurveTable`, then pricing details and pricing DataNode storage tables. Missing
+MetaTables indicate SDK migration/provider work still needs to run before
+pricing startup.
 
 ## Creation Workflow
 
@@ -324,8 +328,8 @@ For instrument payloads:
 
 For a full workflow, prefer adapting:
 
-- `examples/pricing/bond_pricing_example/main.py`
-- `examples/pricing/utils/mock_market_data.py`
+- `examples/msm_pricing/bond_pricing_example/main.py`
+- `examples/msm_pricing/utils/mock_market_data.py`
 
 An example should print or otherwise expose each step:
 

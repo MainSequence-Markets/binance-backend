@@ -1,17 +1,22 @@
 ---
 name: mainsequence-markets-bootstrap-registration
-description: Use this skill when changing, documenting, or reviewing ms-markets startup bootstrap, MetaTable registration, catalog rotation, registration order, or extension wiring. Use it whenever examples or user workflows need schema initialization before row APIs or DataNode writes. This skill owns the rule that library users initialize through msm.start_engine(...) or package bootstrap helpers, not row-class create_schemas() shortcuts.
+description: Use this skill when changing, documenting, or reviewing ms-markets runtime attachment, model resolution, catalog-based table binding, row API startup behavior, or DataNode startup prerequisites. This skill owns the rule that ms-markets runtime startup attaches to already-migrated MetaTables through `msm.start_engine(...)`; it does not own schema migration commands or row-class schema creation shortcuts.
 ---
 
-# Main Sequence Markets Bootstrap And Registration
+# Main Sequence Markets Runtime Attachment
 
-Use this skill for the ms-markets registration lifecycle: application startup,
-catalog bootstrap, extending the model graph, and documenting how users should
-initialize schemas before row operations or DataNode writes.
+Use this skill for the ms-markets runtime attachment layer: `msm.start_engine`,
+`msm.attach_schemas`, runtime cache behavior, model selection, catalog-based
+MetaTable binding, and row API startup requirements.
+
+This skill is not the migration skill. Schema changes, Alembic revision
+generation, MetaTable registration, and catalog refresh after registration are
+handled by the Main Sequence SDK migration provider outside this skill.
 
 ## Core Rule
 
-Application code initializes ms-markets through the package bootstrap boundary:
+Application code attaches to an already-finalized schema through the runtime
+boundary:
 
 ```python
 import msm
@@ -29,24 +34,31 @@ Typed row classes such as `Asset`, `Account`, and `Portfolio` are row-operation
 APIs. They may depend on an active runtime, but user-facing workflows should not
 ask those row classes to own schema bootstrap.
 
+`msm.start_engine(...)` attaches runtime state from the finalized markets
+catalog. It must not apply migrations, register MetaTables, refresh catalog
+rows, create schemas, or repair schema/catalog drift.
+
 ## This Skill Owns
 
 - `msm.start_engine(...)` usage in examples, tutorials, docs, and tests.
-- Registration/catalog behavior under `src/msm/bootstrap.py` and
-  `src/msm/maintenance/catalog.py`.
+- `msm.attach_schemas(...)` compatibility behavior.
+- Runtime cache and one-startup-configuration behavior under
+  `src/msm/bootstrap.py`.
+- Catalog read/attach behavior under `src/msm/maintenance/catalog.py`.
 - Model graph extension through `src/msm/models/__init__.py` and
   `markets_sqlalchemy_models()`.
 - Pricing extension bootstrap through `msm_pricing.bootstrap` and
   `pricing_sqlalchemy_models()`.
-- Catalog row repair through `rotate_catalogue(ModelOrRow)` and
-  `msm catalog rotate <model>`.
 - Typed row API entry wiring for MetaTable-backed Pydantic rows that subclass
   `MarketsMetaTableRow` and point at a registered SQLAlchemy model through
   `__table__`.
-- The boundary between schema initialization and typed row operations.
+- The boundary between SDK-managed schema/catalog work and ms-markets runtime
+  attachment.
 
 ## This Skill Does Not Own
 
+- SDK MetaTable migration commands, Alembic revisions, render/apply behavior, or
+  provider registration.
 - Generic Main Sequence MetaTable semantics; use
   `.agents/skills/mainsequence/data_publishing/meta_tables/SKILL.md`.
 - Generic DataNode update-process design; use
@@ -67,7 +79,8 @@ Before changing bootstrap or registration code, inspect:
 3. `src/msm/models/__init__.py`
 4. `src/msm/models/registration.py`
 5. `src/msm/api/base.py`
-6. `docs/knowledge/platform/meta_table_registration.md`
+6. `docs/knowledge/msm/platform/meta_table_registration.md`
+7. `docs/knowledge/msm/migrations/index.md`
 
 For pricing bootstrap changes, also inspect:
 
@@ -76,7 +89,8 @@ For pricing bootstrap changes, also inspect:
 
 ## User-Facing Startup Pattern
 
-Examples and application code should bootstrap once, then use row APIs:
+Operators should run the SDK migration provider before application startup.
+Examples and application code should then attach once, then use row APIs:
 
 ```python
 import msm
@@ -89,17 +103,18 @@ Asset.upsert(unique_identifier="AAPL", asset_type="equity")
 ```
 
 Use a narrow `models=[...]` list for small workflows. Include parent tables
-before child behavior by selecting all required logical models; the bootstrap
+before child behavior by selecting all required logical models; the startup
 resolver keeps library dependency order.
 
-Do not bootstrap implicitly from first row use. Row operations should fail when
-the runtime has not been initialized for their required tables.
+Do not bootstrap or migrate implicitly from first row use. Row operations should
+fail when the runtime has not been initialized for their required tables.
 
 ## Extending The Model Graph
 
 For library-owned models, add the model to the built-in graph. For
-project-local extension models, target ADR 0018: callers should be able to pass
-the extension model class directly to startup:
+project-local extension models, callers should be able to pass the extension
+model class directly to startup after that table has been migrated and
+registered by the SDK provider:
 
 ```python
 import msm
@@ -109,9 +124,9 @@ from my_project.markets_models import MyAssetDetailsTable
 msm.start_engine(models=[MyAssetDetailsTable])
 ```
 
-That call must use the same maintenance catalog path as built-ins. Do not create
-a project-local registry, UID map, catalog writer, table-name resolver, or direct
-registration flow.
+That call must use the same finalized catalog attach path as built-ins. Do not
+create a project-local UID map, catalog writer, table-name resolver, direct
+runtime registration flow, or row-class schema bootstrap.
 
 When adding a new built-in markets MetaTable model:
 
@@ -122,11 +137,13 @@ When adding a new built-in markets MetaTable model:
 4. Export the model from its package.
 5. Add it to `markets_sqlalchemy_models()` in dependency order.
 6. Add or update row APIs only after the storage model is in the graph.
-7. Update docs and tests so examples call `msm.start_engine(...)`.
+7. Ensure the SDK migration provider includes the model outside this skill.
+8. Update docs and tests so examples call `msm.start_engine(...)` only after
+   migrations are already handled.
 
 When adding DataNode storage, add the `PlatformTimeIndexMetaData` storage class
-to the registration graph. Do not rely on constructing a DataNode to register
-its storage.
+to the model graph and ensure SDK migration provider coverage outside this
+skill. Do not rely on constructing a DataNode to register its storage.
 
 ## Typed Row API Entries
 
@@ -164,8 +181,10 @@ Rules:
 - `__required_tables__` lists the models that must be present in the active
   runtime before row operations execute.
 - `__upsert_keys__` names the table columns used for upsert conflict handling.
-- Startup still registers the SQLAlchemy model through `msm.start_engine(...)`;
-  the row class does not register, attach, or discover schemas.
+- The SDK migration provider registers or refreshes the SQLAlchemy model's
+  platform MetaTable before runtime.
+- `msm.start_engine(...)` attaches it; the row class does not register, attach,
+  or discover schemas.
 
 ```python
 import msm
@@ -179,50 +198,33 @@ MyAssetDetails.upsert(asset_uid=asset_uid, internal_asset_class="equity")
 ```
 
 Composite APIs that orchestrate multiple tables or return joined/domain-shaped
-objects may inherit directly from Pydantic `BaseModel`, but their startup still
-belongs to `msm.start_engine(models=[...])` and their table dependencies must be
-explicit.
+objects may inherit directly from Pydantic `BaseModel`, but their runtime
+attachment still belongs to `msm.start_engine(models=[...])` and their table
+dependencies must be explicit.
 
 When reviewing or implementing extension support, verify the ADR 0018 target:
 
 - `msm.start_engine(models=[CustomTable])` accepts project-local
   `MarketsBase` subclasses that are not in `markets_sqlalchemy_models()`.
 - Class-based `MetaTableForeignKey(...)` targets are expanded transitively, so a
-  custom asset detail table pulls in `AssetTable` before registration.
-- Duplicate logical identifiers fail before registration.
-- Catalog rows and runtime binding are created through the same path used by
-  built-ins.
+  custom asset detail table pulls in `AssetTable` before runtime attachment and
+  runtime attachment.
+- Duplicate logical identifiers fail before runtime attachment.
+- Catalog rows are finalized before runtime and runtime binding uses the same
+  catalog path used by built-ins.
 - Custom row API classes remain row-operation wrappers; startup still goes
   through `msm.start_engine(...)`.
-
-## Catalog Rotation
-
-If a registered backend MetaTable is correct but the maintenance catalog row is
-stale because local metadata changed, rotate the row explicitly:
-
-```python
-from msm.api.accounts import Account
-from msm.maintenance import rotate_catalogue
-
-rotate_catalogue(Account)
-```
-
-CLI equivalent:
-
-```bash
-msm catalog rotate Account --json
-```
-
-`rotate_catalogue(...)` is model-first. It resolves the authored model or row
-type, calls `model.register()` to resolve the registered backend MetaTable, and
-replaces the catalog row keyed by the model identifier.
+- Catalog rows whose `meta_table_uid` no longer resolves fail runtime startup;
+  repair belongs to explicit SDK migration/platform maintenance outside runtime
+  startup.
 
 ## Review Checklist
 
 - User docs/examples call `msm.start_engine(...)`, not `*.create_schemas()`.
-- New models are present in the registration graph in dependency order.
-- Bootstrap remains explicit and startup-scoped.
+- New runtime models are present in the model graph in dependency order.
+- SDK migration/provider work is handled outside this skill.
+- Runtime attachment remains explicit and startup-scoped.
 - Row APIs do not attach, register, or discover schemas on first use.
-- DataNode storage is registered through the model/catalog graph before writes.
-- Catalog repair uses `rotate_catalogue(ModelOrRow)` or
-  `msm catalog rotate <model>`, not manual UID or identifier maps.
+- DataNode storage is migrated and cataloged before writes.
+- Runtime attachment does not apply migrations, register MetaTables, refresh
+  catalog rows, create schemas, or repair schema/catalog drift.
