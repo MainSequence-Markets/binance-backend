@@ -197,14 +197,7 @@ def kline_bars_storage(frequency_id: str) -> type[_BinanceKlineBarsColumns]:
 
 
 @lru_cache(maxsize=None)
-def trade_time_bars_storage(frequency_id: str) -> type[_BinanceTradeTimeBarsColumns]:
-    """Return the trade-time-bar StorageTable class for ``frequency_id`` (memoised, one per freq).
-
-    Preserves the existing ``binance_<frequency>_trade_bars`` table name with a matching unique
-    ``__metatable_extra_hash_components__``.
-    """
-
-    normalized = normalize_frequency_id(frequency_id)
+def _build_trade_time_bars_storage(normalized: str) -> type[_BinanceTradeTimeBarsColumns]:
     identifier = f"binance_{normalized}_trade_bars"
     return type(
         f"BinanceTradeTimeBarsStorage_{normalized}",
@@ -216,8 +209,62 @@ def trade_time_bars_storage(frequency_id: str) -> type[_BinanceTradeTimeBarsColu
     )
 
 
+def trade_time_bars_storage(frequency_id: str) -> type[_BinanceTradeTimeBarsColumns]:
+    """Return the trade-time-bar StorageTable class for ``frequency_id`` (memoised, one per freq).
+
+    Preserves the existing ``binance_<frequency>_trade_bars`` table name with a matching unique
+    ``__metatable_extra_hash_components__``. The cache key is the *normalized* frequency so aliases
+    (``1day`` / ``1d``) resolve to one class.
+    """
+
+    return _build_trade_time_bars_storage(normalize_frequency_id(frequency_id))
+
+
+# Pinned set of supported bar frequencies (normalized form). Per ADR 0006 (Option 1), the project
+# registers one StorageTable per frequency, so the migration provider needs a fixed, enumerable
+# model list. Adding a frequency here requires a new SDK migration before that frequency can run.
+SUPPORTED_BAR_FREQUENCIES: tuple[str, ...] = ("1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w")
+
+
+def is_supported_bar_frequency(frequency_id: str) -> bool:
+    """Return whether ``frequency_id`` (any alias) maps to a migrated, supported bar frequency."""
+
+    return normalize_frequency_id(frequency_id) in SUPPORTED_BAR_FREQUENCIES
+
+
+def kline_bars_storage_models() -> list[type[_BinanceKlineBarsColumns]]:
+    """Concrete kline StorageTable classes for every supported frequency (for the migration provider)."""
+
+    return [kline_bars_storage(freq) for freq in SUPPORTED_BAR_FREQUENCIES]
+
+
+def trade_time_bars_storage_models() -> list[type[_BinanceTradeTimeBarsColumns]]:
+    """Concrete trade-time-bar StorageTable classes for every supported frequency."""
+
+    return [trade_time_bars_storage(freq) for freq in SUPPORTED_BAR_FREQUENCIES]
+
+
+def binance_bars_storage_models() -> list[type]:
+    """All project bar StorageTables to register through the SDK migration provider.
+
+    The full fixed model set: one kline table and one trade-time table per supported frequency, plus
+    the single fixed-identity trade-imbalance table.
+    """
+
+    return [
+        *kline_bars_storage_models(),
+        *trade_time_bars_storage_models(),
+        BinanceTradeImbalanceBarsStorage,
+    ]
+
+
 __all__ = [
+    "SUPPORTED_BAR_FREQUENCIES",
     "BinanceTradeImbalanceBarsStorage",
+    "binance_bars_storage_models",
+    "is_supported_bar_frequency",
     "kline_bars_storage",
+    "kline_bars_storage_models",
     "trade_time_bars_storage",
+    "trade_time_bars_storage_models",
 ]

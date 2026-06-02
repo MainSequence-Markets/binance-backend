@@ -3,9 +3,14 @@ from __future__ import annotations
 import unittest
 
 from src.data_nodes.binance_bars_storage import (
+    SUPPORTED_BAR_FREQUENCIES,
     BinanceTradeImbalanceBarsStorage,
+    binance_bars_storage_models,
+    is_supported_bar_frequency,
     kline_bars_storage,
+    kline_bars_storage_models,
     trade_time_bars_storage,
+    trade_time_bars_storage_models,
 )
 
 # The exact table contracts the migration must preserve (migration plan B1).
@@ -148,6 +153,38 @@ class UpdateStatisticsWatermarkContractTests(unittest.TestCase):
         stats = UpdateStatistics.return_empty()
         # None is the signal that _last_update_for_asset() must coerce to get_offset_start().
         self.assertIsNone(stats.get_last_update_for_identity("BTC/USDT__BINANCE"))
+
+
+class SupportedFrequencyModelSetTests(unittest.TestCase):
+    """ADR 0006 (Option 1): a fixed, enumerable per-frequency model set for the migration provider."""
+
+    def test_is_supported_normalizes_aliases_and_rejects_unknown(self) -> None:
+        self.assertTrue(is_supported_bar_frequency("1d"))
+        self.assertTrue(is_supported_bar_frequency("1day"))  # alias -> 1d
+        self.assertFalse(is_supported_bar_frequency("3s"))
+        self.assertFalse(is_supported_bar_frequency("nonsense"))
+
+    def test_enumerators_cover_every_supported_frequency(self) -> None:
+        self.assertEqual(len(kline_bars_storage_models()), len(SUPPORTED_BAR_FREQUENCIES))
+        self.assertEqual(len(trade_time_bars_storage_models()), len(SUPPORTED_BAR_FREQUENCIES))
+
+    def test_full_model_set_is_fixed_and_enumerable(self) -> None:
+        models = binance_bars_storage_models()
+        # 1 kline + 1 trade-time per frequency, plus the single fixed imbalance table.
+        self.assertEqual(len(models), 2 * len(SUPPORTED_BAR_FREQUENCIES) + 1)
+        self.assertIn(BinanceTradeImbalanceBarsStorage, models)
+        identifiers = {m.__markets_base_identifier__ for m in models}
+        self.assertIn("binance_1d_kline_bars", identifiers)
+        self.assertIn("binance_1d_trade_bars", identifiers)
+        self.assertIn("binance_trade_imbalance_bars", identifiers)
+        # No duplicate identifiers (the migration registry rejects duplicates).
+        self.assertEqual(len(identifiers), len(models))
+
+    def test_model_set_classes_are_memoised_singletons(self) -> None:
+        first = binance_bars_storage_models()
+        second = binance_bars_storage_models()
+        # same class objects across calls (SQLAlchemy maps each class once).
+        self.assertEqual([id(m) for m in first], [id(m) for m in second])
 
 
 if __name__ == "__main__":

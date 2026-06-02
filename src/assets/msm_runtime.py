@@ -17,18 +17,20 @@ def _apply_runtime_data_source_uid(schema_kwargs: dict[str, Any]) -> None:
 
 
 def _ensure_markets_engine(models: Sequence[Any], **schema_kwargs: Any) -> Any:
-    """Bootstrap the markets runtime once, reusing it on subsequent calls.
+    """Attach the markets runtime once, reusing it on subsequent calls.
 
-    ms-markets bootstrap is startup-scoped: ``msm.start_engine(...)`` registers MetaTables once and
-    raises if it is called again in the same process with a *different* schema configuration (a
-    different ``models`` set counts as different). The asset-registration helpers, the bars runner,
-    and the asset-scope resolvers each need different model subsets, so calling ``start_engine``
-    per-helper would crash on the second call.
+    Under mainsequence 4.2.x / ms-markets 0.0.26 (ADR 0006), ``msm.start_engine(...)`` is
+    **attach-only**: it attaches the requested models from the finalized MetaTable catalog and does
+    **not** register/create tables. Tables must already be migrated into the catalog via the SDK
+    migration engine (``mainsequence migrations upgrade --to head``, using this project's
+    ``mainsequence_migrations:migration`` provider). If a requested model has no catalog row,
+    ``start_engine`` raises ``CatalogBootstrapError`` telling you to run migrations first.
 
-    This helper makes bootstrap re-entrant: if a runtime is already up it is reused as-is (the
-    caller's models must already be registered in it — see the note below); otherwise it bootstraps
-    once with the requested models. So whichever helper runs first must request every model the
-    process will need; for a bars run that union is assembled in the CLI runner.
+    ``start_engine`` is also startup-scoped: it raises if called again in the same process with a
+    *different* schema configuration. This helper makes attachment re-entrant: if a runtime is
+    already up it is reused as-is; otherwise it attaches once with the requested models. So whichever
+    caller runs first must request every model the process will need (for a bars run that union is
+    assembled in :func:`attach_bars_runtime`).
     """
 
     import msm
@@ -38,7 +40,7 @@ def _ensure_markets_engine(models: Sequence[Any], **schema_kwargs: Any) -> Any:
         raise ValueError("_ensure_markets_engine requires at least one model.")
 
     try:
-        # Reuse an already-initialized runtime instead of re-running start_engine with a
+        # Reuse an already-attached runtime instead of re-running start_engine with a
         # different schema config (which would raise "already initialized ...").
         return msm.get_runtime()
     except RuntimeError:
@@ -73,7 +75,7 @@ def create_spot_markets_runtime(
     models: Sequence[Any] | None = None,
     **schema_kwargs: Any,
 ) -> Any:
-    """Initialize (or reuse) the ms-markets runtime for spot registration/resolution."""
+    """Attach (or reuse) the ms-markets runtime for spot resolution. Tables must be migrated first."""
 
     requested = _spot_markets_models(include_categories=include_categories)
     requested.extend(models or ())
@@ -86,37 +88,38 @@ def create_futures_markets_runtime(
     models: Sequence[Any] | None = None,
     **schema_kwargs: Any,
 ) -> Any:
-    """Initialize (or reuse) the ms-markets runtime for futures registration/resolution."""
+    """Attach (or reuse) the ms-markets runtime for futures resolution. Tables must be migrated first."""
 
     requested = _futures_markets_models(include_categories=include_categories)
     requested.extend(models or ())
     return _ensure_markets_engine(requested, **schema_kwargs)
 
 
-def register_bars_storage_runtime(
+def attach_bars_runtime(
     storage_tables: Sequence[Any],
     *,
     include_spot_scope: bool = True,
     include_futures_scope: bool = False,
     **schema_kwargs: Any,
 ) -> Any:
-    """Register Binance bar StorageTables and the asset models the updater scope needs.
+    """Attach the runtime for a bars run: the bar StorageTables plus the asset scope models.
 
-    Binance bar StorageTables are storage-first ``PlatformTimeIndexMetaData`` models, registered
-    through ``msm.start_engine(models=[...])`` (the documented bootstrap boundary) — not
-    ``create_schemas`` and not a manual ``PlatformTimeIndexMetaData.register(...)``.
+    Under ADR 0006 this only **attaches** already-migrated MetaTables; it does not register them.
+    The bar StorageTables (and the ``BinanceAssetCharacteristics`` sidecar) are registered by the
+    SDK migration engine via this project's ``mainsequence_migrations:migration`` provider
+    (``mainsequence migrations upgrade --to head``). If they are not migrated yet, ``start_engine``
+    raises ``CatalogBootstrapError`` with migrate-first guidance.
 
     The bars updater resolves its asset scope through the spot (and optionally futures) row APIs
-    (``AssetCategory``, ``CurrencySpot``, ``AssetCategoryMembership``), whose tables must be in the
-    same runtime. Because bootstrap is startup-scoped and re-entrant (see ``_ensure_markets_engine``),
-    this is the first bootstrap in a bars run, so it must request the union of the bar StorageTables
-    and those scope models up front; otherwise a later scope resolution would find the runtime
-    missing models.
+    (``AssetCategory``, ``CurrencySpot``, ``AssetCategoryMembership``), whose tables must be attached
+    in the same runtime. Because attachment is startup-scoped and re-entrant (see
+    :func:`_ensure_markets_engine`), this is the first attach in a bars run, so it requests the union
+    of the bar StorageTables and those scope models up front.
     """
 
     requested_tables = list(storage_tables)
     if not requested_tables:
-        raise ValueError("register_bars_storage_runtime requires at least one storage table.")
+        raise ValueError("attach_bars_runtime requires at least one storage table.")
 
     models: list[Any] = list(requested_tables)
     if include_spot_scope:
@@ -127,7 +130,13 @@ def register_bars_storage_runtime(
     return _ensure_markets_engine(models, **schema_kwargs)
 
 
+# Back-compat alias: the helper was named for runtime registration before ADR 0006 made
+# start_engine attach-only.
+register_bars_storage_runtime = attach_bars_runtime
+
+
 __all__ = [
+    "attach_bars_runtime",
     "create_futures_markets_runtime",
     "create_spot_markets_runtime",
     "register_bars_storage_runtime",

@@ -75,22 +75,47 @@ def _load_ohlc_node_types() -> tuple[Any, Any]:
     return BinanceTradeTimeBarsConfig, BinanceTradeTimeBarsNode
 
 
-def _register_ohlc_storage(frequency_id: str) -> None:
-    """Bootstrap the markets runtime for an OHLC bars run before the DataNode is constructed.
+def _attach_ohlc_runtime(frequency_id: str) -> None:
+    """Attach the markets runtime for an OHLC bars run before the DataNode is constructed.
 
-    A bar DataNode cannot be built until its storage_table is registered (the SDK requires a
-    resolved MetaTable UID and data-source UID). This is the first ms-markets bootstrap in the run,
-    so it registers the union the run needs in one ``start_engine`` call: the trade-time bar
-    StorageTable plus the spot asset/category models the updater's scope resolution queries. A later
-    scope resolver then reuses this runtime instead of bootstrapping again with a different model
-    set (which the startup-scoped engine would reject).
+    Per ADR 0006, MetaTables are registered by the SDK migration engine, not at runtime. This only
+    *attaches* already-migrated tables: the trade-time bar StorageTable for ``frequency_id`` plus the
+    spot asset/category models the updater's scope resolution queries. The frequency must be one of
+    the migrated, supported frequencies; unsupported frequencies are rejected up front. If the
+    project MetaTables have not been migrated, the SDK raises ``CatalogBootstrapError``, which is
+    re-surfaced here with migrate-first guidance.
     """
 
     _load_repo_env()
-    from ..assets.msm_runtime import register_bars_storage_runtime
-    from ..data_nodes.binance_bars_storage import trade_time_bars_storage
+    from ..assets.msm_runtime import attach_bars_runtime
+    from ..data_nodes.binance_bars_storage import (
+        SUPPORTED_BAR_FREQUENCIES,
+        is_supported_bar_frequency,
+        trade_time_bars_storage,
+    )
 
-    register_bars_storage_runtime([trade_time_bars_storage(frequency_id)])
+    if not is_supported_bar_frequency(frequency_id):
+        raise ValueError(
+            f"Unsupported bar frequency {frequency_id!r}. Supported frequencies are "
+            f"{', '.join(SUPPORTED_BAR_FREQUENCIES)}. Add the frequency to "
+            "SUPPORTED_BAR_FREQUENCIES and run `mainsequence migrations upgrade --to head` "
+            "before using a new frequency."
+        )
+
+    try:
+        from msm.maintenance.catalog import CatalogBootstrapError
+    except ImportError:  # pragma: no cover - older/newer SDK layout.
+        CatalogBootstrapError = ()  # type: ignore[assignment]
+
+    try:
+        attach_bars_runtime([trade_time_bars_storage(frequency_id)])
+    except CatalogBootstrapError as exc:  # type: ignore[misc]
+        raise RuntimeError(
+            "Binance bar MetaTables are not migrated for this data source. Run "
+            "`mainsequence migrations upgrade --to head` (provider "
+            "mainsequence_migrations:migration) before running bars DataNodes. "
+            f"Underlying error: {exc}"
+        ) from exc
 
 
 def _emit_json(emit: EmitFn, payload: dict[str, Any]) -> None:
@@ -183,7 +208,7 @@ def _build_ohlc_node_from_asset_category(
         frequency_id=request.frequency_id,
         asset_category_unique_identifier=request.asset_category_unique_identifier,
     )
-    _register_ohlc_storage(request.frequency_id)
+    _attach_ohlc_runtime(request.frequency_id)
     node = BinanceTradeTimeBarsNode(config=config)
     assets = node.get_asset_list()
     summary = {
@@ -211,7 +236,7 @@ def _build_ohlc_node_from_tickers(
         frequency_id=request.frequency_id,
         asset_list=assets,
     )
-    _register_ohlc_storage(request.frequency_id)
+    _attach_ohlc_runtime(request.frequency_id)
     node = BinanceTradeTimeBarsNode(config=config)
     summary = {
         "dataset": "ohlc",
