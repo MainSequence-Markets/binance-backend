@@ -1,6 +1,6 @@
 # ADR 0006: Adopt The SDK-Managed MetaTable Migration Provider
 
-Status: Proposed
+Status: Accepted (Option 1; live migration apply pending auth)
 
 Date: 2026-06-02
 
@@ -124,25 +124,28 @@ Excludes:
 
 ## Implementation Tasks
 
-- [ ] **T1 — Fix removed-module imports.** `mainsequence.client.models_metatables` →
-  `mainsequence.client` in `binance_asset_characteristics.py:15` and
-  `tests/test_binance_bars_storage.py:136,146`. (Unblocks the whole import chain.)
-- [ ] **T2 — Add the project migration provider.** Create `mainsequence_migrations.py` at repo root
-  with `migration = AlembicMetaTableMigration(...)`; `metatable_models` = the three bar StorageTables
-  (resolve the per-frequency factory classes to a concrete set — see Open Questions) +
-  `BinanceAssetCharacteristicsTable`. Add a project `AlembicVersionMetaTable` subclass and Alembic
-  `script_location` scaffolding.
-- [ ] **T3 — Generate and apply the initial migration.** `mainsequence migrations revision
-  --autogenerate -m "binance-connectors metatables"`, then `mainsequence migrations upgrade --to head`
-  against the dev data source (requires auth + `BINANCE_MARKETS_DATA_SOURCE_UID`).
-- [ ] **T4 — Make runtime attach-only.** Rework `src/assets/msm_runtime.py`: drop `create_schemas`
-  and the runtime-registration of bar tables; `register_bars_storage_runtime` and
-  `create_spot/futures_markets_runtime` become attach-only `start_engine(models=[...])` (still
-  re-entrant via `get_runtime()`), assuming a migrated catalog.
-- [ ] **T5 — CLI runner.** `src/cli/bars_datanode.py` `_register_ohlc_storage` → attach-only;
-  on `CatalogBootstrapError`, emit the "run `mainsequence migrations upgrade` first" guidance.
-- [ ] **T6 — Tests/docs.** Provider lists the expected project models; runtime path is attach-only and
-  surfaces the migrate-first error; update `docs/data_nodes.md` + the migration plan; supersede the
+Decision: **Option 1** — one StorageTable per supported frequency, registered by the SDK migration
+engine; runtime attaches only. (`SUPPORTED_BAR_FREQUENCIES` = `1m,5m,15m,30m,1h,4h,1d,1w`.)
+
+- [x] **T1 — Fix removed-module imports** (commit `8ac9e9a`). `mainsequence.client.models_metatables`
+  → `mainsequence.client` in `binance_asset_characteristics.py` and `tests/test_binance_bars_storage.py`.
+- [x] **T2 — Add the project migration provider** (commit `ac0561b`). `mainsequence_migrations.py` at
+  repo root: `migration = AlembicMetaTableMigration(...)` with a `BinanceConnectorsAlembicVersion`
+  registry and `metatable_models` = the 17 bar StorageTables (one kline + one trade-time per
+  frequency + the fixed imbalance table, enumerated by `binance_bars_storage_models()`) +
+  `BinanceAssetCharacteristicsTable`. Alembic scaffold under `migrations/`. SDK auto-discovers it
+  (18 models, namespace `binance-connectors`).
+- [ ] **T3 — Generate and apply the initial migration** (PENDING auth + data source).
+  `mainsequence migrations revision --autogenerate -m "binance-connectors metatables"`, then
+  `mainsequence migrations upgrade --to head`. Offline, `mainsequence migrations current` reaches the
+  data-source/auth boundary only; the autogenerate + apply need a backend.
+- [x] **T4 — Make runtime attach-only** (commit `ac0561b`). `msm_runtime.py` reframed to attach-only;
+  `register_bars_storage_runtime` → `attach_bars_runtime` (back-compat alias kept); no `create_schemas`.
+- [x] **T5 — CLI runner** (commit `ac0561b`). `_register_ohlc_storage` → `_attach_ohlc_runtime`;
+  rejects unsupported frequencies up front; translates `CatalogBootstrapError` into migrate-first
+  guidance.
+- [~] **T6 — Tests/docs.** Provider/model-set + pinned-frequency tests added (commit `ac0561b`).
+  Still pending: refresh `docs/data_nodes.md` + `docs/datanode_migration_plan.md` and supersede the
   ADR 0005 runtime-registration sections.
 
 ## Consequences
@@ -164,16 +167,19 @@ Costs / risks:
 
 ## Open Questions
 
-1. **Per-frequency StorageTables vs a fixed model list.** `kline_bars_storage(freq)` /
-   `trade_time_bars_storage(freq)` mint one class per frequency on demand. A migration provider needs
-   a fixed `metatable_models` list, so we must either (a) pin a supported frequency set to migrate, or
-   (b) reshape the bar tables to a single frequency-agnostic table with frequency as a column/hash
-   component. This is the main design decision T2 must resolve.
-2. **Provider location/name.** Confirm the SDK auto-discovers `mainsequence_migrations:migration` at
-   the repo root for this project layout, or whether `--provider src.something:migration` is needed.
-3. **`BinanceAssetCharacteristicsTable` ownership.** It is currently registered via
-   `create_spot_markets_runtime`/`create_schemas`; moving it to the provider must preserve its
-   existing identifier and the `markets_postgres_identifier`-built FK name.
+1. **Per-frequency StorageTables vs a fixed model list — RESOLVED: Option 1.** Pin a supported
+   frequency set (`SUPPORTED_BAR_FREQUENCIES`) and enumerate one kline + one trade-time StorageTable
+   per frequency (plus the fixed imbalance table) via `binance_bars_storage_models()`. Adding a new
+   frequency requires extending the set and running a new migration before that frequency can run; the
+   CLI rejects unsupported frequencies up front.
+2. **Provider location/name — RESOLVED.** Verified offline that the SDK auto-discovers
+   `mainsequence_migrations:migration` at the repo root (`load_alembic_metatable_migration_provider`
+   default ref), returning the 18-model provider. No `--provider` flag is required for this layout.
+3. **`BinanceAssetCharacteristicsTable` ownership — partially resolved.** It is now listed in the
+   project migration provider so the SDK engine registers it. The live apply (T3) must confirm its
+   existing identifier and `markets_postgres_identifier`-built FK name are preserved unchanged; the
+   asset-registration paths still call `create_spot_markets_runtime` (now attach-only) and must find
+   it already migrated.
 
 ## Validation Plan
 
