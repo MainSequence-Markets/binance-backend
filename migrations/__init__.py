@@ -1,10 +1,9 @@
 """Project-local SDK MetaTable migration provider for binance-connectors.
 
 The Main Sequence SDK owns MetaTable schema/registration through
-``mainsequence.meta_tables.migrations.AlembicMetaTableMigration``. This module exposes the
-``migration`` provider the SDK auto-discovers (``mainsequence_migrations:migration``) so the
-project's own MetaTables are registered/finalized by the SDK migration engine — not at runtime and
-not through hand-authored platform DDL. See ADR 0006.
+``mainsequence.meta_tables.migrations.AlembicMetaTableMigration``. This package exposes the
+``migration`` provider so the project's own MetaTables are registered/finalized by the SDK migration
+engine — not at runtime and not through hand-authored platform DDL. See ADR 0006.
 
 Project-owned MetaTables registered here:
 
@@ -12,9 +11,10 @@ Project-owned MetaTables registered here:
   fixed-identity trade-imbalance table) from ``src.data_nodes.binance_bars_storage``
 - the ``BinanceAssetCharacteristics`` sidecar table
 
-Apply with the SDK CLI before any runtime use::
+This project's importable code lives under ``src/`` (there is no top-level ``binance_connectors``
+package), so the SDK's conventional auto-discovery does not find this provider. Pass it explicitly::
 
-    mainsequence migrations upgrade --to head
+    mainsequence migrations upgrade --provider migrations:migration --to head
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ def _project_metatable_models() -> list[type]:
 
 
 migration = AlembicMetaTableMigration(
-    package="binance_connectors",
+    package="migrations",
     migration_namespace=MIGRATION_NAMESPACE,
     script_location="migrations",
     target_metadata=MarketsBase.metadata,

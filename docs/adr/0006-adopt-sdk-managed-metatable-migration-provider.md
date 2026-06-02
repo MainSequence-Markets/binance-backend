@@ -33,9 +33,13 @@ verified against the installed packages.
    built-in tables ship as the provider `msm.migrations:migration`.
 
 3. **Projects declare their own tables through a project-local provider**, not by registering at
-   runtime and not by hand-writing raw Alembic migrations against the platform. The SDK discovers a
-   provider named `mainsequence_migrations:migration` in the project root (or one passed with
-   `--provider module:attr`). The project lists *its* tables in that provider's `metatable_models`;
+   runtime and not by hand-writing raw Alembic migrations against the platform. The SDK either
+   auto-discovers `mainsequence_migrations:migration` / `{package}.migrations:migration`, or takes an
+   explicit `--provider module:attr`. This project keeps the provider in the conventional
+   `migrations/__init__.py` package (mirroring `msm/migrations/__init__.py`) and passes it explicitly
+   as `--provider migrations:migration`, because the project's importable code lives under `src/`
+   (there is no top-level `binance_connectors` package for auto-discovery to find). The project lists
+   *its* tables in that provider's `metatable_models`;
    the SDK owns the actual schema/catalog work.
 
 4. **`mainsequence.client.models_metatables` was removed.** `MetaTable`, `UpdateStatistics`, and
@@ -71,11 +75,11 @@ The AST import audit (every `from mainsequence|msm import …` name resolved aga
 Adopt the SDK-managed MetaTable migration provider for all **project-owned** MetaTables, and make
 runtime code attach-only.
 
-1. **Add a project migration provider** `mainsequence_migrations.py` at the repo root exposing a
-   module-level `migration = AlembicMetaTableMigration(...)` whose `metatable_models` lists this
-   project's MetaTables: the three Binance bar StorageTables and `BinanceAssetCharacteristicsTable`.
-   The provider uses a project `AlembicVersionMetaTable` subclass for `alembic_registry=` and a
-   project Alembic `script_location`.
+1. **Add a project migration provider** in `migrations/__init__.py` exposing a module-level
+   `migration = AlembicMetaTableMigration(...)` whose `metatable_models` lists this project's
+   MetaTables: the Binance bar StorageTables and `BinanceAssetCharacteristicsTable`. The provider uses
+   a project `AlembicVersionMetaTable` subclass for `alembic_registry=` and the `migrations` Alembic
+   `script_location`. Invoked explicitly as `--provider migrations:migration`.
 
 2. **Register schemas through the SDK migration CLI**, not at runtime:
    `mainsequence migrations upgrade --to head` (auto-discovers the project provider). This is the
@@ -96,7 +100,7 @@ the runtime only attaches and updates.**
 - `mainsequence.meta_tables.migrations.AlembicMetaTableMigration(package, migration_namespace,
   script_location, target_metadata, alembic_registry, metatable_models=..., after_register_metatables=...)`.
 - `mainsequence.meta_tables.migrations.AlembicVersionMetaTable` — subclass it for `alembic_registry=`.
-- CLI: `mainsequence migrations upgrade --to head [--provider mainsequence_migrations:migration]`
+- CLI: `mainsequence migrations upgrade --provider migrations:migration --to head`
   (also `current`, `revision --autogenerate`, `render`).
 - `msm.start_engine(models=[...])` — attach-only; raises `CatalogBootstrapError` if not migrated.
 - `from mainsequence.client import MetaTable, UpdateStatistics, DataNodeUpdate`.
@@ -129,16 +133,19 @@ engine; runtime attaches only. (`SUPPORTED_BAR_FREQUENCIES` = `1m,5m,15m,30m,1h,
 
 - [x] **T1 — Fix removed-module imports** (commit `8ac9e9a`). `mainsequence.client.models_metatables`
   → `mainsequence.client` in `binance_asset_characteristics.py` and `tests/test_binance_bars_storage.py`.
-- [x] **T2 — Add the project migration provider** (commit `ac0561b`). `mainsequence_migrations.py` at
-  repo root: `migration = AlembicMetaTableMigration(...)` with a `BinanceConnectorsAlembicVersion`
-  registry and `metatable_models` = the 17 bar StorageTables (one kline + one trade-time per
+- [x] **T2 — Add the project migration provider** (commit `ac0561b`; moved into the `migrations`
+  package). `migrations/__init__.py`: `migration = AlembicMetaTableMigration(...)` with a
+  `BinanceConnectorsAlembicVersion` registry and `metatable_models` = the 17 bar StorageTables (one
+  kline + one trade-time per
   frequency + the fixed imbalance table, enumerated by `binance_bars_storage_models()`) +
-  `BinanceAssetCharacteristicsTable`. Alembic scaffold under `migrations/`. SDK auto-discovers it
-  (18 models, namespace `binance-connectors`).
+  `BinanceAssetCharacteristicsTable`. Alembic scaffold under `migrations/`. Resolved explicitly via
+  `--provider migrations:migration` (18 models, namespace `binance-connectors`).
 - [ ] **T3 — Generate and apply the initial migration** (PENDING auth + data source).
-  `mainsequence migrations revision --autogenerate -m "binance-connectors metatables"`, then
-  `mainsequence migrations upgrade --to head`. Offline, `mainsequence migrations current` reaches the
-  data-source/auth boundary only; the autogenerate + apply need a backend.
+  `mainsequence migrations revision --provider migrations:migration --autogenerate -m
+  "binance-connectors metatables"`, then `mainsequence migrations upgrade --provider
+  migrations:migration --to head`. Offline, `mainsequence migrations current --provider
+  migrations:migration` reaches the data-source/auth boundary only; the autogenerate + apply need a
+  backend.
 - [x] **T4 — Make runtime attach-only** (commit `ac0561b`). `msm_runtime.py` reframed to attach-only;
   `register_bars_storage_runtime` → `attach_bars_runtime` (back-compat alias kept); no `create_schemas`.
 - [x] **T5 — CLI runner** (commit `ac0561b`). `_register_ohlc_storage` → `_attach_ohlc_runtime`;
@@ -153,7 +160,7 @@ engine; runtime attaches only. (`SUPPORTED_BAR_FREQUENCIES` = `1m,5m,15m,30m,1h,
 Benefits:
 
 - Matches the supported 0.0.26 boundary: SDK migration provider registers, runtime attaches.
-- One declarative place (`mainsequence_migrations.py`) owns project MetaTable registration; no runtime
+- One declarative place (`migrations/__init__.py`) owns project MetaTable registration; no runtime
   `create_schemas` / hand-bound UIDs.
 - Schema changes become reviewable Alembic revisions managed by the SDK engine.
 
@@ -172,9 +179,12 @@ Costs / risks:
    per frequency (plus the fixed imbalance table) via `binance_bars_storage_models()`. Adding a new
    frequency requires extending the set and running a new migration before that frequency can run; the
    CLI rejects unsupported frequencies up front.
-2. **Provider location/name — RESOLVED.** Verified offline that the SDK auto-discovers
-   `mainsequence_migrations:migration` at the repo root (`load_alembic_metatable_migration_provider`
-   default ref), returning the 18-model provider. No `--provider` flag is required for this layout.
+2. **Provider location/name — RESOLVED.** The provider lives in the conventional
+   `migrations/__init__.py` package (not a loose root module). Auto-discovery does **not** find it
+   here: the SDK only tries `mainsequence_migrations:migration` and `{package}.migrations:migration`,
+   and this project's name resolves to `binance_connectors`, which is not importable (code lives under
+   `src/`). So the provider is passed explicitly: `--provider migrations:migration` (verified offline
+   via `load_alembic_metatable_migration_provider("migrations:migration")` → 18-model provider).
 3. **`BinanceAssetCharacteristicsTable` ownership — partially resolved.** It is now listed in the
    project migration provider so the SDK engine registers it. The live apply (T3) must confirm its
    existing identifier and `markets_postgres_identifier`-built FK name are preserved unchanged; the

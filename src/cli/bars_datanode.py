@@ -112,8 +112,8 @@ def _attach_ohlc_runtime(frequency_id: str) -> None:
     except CatalogBootstrapError as exc:  # type: ignore[misc]
         raise RuntimeError(
             "Binance bar MetaTables are not migrated for this data source. Run "
-            "`mainsequence migrations upgrade --to head` (provider "
-            "mainsequence_migrations:migration) before running bars DataNodes. "
+            "`mainsequence migrations upgrade --provider migrations:migration --to head` "
+            "before running bars DataNodes. "
             f"Underlying error: {exc}"
         ) from exc
 

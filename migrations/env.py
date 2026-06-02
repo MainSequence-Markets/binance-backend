@@ -3,7 +3,7 @@ from __future__ import annotations
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from mainsequence_migrations import migration as default_migration
+from migrations import migration as default_migration
 
 
 def _migration_provider():
