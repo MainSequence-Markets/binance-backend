@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+# Canonical project namespace. Used for the SDK MetaTable migration provider namespace and to derive
+# stable project-owned MetaTable identifiers (e.g. the Alembic version table). Single source of truth
+# — do not hardcode "binance-connectors"/"binance_connectors" elsewhere.
+PROJECT_NAMESPACE = "binance-connectors"
+PROJECT_NAMESPACE_SLUG = PROJECT_NAMESPACE.replace("-", "_")
+
 BINANCE_SPOT_EXCHANGE_INFO_URL = (
     "https://api.binance.com/api/v3/exchangeInfo?permissions=%5B%22SPOT%22%5D"
 )
@@ -115,5 +121,7 @@ __all__ = [
     "DEFAULT_CRYPTO_SECURITY_TYPE_2",
     "DEFAULT_OPTION_SECURITY_TYPE",
     "PERPETUAL_CONTRACT_TYPE",
+    "PROJECT_NAMESPACE",
+    "PROJECT_NAMESPACE_SLUG",
     "USDM_DELIVERY_CONTRACT_TYPES",
 ]
