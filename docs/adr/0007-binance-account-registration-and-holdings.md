@@ -100,8 +100,12 @@ platform convention before coding; do not hash the secret.
 
 ## Implementation Tasks
 
-- [ ] **T1 — Account identity + package skeleton.** Create `src/account/__init__.py`; decide and
-  document the `unique_identifier` scheme; add `account_family` constants (spot / usdm-future).
+- [x] **T1 — Account identity + package skeleton** (done). `src/account/__init__.py`: account-family
+  constants (`spot` / `usdm_futures`, matching the asset-side family literals) and the
+  `unique_identifier` scheme — `build_account_unique_identifier(account_family, api_key)` →
+  `<sha256(api_key)[:16]><family-suffix>` (e.g. `…__BINANCE` / `…__BINANCE_FUTURES`), reusing the
+  project's existing venue/suffix settings. Hashes the public **key**, never the secret; identity does
+  not leak the key. Covered by `tests/test_account_identity.py` (11 tests).
 - [ ] **T2 — Detail MetaTables.** `src/account/binance_account_details.py`:
   `BinanceSpotAccountDetails` + `BinanceFuturesAccountDetail` (`MarketsMetaTableMixin, MarketsBase`;
   `account_uid` PK+FK to `AccountTable.uid`, `ondelete="CASCADE"`). Reuse the project namespace
