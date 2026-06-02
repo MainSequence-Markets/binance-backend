@@ -12,7 +12,7 @@ from sqlalchemy.types import JSON
 from sqlalchemy.types import Uuid
 
 from mainsequence.client.exceptions import ConflictError
-from mainsequence.client.models_metatables import MetaTable
+from mainsequence.client import MetaTable
 from msm.api.base import operation_result_rows
 from msm.base import (
     MarketsBase,
