@@ -18,10 +18,9 @@ import datetime as dt
 from functools import lru_cache
 from typing import Any, ClassVar
 
-from mainsequence.meta_tables import MetaTableForeignKey
 from msm.base import MarketsBase, MarketsTimeIndexMetaTableMixin
 from msm.models import AssetTable
-from sqlalchemy import BigInteger, DateTime, Float, String
+from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..binance_raw_locations import normalize_frequency_id
@@ -38,17 +37,16 @@ def _time_index_column() -> Mapped[dt.datetime]:
 def _unique_identifier_column() -> Mapped[str]:
     """Asset ``unique_identifier`` column with the canonical FK to ``AssetTable.unique_identifier``.
 
-    Uses ``MetaTableForeignKey`` (the current ms-markets idiom, as in the asset-indexed storage
-    example) rather than a raw SQLAlchemy ``ForeignKey``. ``MetaTableForeignKey`` is what makes the
-    storage table's FK target (``AssetTable``) get pulled in transitively during
-    ``msm.start_engine(models=[...])`` registration.
+    Uses a plain (auto-named) ``sqlalchemy.ForeignKey`` to ``AssetTable.__table__.fullname`` — the
+    current ms-markets idiom in the installed ``msm/data_nodes/storage.py`` (the ``MetaTableForeignKey``
+    helper is no longer exported from ``mainsequence.meta_tables``). The constraint name is left to
+    SQLAlchemy/Postgres so per-frequency tables that share this column shape do not collide.
     """
 
     return mapped_column(
         String(255),
-        MetaTableForeignKey(
-            AssetTable,
-            column="unique_identifier",
+        ForeignKey(
+            f"{AssetTable.__table__.fullname}.unique_identifier",
             ondelete="RESTRICT",
         ),
         nullable=False,
@@ -59,10 +57,15 @@ def _unique_identifier_column() -> Mapped[str]:
     )
 
 
-class _BinanceKlineBarsColumns(MarketsTimeIndexMetaTableMixin, MarketsBase):
-    """Shared column schema for Binance kline bar tables (one concrete table per frequency)."""
+class _BinanceKlineBarsColumns:
+    """Shared column schema for Binance kline bar tables (one concrete table per frequency).
 
-    __abstract__ = True
+    Plain (non-MetaTable) mixin: it must NOT inherit ``MarketsTimeIndexMetaTableMixin``/``MarketsBase``,
+    because ms-markets 0.0.32 runs ``__init_subclass__`` on every such subclass and requires each to
+    declare its own ``__metatable_identifier__`` — an abstract shared base cannot. The per-frequency
+    factory combines this mixin with the Markets bases and supplies the identifier.
+    """
+
     __time_index_name__: ClassVar[str] = "time_index"
     __index_names__: ClassVar[list[str]] = ["time_index", "unique_identifier"]
 
@@ -102,10 +105,13 @@ class _BinanceKlineBarsColumns(MarketsTimeIndexMetaTableMixin, MarketsBase):
     )
 
 
-class _BinanceTradeTimeBarsColumns(MarketsTimeIndexMetaTableMixin, MarketsBase):
-    """Shared column schema for Binance trade-derived time-bar tables (one table per frequency)."""
+class _BinanceTradeTimeBarsColumns:
+    """Shared column schema for Binance trade-derived time-bar tables (one table per frequency).
 
-    __abstract__ = True
+    Plain (non-MetaTable) mixin — see ``_BinanceKlineBarsColumns`` for why it does not inherit the
+    Markets bases. The per-frequency factory combines it with the Markets bases and the identifier.
+    """
+
     __time_index_name__: ClassVar[str] = "time_index"
     __index_names__: ClassVar[list[str]] = ["time_index", "unique_identifier"]
 
@@ -135,7 +141,7 @@ class _BinanceTradeTimeBarsColumns(MarketsTimeIndexMetaTableMixin, MarketsBase):
 class BinanceTradeImbalanceBarsStorage(MarketsTimeIndexMetaTableMixin, MarketsBase):
     """Binance information-driven (tick-rule imbalance) bars keyed by asset unique identifier."""
 
-    __markets_base_identifier__: ClassVar[str] = "binance_trade_imbalance_bars"
+    __metatable_identifier__: ClassVar[str] = "binance_trade_imbalance_bars"
     __metatable_extra_hash_components__: ClassVar[dict[str, Any]] = {
         "storage_name": "binance_trade_imbalance_bars",
     }
@@ -173,13 +179,13 @@ class BinanceTradeImbalanceBarsStorage(MarketsTimeIndexMetaTableMixin, MarketsBa
 
 
 @lru_cache(maxsize=None)
-def _build_kline_bars_storage(normalized: str) -> type[_BinanceKlineBarsColumns]:
+def _build_kline_bars_storage(normalized: str) -> type:
     identifier = f"binance_{normalized}_kline_bars"
     return type(
         f"BinanceKlineBarsStorage_{normalized}",
-        (_BinanceKlineBarsColumns,),
+        (_BinanceKlineBarsColumns, MarketsTimeIndexMetaTableMixin, MarketsBase),
         {
-            "__markets_base_identifier__": identifier,
+            "__metatable_identifier__": identifier,
             "__metatable_extra_hash_components__": {"storage_name": identifier},
         },
     )
@@ -197,13 +203,13 @@ def kline_bars_storage(frequency_id: str) -> type[_BinanceKlineBarsColumns]:
 
 
 @lru_cache(maxsize=None)
-def _build_trade_time_bars_storage(normalized: str) -> type[_BinanceTradeTimeBarsColumns]:
+def _build_trade_time_bars_storage(normalized: str) -> type:
     identifier = f"binance_{normalized}_trade_bars"
     return type(
         f"BinanceTradeTimeBarsStorage_{normalized}",
-        (_BinanceTradeTimeBarsColumns,),
+        (_BinanceTradeTimeBarsColumns, MarketsTimeIndexMetaTableMixin, MarketsBase),
         {
-            "__markets_base_identifier__": identifier,
+            "__metatable_identifier__": identifier,
             "__metatable_extra_hash_components__": {"storage_name": identifier},
         },
     )

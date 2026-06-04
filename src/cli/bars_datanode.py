@@ -268,7 +268,7 @@ def run_ohlc_bars_datanode(
         emit("The selected runtime scope resolved no assets. Nothing to run.")
         return
 
-    emit(f"DataNode identifier: {node.storage_table.__markets_base_identifier__}")
+    emit(f"DataNode identifier: {node.storage_table.__metatable_identifier__}")
     emit(f"DataNode storage_hash: {node.storage_hash}")
     emit(f"DataNode update_hash: {node.update_hash}")
     emit("Running DataNode update...")

@@ -67,20 +67,20 @@ def _unique_identifier_fk_target(storage_table) -> str | None:
 class BinanceBarsStorageContractTests(unittest.TestCase):
     def test_kline_storage_preserves_identifier_columns_and_index(self) -> None:
         storage = kline_bars_storage("1d")
-        self.assertEqual(storage.__markets_base_identifier__, "binance_1d_kline_bars")
+        self.assertEqual(storage.__metatable_identifier__, "binance_1d_kline_bars")
         self.assertEqual(_column_names(storage), _KLINE_COLUMNS)
         self.assertEqual(list(storage.__index_names__), _INDEX)
         self.assertEqual(storage.__time_index_name__, "time_index")
 
     def test_trade_time_storage_preserves_identifier_columns_and_index(self) -> None:
         storage = trade_time_bars_storage("1d")
-        self.assertEqual(storage.__markets_base_identifier__, "binance_1d_trade_bars")
+        self.assertEqual(storage.__metatable_identifier__, "binance_1d_trade_bars")
         self.assertEqual(_column_names(storage), _TRADE_TIME_COLUMNS)
         self.assertEqual(list(storage.__index_names__), _INDEX)
 
     def test_imbalance_storage_preserves_fixed_identifier_columns_and_index(self) -> None:
         self.assertEqual(
-            BinanceTradeImbalanceBarsStorage.__markets_base_identifier__,
+            BinanceTradeImbalanceBarsStorage.__metatable_identifier__,
             "binance_trade_imbalance_bars",
         )
         self.assertEqual(_column_names(BinanceTradeImbalanceBarsStorage), _IMBALANCE_COLUMNS)
@@ -88,7 +88,7 @@ class BinanceBarsStorageContractTests(unittest.TestCase):
 
     def test_frequency_normalised_into_identifier(self) -> None:
         self.assertEqual(
-            kline_bars_storage("1day").__markets_base_identifier__,
+            kline_bars_storage("1day").__metatable_identifier__,
             "binance_1d_kline_bars",
         )
 
@@ -116,8 +116,8 @@ class BinanceBarsStorageContractTests(unittest.TestCase):
         one_hour = kline_bars_storage("1h")
         self.assertIsNot(one_day, one_hour)
         self.assertNotEqual(
-            one_day.__markets_base_identifier__,
-            one_hour.__markets_base_identifier__,
+            one_day.__metatable_identifier__,
+            one_hour.__metatable_identifier__,
         )
         # Same column shape -> the unique extra hash component must keep them on
         # separate physical tables.
@@ -173,7 +173,7 @@ class SupportedFrequencyModelSetTests(unittest.TestCase):
         # 1 kline + 1 trade-time per frequency, plus the single fixed imbalance table.
         self.assertEqual(len(models), 2 * len(SUPPORTED_BAR_FREQUENCIES) + 1)
         self.assertIn(BinanceTradeImbalanceBarsStorage, models)
-        identifiers = {m.__markets_base_identifier__ for m in models}
+        identifiers = {m.__metatable_identifier__ for m in models}
         self.assertIn("binance_1d_kline_bars", identifiers)
         self.assertIn("binance_1d_trade_bars", identifiers)
         self.assertIn("binance_trade_imbalance_bars", identifiers)

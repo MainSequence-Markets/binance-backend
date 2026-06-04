@@ -17,8 +17,6 @@ from msm.api.base import operation_result_rows
 from msm.base import (
     MarketsBase,
     MarketsMetaTableMixin,
-    markets_index_name,
-    markets_postgres_identifier,
     markets_table_args,
 )
 from msm.models import AssetTable
@@ -41,54 +39,26 @@ BINANCE_USDM_FUTURES_ASSET_FAMILY = "usdm_futures"
 BINANCE_COINM_FUTURES_ASSET_FAMILY = "coinm_futures"
 
 
-def markets_fk_name(source_identifier: str, target_identifier: str, *columns: str) -> str:
-    """Build a stable Postgres-safe foreign-key constraint name.
-
-    ``msm.base.markets_fk_name`` was removed (ms-markets now declares foreign keys with
-    ``MetaTableForeignKey``). This sidecar still uses a raw SQLAlchemy ``ForeignKey``, so it keeps
-    the original name format locally by reusing the same ``markets_postgres_identifier`` builder the
-    removed helper wrapped.
-    """
-
-    return markets_postgres_identifier(
-        "mainsequence_markets",
-        source_identifier,
-        target_identifier,
-        *columns,
-        suffix="fkey",
-    )
-
-
 class BinanceAssetCharacteristicsTable(MarketsMetaTableMixin, MarketsBase):
     """Binance-owned asset details stored outside generic ms-markets tables."""
 
     __metatable_identifier__ = "BinanceAssetCharacteristics"
+    # Current ms-markets idiom (installed msm/models/assets/*.py): identity via
+    # __metatable_identifier__; indexes via markets_table_args + auto-named Index(None, ...);
+    # foreign keys as plain (auto-named) sqlalchemy.ForeignKey to <Table>.__table__.fullname.
+    # The removed msm.base.markets_index_name / markets_postgres_identifier helpers and the local
+    # markets_fk_name shim are gone.
     __table_args__ = markets_table_args(
         __metatable_identifier__,
-        Index(
-            markets_index_name(
-                __metatable_identifier__,
-                "asset_unique_identifier",
-                unique=True,
-            ),
-            "asset_unique_identifier",
-            unique=True,
-        ),
-        Index(
-            markets_index_name(__metatable_identifier__, "binance_symbol"),
-            "binance_symbol",
-        ),
-        Index(
-            markets_index_name(__metatable_identifier__, "asset_kind"),
-            "asset_kind",
-        ),
+        Index(None, "asset_unique_identifier", unique=True),
+        Index(None, "binance_symbol"),
+        Index(None, "asset_kind"),
     )
 
     asset_uid: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey(
             f"{AssetTable.__table__.fullname}.uid",
-            name=markets_fk_name(__metatable_identifier__, "Asset", "asset_uid"),
             ondelete="CASCADE",
         ),
         primary_key=True,
