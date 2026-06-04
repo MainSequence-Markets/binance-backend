@@ -1,6 +1,6 @@
 ---
 name: mainsequence-data-nodes
-description: Use this skill when the task is about producing, changing, validating, or reviewing Main Sequence DataNode update processes. This skill owns DataNode update configuration, dependencies, update logic, hashing, namespaces, and validation against a PlatformTimeIndexMetaData storage contract. It does not own generic MetaTable governance, API route contracts, scheduling, sharing policy, or storage registration internals.
+description: Use this skill when the task is about producing, changing, validating, or reviewing Main Sequence DataNode update processes. This skill owns DataNode update configuration, dependencies, update logic, hashing, namespaces, and validation against a PlatformTimeIndexMetaData storage contract. It does not own generic MetaTable governance, Alembic migration execution, API route contracts, scheduling, sharing policy, or storage registration internals.
 ---
 
 # Main Sequence Data Nodes
@@ -10,13 +10,14 @@ description: Use this skill when the task is about producing, changing, validati
 Use this skill when the task changes a DataNode producer.
 
 A DataNode is an update process. It is not the canonical storage model. Storage
-is defined by a registered `PlatformTimeIndexMetaData` SQLAlchemy model.
+is defined by a `PlatformTimeIndexMetaData` SQLAlchemy model. Physical schema
+evolution is handled with Alembic, not a DataNode storage subclass.
 
 Canonical workflow:
 
 1. Define a `PlatformTimeIndexMetaData` storage class.
-2. Register that storage class before constructing the DataNode.
-3. Construct the DataNode with `config=...` and `storage_table=StorageClass`.
+2. Construct the DataNode with `config=...` and `storage_table=StorageClass`.
+3. Let the SDK register the output storage class automatically when needed.
 4. Return a DataFrame from `update()` that matches the storage class contract.
 
 ## This Skill Can Do
@@ -41,12 +42,13 @@ Canonical workflow:
 This skill must not claim ownership of:
 
 - generic MetaTable registration or governed operation semantics
-- storage creation inside `DataNode` or `PersistManager`
+- storage registration internals beyond the SDK lifecycle call
 - HTTP route design or FastAPI response contracts
 - workspace/widget layout payloads
 - job creation, scheduling, image pinning, or release creation
 - RBAC or sharing policy
 - domain strategy semantics
+- ad hoc storage creation or registration inside `update()`
 
 If the task depends on one of those areas, route it explicitly instead of guessing.
 
@@ -75,7 +77,7 @@ If the task depends on one of those areas, route it explicitly instead of guessi
 Before changing code, collect or infer:
 
 - dataset meaning
-- registered `PlatformTimeIndexMetaData` storage class or the class to create
+- `PlatformTimeIndexMetaData` output storage class, or the class to create
 - expected time index and identity index shape
 - expected columns and dtypes from the storage class
 - upstream dependencies
@@ -91,13 +93,13 @@ For every non-trivial DataNode task, make these decisions explicitly:
 
 1. Is this a new dataset or the same dataset?
 2. Is this change storage-contract work or update-process work?
-3. Is the storage class registered through its MetaTable path, or should the MetaTable skill handle it?
+3. Is the storage class contract correct, or should the MetaTable skill handle it?
 4. Is the node single-index or MultiIndex?
 5. Does the first validation run happen under an explicit `hash_namespace(...)`?
 
 ## Build Rules
 
-### 1. Treat Storage As A PlatformTimeIndexMetaData Contract
+### 1. Treat Storage As A TimeIndex MetaTable Contract
 
 The following are storage-contract decisions:
 
@@ -111,6 +113,11 @@ The following are storage-contract decisions:
 Every storage class must include `__metatable_description__`. The description
 should explain the table's intention, row grain, and downstream use, not only
 list columns or schema mechanics.
+
+Every `mapped_column(...)` in a storage class must include
+`info={"label": ..., "description": ...}`. The column description must explain
+what the value means for this dataset and how downstream users should interpret
+it; do not merely repeat the column name or dtype.
 
 Use `__metatable_extra_hash_components__` on storage classes when distinct
 DataNode storage tables could otherwise have the same storage-relevant shape.
@@ -132,7 +139,10 @@ import datetime
 from sqlalchemy import DateTime, Float, MetaData
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from mainsequence.meta_tables import PlatformTimeIndexMetaData
+from mainsequence.meta_tables import PlatformTimeIndexMetaData, schema_table_name
+
+PROJECT_NAME = "<project_name>"
+PRICES_TABLE_NAME = schema_table_name(PROJECT_NAME, "prices")
 
 
 class Base(DeclarativeBase):
@@ -140,8 +150,9 @@ class Base(DeclarativeBase):
 
 
 class PricesTable(PlatformTimeIndexMetaData, Base):
+    __tablename__ = PRICES_TABLE_NAME
     __metatable_namespace__ = "<domain_namespace>"
-    __metatable_identifier__ = "<table_identifier>"
+    __metatable_identifier__ = "<project_name>.<table_identifier>"
     __metatable_extra_hash_components__ = {"storage_name": "<stable_storage_name>"}
     __metatable_description__ = (
         "Daily close prices keyed by asset unique identifier for portfolio and "
@@ -153,40 +164,56 @@ class PricesTable(PlatformTimeIndexMetaData, Base):
     time_index: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
+        info={
+            "label": "Time Index",
+            "description": "UTC timestamp for the close-price observation.",
+        },
     )
-    unique_identifier: Mapped[str] = mapped_column(nullable=False)
-    close: Mapped[float] = mapped_column(Float, nullable=False)
+    unique_identifier: Mapped[str] = mapped_column(
+        nullable=False,
+        info={
+            "label": "Unique Identifier",
+            "description": "Stable asset identifier for the observed price.",
+        },
+    )
+    close: Mapped[float] = mapped_column(
+        Float,
+        nullable=False,
+        info={
+            "label": "Close",
+            "description": "Daily close price used by portfolio and risk analytics.",
+        },
+    )
 ```
 
-Register storage before constructing the DataNode:
+Storage registration is migration-first. Add the storage model to the
+MetaTable migration provider and run `mainsequence migrations upgrade --provider
+... head`. Do not call `PricesTable.register()` directly and do not rely on
+DataNode construction to register storage tables.
 
-```python
-PricesTable.register(data_source_uid=data_source_uid)
-```
-
-`PlatformTimeIndexMetaData.register(...)` is the storage lifecycle path. Treat it
-as an idempotent get-or-create operation: the platform returns the registered
-metadata and UID, and the SDK records that metadata on the class. Do not manually
-attach an existing UID, reconstruct a generic `MetaTable`, or use manual bind
-helpers as an authoring step.
+`PlatformTimeIndexMetaData.register()` remains SDK plumbing for the migration
+workflow. Do not manually attach an existing UID, reconstruct a generic
+`MetaTable`, or use manual bind helpers as an authoring step.
 
 ### 2. Keep DataNode As Update Logic
 
 The DataNode constructor should accept:
 
 - a `DataNodeConfiguration`
-- a registered `storage_table: type[PlatformTimeIndexMetaData]`
+- a `storage_table: type[PlatformTimeIndexMetaData]`
 - optional `hash_namespace`
 
 The constructor `storage_table` is the output storage contract. Keep it out of
-`DataNodeConfiguration`.
+`DataNodeConfiguration`. The storage class must already be registered by the
+migration workflow before the node is constructed or run.
 
 If the DataNode needs to select another DataNode's storage table as a
 dependency, put that dependency storage reference in the config as
 `type[PlatformTimeIndexMetaData]`. Do not add an extra constructor argument for
 dependency storage tables. Config values of this type are hashed by the bound
-`TimeIndexMetaData.uid` from `StorageClass.__time_index_metadata__`, so the class
-must be registered before DataNode construction.
+`TimeIndexMetaData.uid` from `StorageClass.__time_index_metadata__`. If the
+class is not yet bound, config serialization must fail and tell the user to run
+the migration workflow.
 
 Do not accept `test_node`. It has been removed. Use explicit
 `hash_namespace(...)` or `hash_namespace="..."`.
@@ -341,6 +368,11 @@ The validator error to prevent is:
 Time index must be datetime64[ns, UTC]
 ```
 
+Use Alembic from the first version when a DataNode storage table must support
+physical schema evolution. Keep the `PlatformTimeIndexMetaData` catalog model as
+the SDK storage contract, apply Alembic-rendered SQL through the migration
+workflow, then register or refresh the MetaTable catalog binding separately.
+
 ### 7. Dependencies Must Be Deterministic
 
 Dependencies belong in constructor setup and `dependencies()`.
@@ -350,19 +382,24 @@ changing it changes the dependency graph and update identity.
 
 Do not construct dependency graphs dynamically inside `update()`.
 
-### 8. Foreign Keys Belong To The Storage Contract
+### 8. Foreign Keys Belong To SQLAlchemy And Alembic
 
 For new code, model foreign keys on the `PlatformTimeIndexMetaData` storage
-class or route the storage-contract work to the MetaTable skill. When a
-DataNode storage table needs a platform-managed FK, use
-`MetaTableForeignKey(TargetModel, column=...)` on the storage class. Do not use
-`ForeignKey(Target.__table__.c.uid)`, table fullnames, or explicit target UID
-maps in DataNode examples.
+class, or route the storage work to the MetaTable skill. When a DataNode storage
+table needs a platform-managed FK, use normal SQLAlchemy `ForeignKey(...)` /
+`ForeignKeyConstraint(...)` metadata on the storage class. Prefer
+project-prefixed SQLAlchemy table names for explicit FK string targets so
+projects sharing one schema do not collide. Generate those names with
+`schema_table_name(project_or_app, concept)` from `mainsequence.meta_tables`.
 
-Registration of the storage class follows the MetaTable lifecycle:
-`register()` recursively registers unresolved FK target model classes, uses the
-local process registry keyed by `storage_hash`, and writes the target
-`MetaTable.uid` into the FK contract.
+Do not ask users to put FK target `MetaTable.uid` values into DataNode config or
+MetaTable registration contracts. Alembic, SQLAlchemy, and the database own FK
+DDL and physical FK constraint names.
+
+Registration of the storage class follows the MetaTable migration lifecycle.
+The migration provider reserves the MetaTable rows, Alembic renders/applies FK
+DDL from SQLAlchemy metadata, and catalog finalization refreshes the MetaTable
+binding after upgrade.
 
 Do not add DataNode configuration fields just to mutate storage metadata.
 
@@ -370,6 +407,10 @@ Do not add DataNode configuration fields just to mutate storage metadata.
 
 Production-quality table identifiers, descriptions, labels, column docs, and
 foreign-key metadata belong to the storage class/MetaTable registration path.
+Prefix explicit table identifiers, explicit physical table names, and Alembic
+version table names with the project or package name rather than using bare
+names that can collide across projects. Use `schema_table_name(...)` for
+authored SQLAlchemy table names, including DataNode storage tables.
 
 Do not put schema or published table metadata on the DataNode configuration.
 
@@ -379,11 +420,13 @@ When reviewing an existing DataNode, look for:
 
 - output storage contract hidden in `DataNodeConfiguration`
 - missing `__metatable_description__` on the storage table
+- storage columns without `mapped_column(info={"label": ..., "description": ...})`
 - dependency storage table passed as an ad hoc constructor argument
 - schema or published table metadata hidden in DataNode configuration
 - `test_node=True`
 - missing explicit `storage_table`
-- accidental storage registration inside the DataNode
+- manual pre-registration of the output `storage_table` when no returned
+  metadata object is needed
 - wrong split between hashed config fields and non-config class/runtime values
 - misuse of `hash_namespace`
 - non-incremental `update()` behavior
@@ -397,10 +440,12 @@ When reviewing an existing DataNode, look for:
 Do not claim success until you have checked:
 
 - the relevant docs were read first
-- storage is a registered `PlatformTimeIndexMetaData` class
+- output storage is a `PlatformTimeIndexMetaData` class that the SDK can register
 - storage has an intention-rich `__metatable_description__`
+- every storage column has an intention-rich `info.description`
 - the DataNode constructor requires `storage_table`
-- dependency storage-table references live in config and are registered
+- dependency storage-table references live in config and rely on SDK
+  registration during config serialization
 - config fields are updater-scoped by default
 - no removed hash metadata markers remain
 - no `test_node` usage remains
