@@ -24,7 +24,7 @@ Two things make that shape non-viable against the installed dependencies:
   stale module path. The current export is `from msm.data_nodes import ...`.
 
 ms-markets (`msm`) now uses a **storage-first** pattern (its own ADR 0017): a SQLAlchemy
-`PlatformTimeIndexMetaData` storage class is the single source of truth for a table's identity,
+`PlatformTimeIndexMetaTable` storage class is the single source of truth for a table's identity,
 columns, dtypes, index, and the asset foreign key. The DataNode binds to that storage class and only
 produces the update frame. The reference implementation and the
 `ms_markets/assets/asset_indexed_data_nodes` skill document this contract.
@@ -67,7 +67,7 @@ calls it before building the node.
 
 ## Why these specific choices
 
-- **`MarketsTimeIndexMetaTableMixin, MarketsBase`, not raw `PlatformTimeIndexMetaData`.** The repo's
+- **`MarketsTimeIndexMetaTableMixin, MarketsBase`, not raw `PlatformTimeIndexMetaTable`.** The repo's
   own tables use the `msm.base` bases; the time-index sibling is the asset-indexed variant.
 - **Per-frequency identity via a factory.** The kline and trade-time tables share one column shape,
   so `MarketsTimeIndexMetaTableMixin` derives the physical table name from the shape and identical

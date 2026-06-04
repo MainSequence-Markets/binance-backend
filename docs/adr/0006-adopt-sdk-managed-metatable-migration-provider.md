@@ -12,7 +12,7 @@ This project builds on **ms-markets (`msm`)**, which builds on **mainsequence-sd
 - `mainsequence` 4.1.x → **4.2.1**
 - `ms-markets` 0.0.18 → **0.0.26**
 
-That upgrade changed how MetaTables (including DataNode `PlatformTimeIndexMetaData` storage tables
+That upgrade changed how MetaTables (including DataNode `PlatformTimeIndexMetaTable` storage tables
 and project sidecar tables) get registered, and it breaks the approach ADR 0005 took. The change is
 verified against the installed packages.
 

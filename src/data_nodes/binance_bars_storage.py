@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Storage-first ``PlatformTimeIndexMetaData`` declarations for Binance bar DataNodes.
+"""Storage-first ``PlatformTimeIndexMetaTable`` declarations for Binance bar DataNodes.
 
 Each class is the single source of truth for one bar table's column schema, dtypes,
 descriptions, time index, and identity. The DataNodes in ``binance_bars.py`` bind to these

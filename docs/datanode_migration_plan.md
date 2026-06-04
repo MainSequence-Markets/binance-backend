@@ -4,7 +4,7 @@
 > mainsequence-sdk (`mainsequence`) directly. The layering is:
 >
 > ```
-> mainsequence  (mainsequence-sdk)  ── low-level: meta_tables, client, PlatformTimeIndexMetaData …
+> mainsequence  (mainsequence-sdk)  ── low-level: meta_tables, client, PlatformTimeIndexMetaTable …
 >      ▲
 > msm           (ms-markets)        ── domain layer: AssetIndexedDataNode, MarketsBase/…MetaTableMixin,
 >      ▲                                Asset, AssetCategory, models, repositories
@@ -119,7 +119,7 @@ class MyBarsStorage(MarketsTimeIndexMetaTableMixin, MarketsBase):
 The schema (columns, dtypes, `info` labels/descriptions) and identity live **here** — not on the
 node, not on the configuration. There is **no** `TableMetaData`/`ColumnMetaData` hand-construction
 anymore. (`MarketsTimeIndexMetaTableMixin` is ms-markets' wrapper over the SDK primitive
-`PlatformTimeIndexMetaData`; the author uses the ms-markets class. For a non-time-indexed managed
+`PlatformTimeIndexMetaTable`; the author uses the ms-markets class. For a non-time-indexed managed
 table, use `MarketsMetaTableMixin, MarketsBase` instead and omit `time_index`/`__index_names__`.)
 
 > *Example (this repo):* binance-connectors already declares a managed table this way in
@@ -187,7 +187,7 @@ frame attached via `set_frame()`. The bars build their frame inside `update()`, 
   `update(self)` (no `update_statistics` arg — it reads `self.update_statistics`),
   `run(self, debug_mode=True, *, update_tree=True, force_update=False, …)`, and asset-scoping helpers.
 - *(Lineage, not an author concern:)* under the hood ms-markets sits on
-  `mainsequence.meta_tables` (the SDK), whose `DataNode`/`PlatformTimeIndexMetaData` the ms-markets
+  `mainsequence.meta_tables` (the SDK), whose `DataNode`/`PlatformTimeIndexMetaTable` the ms-markets
   classes wrap, and which performs registration on build/run. The author never imports those.
 
 ## A3. Reading another node's table (only if your node has dependencies)
