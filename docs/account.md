@@ -61,10 +61,14 @@ account register --api-key "<key>" --account-family spot
 account register --api-key "<key1>" --api-key "<key2>" --account-family usdm-future
 ```
 
-## Open item: balance → asset mapping
+## Balance → asset mapping
 
-Holdings rows are keyed by `asset_identifier` = `Asset.unique_identifier`. Mapping a Binance balance
-asset (e.g. `BTC`) to a registered ms-markets asset is an explicit hook
-(`services._resolve_asset_identifier`) that currently returns `None` (skip) so registration never
-emits rows for unregistered assets. Implementing that mapping (resolve to a registered asset; skip or
-warn on unknown assets) is the remaining ADR 0007 follow-up before holdings rows are written.
+Holdings rows are keyed by `asset_identifier` = `Asset.unique_identifier`. A Binance balance is
+per-currency (`BTC`, `USDT`), so each balance maps to the project's **currency** asset, built with the
+same identifier builders the asset-registration code uses — `<SYMBOL>__BINANCE` for spot,
+`<SYMBOL>__BINANCE_FUTURES` for USD-M (`services.binance_asset_to_currency_identifier`). The candidate
+is then **verified against the catalog** (a batched `Asset` lookup): a holdings row is emitted only
+when that asset is actually registered. Unknown assets are **skipped and logged**, never fabricated —
+so register the relevant assets first (`register-asset` / `register-top-market-cap-assets`) and the
+balances you hold then resolve. Quantities are stored as positive magnitudes with the sign carried by
+`direction` (1 long / -1 short), per the holdings storage contract.

@@ -1,6 +1,6 @@
 # ADR 0007: Binance Account Registration And Holdings Snapshots
 
-Status: Accepted (implemented offline; balance→asset mapping + live apply pending)
+Status: Accepted (implemented offline; live apply pending)
 
 Date: 2026-06-02
 
@@ -189,29 +189,31 @@ holdings path / `raw_account_payload`, not as current-metadata columns.
   `X-MBX-APIKEY`, `read_binance_account(...)` for spot (`/api/v3/account`) and USD-M
   (`/fapi/v2/account`), balance parsing, payload stripping. Secret read from env only
   (`resolve_api_secret`).
-- [x] **T5 — Registration service** (done, with one open hook). `register_binance_account(...)`:
+- [x] **T5 — Registration service** (done). `register_binance_account(...)`:
   attach-only runtime, `Account.upsert`, detail `upsert_model`, holdings snapshot via
-  `build_account_holdings_frame` + `AccountHoldings.set_frame().run(...)`. **Open:** the Binance
-  balance → `Asset.unique_identifier` mapping (`_resolve_asset_identifier`) is a stub returning `None`
-  (skip) so no rows are emitted for unregistered assets; implementing the real mapping is the
-  remaining follow-up.
+  `build_account_holdings_frame` + `AccountHoldings.set_frame().run(...)`. The Binance balance →
+  `Asset.unique_identifier` mapping is implemented (`binance_asset_to_currency_identifier` builds the
+  per-family currency identifier — `<SYMBOL>__BINANCE` / `<SYMBOL>__BINANCE_FUTURES` — then
+  `_holdings_positions` verifies each candidate against the catalog and emits a row only for
+  registered assets; unknown assets are skipped and logged, never fabricated). Quantities are positive
+  magnitudes with sign in `direction` (1/-1).
 - [x] **T6 — CLI endpoint** (done). `account register --api-key <KEY>` (repeatable),
   `--account-family`, `--is-paper` in `src/cli/main.py` + `src/cli/account_entry.py` + `pyproject`
   script. Output never includes secrets. Args parse-verified.
 - [x] **T7 — Tests** (done, offline). `tests/test_account_identity.py`: identity scheme, detail-table
-  PK/FK/columns/distinctness, signing determinism, balance parsing, secret resolution (19 tests). The
-  auth-gated `register_binance_account` end-to-end path is not unit-tested (needs a live backend).
+  PK/FK/columns/distinctness, signing determinism, balance parsing, secret resolution, and the
+  balance→asset mapping (currency-identifier builder + registered-only filtering + sign/direction)
+  (24 tests). The auth-gated `register_binance_account` end-to-end path is not unit-tested (needs a
+  live backend).
 - [x] **T8 — Docs** (done). `docs/account.md` (contract, migrate-first prerequisite, secret handling,
-  the open balance-mapping item); this ADR linked from `docs/adr/index.md`.
+  balance→asset mapping); this ADR linked from `docs/adr/index.md`.
 
 ### Remaining (not code-complete)
 
-- The **balance → `Asset.unique_identifier` mapping** (`services._resolve_asset_identifier`) — until
-  implemented, holdings snapshots write zero rows (the account + detail upsert still happen).
 - The **live apply + run** (auth-gated): `mainsequence migrations upgrade --provider
   migrations:migration --to head`, then an authenticated `account register` against a real read-only
-  key + data source, verifying the account/detail upsert and a holdings snapshot, and idempotent
-  re-run.
+  key + data source, verifying the account/detail upsert and a holdings snapshot (with registered
+  assets present so rows are emitted), and an idempotent re-run.
 
 ## Scope
 

@@ -22,6 +22,7 @@ import datetime as dt
 import hashlib
 import hmac
 import json
+import logging
 import os
 import time
 import urllib.parse
@@ -43,6 +44,8 @@ from . import (
     build_account_unique_identifier,
     normalize_account_family,
 )
+
+logger = logging.getLogger(__name__)
 
 # Env var holding the Binance API secret. For multiple accounts, a per-fingerprint variant
 # (``BINANCE_API_SECRET__<fingerprint>``) is checked first, then the shared fallback.
@@ -287,7 +290,7 @@ def register_binance_account(
 
     # (2) snapshot holdings keyed by (time_index, account_uid, asset_identifier).
     holdings_set = AccountHoldingsSet.upsert(account_uid=account.uid, time_index=when)
-    rows = _holdings_positions(snapshot.balances)
+    rows = _holdings_positions(snapshot.balances, family)
     holdings_written = 0
     if rows:
         frame = build_account_holdings_frame(
@@ -314,45 +317,114 @@ def register_binance_account(
     )
 
 
-def _holdings_positions(balances: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """Map Binance balances to AccountHoldings position rows.
+def binance_asset_to_currency_identifier(binance_asset: str, account_family: str) -> str:
+    """Pure: a Binance balance symbol → this project's currency ``Asset.unique_identifier`` candidate.
 
-    The holdings frame is keyed by ``asset_identifier`` = ``Asset.unique_identifier``. The mapping
-    from a Binance balance asset (e.g. ``BTC``) to a registered ms-markets asset identifier is a
-    project decision deferred to T5 follow-up; for now the raw Binance asset symbol is carried in
-    ``extra_details`` so nothing is lost, and the asset_identifier mapping hook is explicit.
+    A Binance *balance* is per-currency (``BTC``, ``USDT``), so it maps to the project's currency
+    asset, not a trading pair. Reuses the same identifier builders the asset-registration code uses
+    (``<SYMBOL>__BINANCE`` for spot, ``<SYMBOL>__BINANCE_FUTURES`` for USD-M), so a balance and its
+    registered asset always agree. This only *builds* the candidate; it does not assert the asset is
+    registered — ``_fetch_registered_identifiers`` does that.
     """
 
+    family = normalize_account_family(account_family)
+    symbol = str(binance_asset).strip().upper()
+    if not symbol:
+        raise ValueError("binance_asset must be a non-empty symbol.")
+    if family == BINANCE_SPOT_ACCOUNT_FAMILY:
+        from ..assets.binance_spot import build_currency_unique_identifier
+
+        return build_currency_unique_identifier(symbol)
+    from ..assets.binance_usdm_futures import build_futures_currency_unique_identifier
+
+    return build_futures_currency_unique_identifier(symbol)
+
+
+def _fetch_registered_identifiers(candidate_identifiers: set[str]) -> set[str]:
+    """Return the subset of ``candidate_identifiers`` that exist in the ms-markets asset catalog.
+
+    Uses the same batched lookup idiom the asset code uses
+    (``search_model(..., in_filters={"unique_identifier": [...]})``). Relies on a markets runtime
+    already being attached by the caller (``Asset._active_context()`` self-resolves it).
+    """
+
+    candidates = sorted({c for c in candidate_identifiers if c})
+    if not candidates:
+        return set()
+
+    from msm.api.assets import Asset
+    from msm.api.base import operation_result_rows
+    from msm.repositories.crud import search_model
+
+    result = search_model(
+        Asset._active_context(),
+        model=Asset.__table__,
+        in_filters={"unique_identifier": candidates},
+        limit=max(500, len(candidates)),
+    )
+    return {
+        Asset.model_validate(row).unique_identifier for row in operation_result_rows(result)
+    }
+
+
+def _holdings_positions(
+    balances: Sequence[Mapping[str, Any]],
+    account_family: str,
+    *,
+    registered_identifiers: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Map Binance balances to ``AccountHoldings`` position rows, resolving + verifying assets.
+
+    Each balance symbol is turned into a currency ``Asset.unique_identifier`` candidate and kept
+    only if that asset is actually registered (resolve + verify, never fabricate). Quantities are
+    emitted as positive magnitudes with the sign carried by ``direction`` (1 long / -1 short), per
+    the holdings storage contract. Unregistered assets are skipped and logged once.
+
+    ``registered_identifiers`` may be injected (set of known ``unique_identifier``s) to make this
+    testable offline; when ``None`` the catalog is queried via ``_fetch_registered_identifiers``.
+    """
+
+    family = normalize_account_family(account_family)
+    candidates = {
+        bal["asset"]: binance_asset_to_currency_identifier(bal["asset"], family) for bal in balances
+    }
+    if registered_identifiers is None:
+        registered_identifiers = _fetch_registered_identifiers(set(candidates.values()))
+
     positions: list[dict[str, Any]] = []
+    skipped: list[str] = []
     for bal in balances:
-        asset_identifier = _resolve_asset_identifier(bal["asset"])
-        if asset_identifier is None:
+        identifier = candidates[bal["asset"]]
+        if identifier not in registered_identifiers:
+            skipped.append(bal["asset"])
+            continue
+        quantity = float(bal["quantity"])
+        if quantity == 0:
             continue
         positions.append(
             {
-                "asset_identifier": asset_identifier,
-                "quantity": float(bal["quantity"]),
+                "asset_identifier": identifier,
+                "quantity": abs(quantity),
+                "direction": 1 if quantity > 0 else -1,
                 "extra_details": {"binance_asset": bal["asset"]},
             }
         )
+
+    if skipped:
+        logger.warning(
+            "Skipping %d Binance balance(s) with no registered ms-markets asset "
+            "(register the asset first): %s",
+            len(skipped),
+            ", ".join(sorted(skipped)),
+        )
     return positions
-
-
-def _resolve_asset_identifier(binance_asset: str) -> str | None:
-    """Resolve a Binance balance asset symbol to a registered ``Asset.unique_identifier``.
-
-    Placeholder hook (ADR 0007 open item): the real mapping must resolve to a registered ms-markets
-    asset and skip/warn on unknown assets rather than fabricate. Returns ``None`` to skip until the
-    mapping policy is implemented, so registration never emits rows for unregistered assets.
-    """
-
-    return None
 
 
 __all__ = [
     "BINANCE_API_SECRET_ENV",
     "AccountRegistrationResult",
     "BinanceAccountSnapshot",
+    "binance_asset_to_currency_identifier",
     "read_binance_account",
     "register_binance_account",
     "resolve_api_secret",

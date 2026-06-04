@@ -186,5 +186,62 @@ class SignedClientAndParsingTests(unittest.TestCase):
             services.resolve_api_secret("X", env={})
 
 
+class HoldingsAssetMappingTests(unittest.TestCase):
+    """ADR 0007 T5 follow-up: Binance balance -> registered Asset.unique_identifier mapping."""
+
+    def test_currency_identifier_uses_project_builders_per_family(self) -> None:
+        from src.account.services import binance_asset_to_currency_identifier
+
+        self.assertEqual(binance_asset_to_currency_identifier("BTC", "spot"), "BTC__BINANCE")
+        # symbol is upper-cased and family is normalized
+        self.assertEqual(binance_asset_to_currency_identifier("usdt", " SPOT "), "USDT__BINANCE")
+        self.assertEqual(
+            binance_asset_to_currency_identifier("USDT", "usdm_futures"), "USDT__BINANCE_FUTURES"
+        )
+
+    def test_currency_identifier_rejects_empty_symbol(self) -> None:
+        from src.account.services import binance_asset_to_currency_identifier
+
+        with self.assertRaises(ValueError):
+            binance_asset_to_currency_identifier("  ", "spot")
+
+    def test_positions_emitted_only_for_registered_assets(self) -> None:
+        from src.account.services import _holdings_positions
+
+        balances = [
+            {"asset": "BTC", "quantity": 2.0},
+            {"asset": "DOGE", "quantity": 5.0},  # not registered -> skipped
+        ]
+        positions = _holdings_positions(
+            balances, "spot", registered_identifiers={"BTC__BINANCE"}
+        )
+        self.assertEqual(len(positions), 1)
+        self.assertEqual(positions[0]["asset_identifier"], "BTC__BINANCE")
+        self.assertEqual(positions[0]["quantity"], 2.0)
+        self.assertEqual(positions[0]["direction"], 1)
+        self.assertEqual(positions[0]["extra_details"], {"binance_asset": "BTC"})
+
+    def test_positions_carry_sign_in_direction_and_positive_quantity(self) -> None:
+        from src.account.services import _holdings_positions
+
+        positions = _holdings_positions(
+            [{"asset": "USDT", "quantity": -3.0}],
+            "usdm_futures",
+            registered_identifiers={"USDT__BINANCE_FUTURES"},
+        )
+        self.assertEqual(len(positions), 1)
+        self.assertEqual(positions[0]["asset_identifier"], "USDT__BINANCE_FUTURES")
+        self.assertEqual(positions[0]["quantity"], 3.0)
+        self.assertEqual(positions[0]["direction"], -1)
+
+    def test_no_registered_assets_yields_no_positions(self) -> None:
+        from src.account.services import _holdings_positions
+
+        positions = _holdings_positions(
+            [{"asset": "BTC", "quantity": 2.0}], "spot", registered_identifiers=set()
+        )
+        self.assertEqual(positions, [])
+
+
 if __name__ == "__main__":
     unittest.main()
