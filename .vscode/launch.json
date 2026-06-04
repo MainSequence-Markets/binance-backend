@@ -143,6 +143,56 @@
         "PYTHONPATH": "${workspaceFolder}"
       },
       "justMyCode": false
+    },
+    {
+      "name": "migrations: current (binance-connectors provider)",
+      "type": "python",
+      "request": "launch",
+      "module": "mainsequence",
+      "args": ["migrations", "current", "--provider", "migrations:migration"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      },
+      "justMyCode": false
+    },
+    {
+      "name": "migrations: revision --autogenerate (binance-connectors provider)",
+      "type": "python",
+      "request": "launch",
+      "module": "mainsequence",
+      "args": [
+        "migrations",
+        "revision",
+        "--provider",
+        "migrations:migration",
+        "--message",
+        "binance connectors metatables",
+        "--autogenerate"
+      ],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      },
+      "justMyCode": false
+    },
+    {
+      "name": "migrations: upgrade head (binance-connectors provider)",
+      "type": "python",
+      "request": "launch",
+      "module": "mainsequence",
+      "args": ["migrations", "upgrade", "head", "--provider", "migrations:migration"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      },
+      "justMyCode": false
     }
   ]
 }
