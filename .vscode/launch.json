@@ -145,7 +145,7 @@
       "justMyCode": false
     },
     {
-      "name": "migrations: current (binance-connectors provider)",
+      "name": "migrations: current",
       "type": "python",
       "request": "launch",
       "module": "mainsequence",
@@ -159,19 +159,11 @@
       "justMyCode": false
     },
     {
-      "name": "migrations: revision --autogenerate (binance-connectors provider)",
+      "name": "migrations: revision",
       "type": "python",
       "request": "launch",
       "module": "mainsequence",
-      "args": [
-        "migrations",
-        "revision",
-        "--provider",
-        "migrations:migration",
-        "--message",
-        "binance connectors metatables",
-        "--autogenerate"
-      ],
+      "args": ["migrations", "revision", "--provider", "migrations:migration"],
       "console": "integratedTerminal",
       "cwd": "${workspaceFolder}",
       "envFile": "${workspaceFolder}/.env",
@@ -181,11 +173,11 @@
       "justMyCode": false
     },
     {
-      "name": "migrations: upgrade head (binance-connectors provider)",
+      "name": "migrations: upgrade",
       "type": "python",
       "request": "launch",
       "module": "mainsequence",
-      "args": ["migrations", "upgrade", "head", "--provider", "migrations:migration"],
+      "args": ["migrations", "upgrade", "--provider", "migrations:migration", "head"],
       "console": "integratedTerminal",
       "cwd": "${workspaceFolder}",
       "envFile": "${workspaceFolder}/.env",
