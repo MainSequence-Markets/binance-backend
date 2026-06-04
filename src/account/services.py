@@ -51,6 +51,11 @@ logger = logging.getLogger(__name__)
 # (``BINANCE_API_SECRET__<fingerprint>``) is checked first, then the shared fallback.
 BINANCE_API_SECRET_ENV = "BINANCE_API_SECRET"
 
+# Env var holding the default Binance API **key**, used when none is passed on the CLI. Mirrors the
+# secret's naming (``BINANCE_API_SECRET``). Unlike the secret, the key is not sensitive to log/store
+# beyond fingerprinting, so a CLI flag is also accepted.
+BINANCE_API_KEY_ENV = "BINANCE_API_KEY"
+
 # Authenticated account endpoints per family.
 _ACCOUNT_ENDPOINT = {
     BINANCE_SPOT_ACCOUNT_FAMILY: (BINANCE_SPOT_API_ROOT_URL, "/api/v3/account"),
@@ -69,6 +74,28 @@ class BinanceAccountSnapshot:
     api_key_fingerprint: str
     balances: list[dict[str, Any]]  # [{asset, quantity}, ...] with non-zero total
     raw_payload: dict[str, Any]     # full response sans balances/positions
+
+
+def resolve_api_keys(
+    api_keys: Sequence[str] | None, *, env: Mapping[str, str] | None = None
+) -> list[str]:
+    """Return the Binance API key(s) to register.
+
+    Uses the explicitly supplied ``api_keys`` when any are non-empty; otherwise falls back to the
+    ``BINANCE_API_KEY`` environment variable (mirroring how the secret is read from the env). Raises
+    ``ValueError`` when neither is available.
+    """
+
+    environ = os.environ if env is None else env
+    keys = [k.strip() for k in (api_keys or []) if k and k.strip()]
+    if keys:
+        return keys
+    env_key = (environ.get(BINANCE_API_KEY_ENV) or "").strip()
+    if env_key:
+        return [env_key]
+    raise ValueError(
+        f"No Binance API key provided. Pass --api-key or set {BINANCE_API_KEY_ENV} in the environment."
+    )
 
 
 def resolve_api_secret(api_key: str, *, env: Mapping[str, str] | None = None) -> str:
@@ -421,11 +448,13 @@ def _holdings_positions(
 
 
 __all__ = [
+    "BINANCE_API_KEY_ENV",
     "BINANCE_API_SECRET_ENV",
     "AccountRegistrationResult",
     "BinanceAccountSnapshot",
     "binance_asset_to_currency_identifier",
     "read_binance_account",
     "register_binance_account",
+    "resolve_api_keys",
     "resolve_api_secret",
 ]

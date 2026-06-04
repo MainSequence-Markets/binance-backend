@@ -186,6 +186,38 @@ class SignedClientAndParsingTests(unittest.TestCase):
             services.resolve_api_secret("X", env={})
 
 
+class ApiKeyResolutionTests(unittest.TestCase):
+    """`account register` defaults to the BINANCE_API_KEY env var when no --api-key is passed."""
+
+    def test_explicit_keys_take_precedence_over_env(self) -> None:
+        from src.account.services import resolve_api_keys
+
+        self.assertEqual(
+            resolve_api_keys(["A", "B"], env={"BINANCE_API_KEY": "ENVKEY"}), ["A", "B"]
+        )
+
+    def test_falls_back_to_env_when_no_keys_given(self) -> None:
+        from src.account.services import resolve_api_keys
+
+        self.assertEqual(resolve_api_keys(None, env={"BINANCE_API_KEY": "ENVKEY"}), ["ENVKEY"])
+        self.assertEqual(resolve_api_keys([], env={"BINANCE_API_KEY": "ENVKEY"}), ["ENVKEY"])
+
+    def test_whitespace_is_stripped_from_both_sources(self) -> None:
+        from src.account.services import resolve_api_keys
+
+        self.assertEqual(resolve_api_keys(["  A  "], env={}), ["A"])
+        self.assertEqual(resolve_api_keys(None, env={"BINANCE_API_KEY": "  ENVKEY  "}), ["ENVKEY"])
+
+    def test_errors_when_no_key_anywhere(self) -> None:
+        from src.account.services import resolve_api_keys
+
+        with self.assertRaises(ValueError):
+            resolve_api_keys(None, env={})
+        # whitespace-only flag is dropped, then env is empty -> error
+        with self.assertRaises(ValueError):
+            resolve_api_keys(["   "], env={})
+
+
 class HoldingsAssetMappingTests(unittest.TestCase):
     """ADR 0007 T5 follow-up: Binance balance -> registered Asset.unique_identifier mapping."""
 

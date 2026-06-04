@@ -17,7 +17,8 @@ mirroring the asset pattern (one-to-one `AccountTable` detail tables, like
   balances are holdings, not columns here.
 - `src/account/services.py` — the signed Binance client (`read_binance_account`) and the registration
   service (`register_binance_account`).
-- CLI: `account register --api-key <KEY>` (repeatable).
+- CLI: `account register --api-key <KEY>` (repeatable; defaults to the `BINANCE_API_KEY` env var when
+  omitted).
 
 ## Registration contract
 
@@ -53,12 +54,20 @@ If the tables are not migrated, registration fails with `CatalogBootstrapError` 
   - `BINANCE_API_SECRET` (shared fallback),
   where `<fingerprint>` is `sha256(api_key)[:16]`.
 - The API key is acceptable on the CLI but is only fingerprinted for identity; it is not stored raw.
+  When `--api-key` is omitted it defaults to the `BINANCE_API_KEY` environment variable (mirroring the
+  secret's naming); pass `--api-key` (repeatably) to override or to register several accounts at once.
 
 ```bash
+# Default both credentials from the environment (no key on the command line):
+export BINANCE_API_KEY="<key>"
 export BINANCE_API_SECRET="<secret>"
+account register --account-family spot
+
+# Or pass the key explicitly (secret still from the env):
 account register --api-key "<key>" --account-family spot
-# multiple accounts:
-account register --api-key "<key1>" --api-key "<key2>" --account-family usdm-future
+
+# Multiple accounts (each key needs its own BINANCE_API_SECRET__<fingerprint>):
+account register --api-key "<key1>" --api-key "<key2>" --account-family usdm_futures
 ```
 
 ## Balance → asset mapping

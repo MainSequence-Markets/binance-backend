@@ -222,17 +222,20 @@ def build_parser() -> argparse.ArgumentParser:
         "register",
         help=(
             "Register one or more Binance accounts from API keys and snapshot holdings. "
-            "The API secret is read from the environment (BINANCE_API_SECRET or "
-            "BINANCE_API_SECRET__<fingerprint>), never passed as a flag."
+            "API keys may be passed with --api-key or defaulted from the BINANCE_API_KEY "
+            "environment variable. The API secret is read from the environment "
+            "(BINANCE_API_SECRET or BINANCE_API_SECRET__<fingerprint>), never passed as a flag."
         ),
     )
     account_register_parser.add_argument(
         "--api-key",
         dest="api_keys",
         action="append",
-        required=True,
         metavar="KEY",
-        help="Binance API key. Repeat the flag to register multiple accounts.",
+        help=(
+            "Binance API key. Repeat the flag to register multiple accounts. "
+            "If omitted, defaults to the BINANCE_API_KEY environment variable."
+        ),
     )
     account_register_parser.add_argument(
         "--account-family",
@@ -308,11 +311,16 @@ def _run_ohlc_bars_datanode(args: argparse.Namespace) -> int:
 
 
 def _run_account_register(args: argparse.Namespace) -> int:
-    from ..account.services import register_binance_account
+    from ..account.services import register_binance_account, resolve_api_keys
+
+    try:
+        api_keys = resolve_api_keys(args.api_keys)
+    except ValueError as exc:
+        raise CliError(str(exc), exit_code=2) from exc
 
     results = []
     try:
-        for api_key in args.api_keys:
+        for api_key in api_keys:
             result = register_binance_account(
                 account_family=args.account_family,
                 api_key=api_key,
