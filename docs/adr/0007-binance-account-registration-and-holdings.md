@@ -1,6 +1,6 @@
 # ADR 0007: Binance Account Registration And Holdings Snapshots
 
-Status: Proposed
+Status: Accepted (implemented offline; balance→asset mapping + live apply pending)
 
 Date: 2026-06-02
 
@@ -175,31 +175,43 @@ holdings path / `raw_account_payload`, not as current-metadata columns.
   `<sha256(api_key)[:16]><family-suffix>` (e.g. `…__BINANCE` / `…__BINANCE_FUTURES`), reusing the
   project's existing venue/suffix settings. Hashes the public **key**, never the secret; identity does
   not leak the key. Covered by `tests/test_account_identity.py` (11 tests).
-- [ ] **T2 — Detail MetaTables.** `src/account/binance_account_details.py`:
-  `BinanceSpotAccountDetails` + `BinanceFuturesAccountDetail` (`MarketsMetaTableMixin, MarketsBase`;
-  `account_uid` PK+FK to `AccountTable.uid`, `ondelete="CASCADE"`). Reuse the project namespace
-  (`PROJECT_NAMESPACE`) and the existing FK-name helper convention. **The exact columns are specified
-  in the "Detail MetaTable schemas (T2)" section below.**
-- [ ] **T3 — Register the detail tables in the SDK migration provider.** Add both tables to
-  `migrations/__init__.py` `metatable_models`; generate + apply a migration
-  (`mainsequence migrations revision --provider migrations:migration --autogenerate ...` then
-  `upgrade ... --to head`). (Auth + data source required.)
-- [ ] **T4 — Signed Binance client.** A helper in `src/account/services.py` (or
-  `src/account/binance_signed_http.py`) doing HMAC-SHA256 signing + `X-MBX-APIKEY`, reading spot
-  (`/api/v3/account`) and USD-M (`/fapi/v2/account`) balances. Secret read from env only.
-- [ ] **T5 — Registration service.** `register_binance_account(...)` implementing the two-step
-  contract: attach the markets runtime (Account + AccountGroup + AccountHoldingsStorage + asset
-  tables) attach-only per ADR 0006; `Account.upsert`; detail upsert; holdings snapshot via
-  `build_account_holdings_frame` + `AccountHoldings.set_frame().run(...)`. Map Binance balance assets
-  to registered `Asset.unique_identifier` (skip/– or warn on unknown assets; do not fabricate).
-- [ ] **T6 — CLI endpoint.** `account register --api-key <KEY>` (repeatable) in `src/cli/main.py` +
-  `src/cli/account_entry.py`; emit resolved account `unique_identifier`/`uid`, detail-row status, and
-  the holdings snapshot summary (no secrets in output).
-- [ ] **T7 — Tests.** Detail-table contract (PK=account_uid, FK→AccountTable.uid, columns); identity
-  scheme; balance→positions mapping; CLI arg parsing; signing helper (signature determinism with a
-  fixed secret, secret never in output). Mock the Binance HTTP + ms-markets writes (offline).
-- [ ] **T8 — Docs.** `docs/account.md`; link this ADR from `docs/adr/index.md`; note the migrate-first
-  requirement and the env-based secret handling.
+- [x] **T2 — Detail MetaTables** (done). `src/account/binance_account_details.py`:
+  `BinanceSpotAccountDetails` + `BinanceFuturesAccountDetail`, `account_uid` PK+FK to
+  `AccountTable.uid` (plain auto-named `ForeignKey`, `ondelete="CASCADE"`), `markets_table_args` +
+  `Index(None, ...)`, columns per the schema section. Build-verified (distinct tables, FK →
+  `ms_markets__account.uid`).
+- [x] **T3 — Register the detail tables in the SDK migration provider** (provider updated; apply
+  pending auth). Both tables added to `migrations/__init__.py` `_project_metatable_models()` (provider
+  now lists 20 models). Running `mainsequence migrations revision --provider migrations:migration
+  --autogenerate ...` then `upgrade ... --to head` is the operator step (auth + data source) — not run
+  here.
+- [x] **T4 — Signed Binance client** (done). `src/account/services.py`: HMAC-SHA256 signing +
+  `X-MBX-APIKEY`, `read_binance_account(...)` for spot (`/api/v3/account`) and USD-M
+  (`/fapi/v2/account`), balance parsing, payload stripping. Secret read from env only
+  (`resolve_api_secret`).
+- [x] **T5 — Registration service** (done, with one open hook). `register_binance_account(...)`:
+  attach-only runtime, `Account.upsert`, detail `upsert_model`, holdings snapshot via
+  `build_account_holdings_frame` + `AccountHoldings.set_frame().run(...)`. **Open:** the Binance
+  balance → `Asset.unique_identifier` mapping (`_resolve_asset_identifier`) is a stub returning `None`
+  (skip) so no rows are emitted for unregistered assets; implementing the real mapping is the
+  remaining follow-up.
+- [x] **T6 — CLI endpoint** (done). `account register --api-key <KEY>` (repeatable),
+  `--account-family`, `--is-paper` in `src/cli/main.py` + `src/cli/account_entry.py` + `pyproject`
+  script. Output never includes secrets. Args parse-verified.
+- [x] **T7 — Tests** (done, offline). `tests/test_account_identity.py`: identity scheme, detail-table
+  PK/FK/columns/distinctness, signing determinism, balance parsing, secret resolution (19 tests). The
+  auth-gated `register_binance_account` end-to-end path is not unit-tested (needs a live backend).
+- [x] **T8 — Docs** (done). `docs/account.md` (contract, migrate-first prerequisite, secret handling,
+  the open balance-mapping item); this ADR linked from `docs/adr/index.md`.
+
+### Remaining (not code-complete)
+
+- The **balance → `Asset.unique_identifier` mapping** (`services._resolve_asset_identifier`) — until
+  implemented, holdings snapshots write zero rows (the account + detail upsert still happen).
+- The **live apply + run** (auth-gated): `mainsequence migrations upgrade --provider
+  migrations:migration --to head`, then an authenticated `account register` against a real read-only
+  key + data source, verifying the account/detail upsert and a holdings snapshot, and idempotent
+  re-run.
 
 ## Scope
 

@@ -23,6 +23,10 @@ from ..registration.single_asset import (
     USDM_FUTURE_ASSET_CLASS as SINGLE_USDM_FUTURE_ASSET_CLASS,
     run_single_asset_registration,
 )
+from ..account import (
+    BINANCE_SPOT_ACCOUNT_FAMILY,
+    BINANCE_USDM_FUTURES_ACCOUNT_FAMILY,
+)
 from ..registration.top_market_cap import (
     SPOT_ASSET_CLASS,
     USDM_FUTURE_ASSET_CLASS,
@@ -208,6 +212,41 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ohlc_parser.set_defaults(handler=_run_ohlc_bars_datanode)
 
+    account_parser = subparsers.add_parser(
+        "account",
+        help="Register Binance accounts and snapshot their holdings into ms-markets.",
+    )
+    account_subparsers = account_parser.add_subparsers(dest="account_command", required=True)
+
+    account_register_parser = account_subparsers.add_parser(
+        "register",
+        help=(
+            "Register one or more Binance accounts from API keys and snapshot holdings. "
+            "The API secret is read from the environment (BINANCE_API_SECRET or "
+            "BINANCE_API_SECRET__<fingerprint>), never passed as a flag."
+        ),
+    )
+    account_register_parser.add_argument(
+        "--api-key",
+        dest="api_keys",
+        action="append",
+        required=True,
+        metavar="KEY",
+        help="Binance API key. Repeat the flag to register multiple accounts.",
+    )
+    account_register_parser.add_argument(
+        "--account-family",
+        choices=[BINANCE_SPOT_ACCOUNT_FAMILY, BINANCE_USDM_FUTURES_ACCOUNT_FAMILY],
+        default=BINANCE_SPOT_ACCOUNT_FAMILY,
+        help="Binance account family to read for each key.",
+    )
+    account_register_parser.add_argument(
+        "--is-paper",
+        action="store_true",
+        help="Mark the registered account as a paper account.",
+    )
+    account_register_parser.set_defaults(handler=_run_account_register)
+
     return parser
 
 
@@ -265,6 +304,31 @@ def _run_ohlc_bars_datanode(args: argparse.Namespace) -> int:
         run_ohlc_bars_datanode(request=request)
     except ValueError as exc:
         raise CliError(str(exc), exit_code=2) from exc
+    return 0
+
+
+def _run_account_register(args: argparse.Namespace) -> int:
+    from ..account.services import register_binance_account
+
+    results = []
+    try:
+        for api_key in args.api_keys:
+            result = register_binance_account(
+                account_family=args.account_family,
+                api_key=api_key,
+                is_paper=args.is_paper,
+            )
+            results.append(result)
+    except ValueError as exc:
+        raise CliError(str(exc), exit_code=2) from exc
+
+    for result in results:
+        # Never print the API key/secret; only the fingerprint-derived identity.
+        print(
+            f"Registered account {result.account_unique_identifier} "
+            f"(uid={result.account_uid}, family={result.account_family}, "
+            f"detail={result.detail_table}, holdings_rows={result.holdings_rows})"
+        )
     return 0
 
 

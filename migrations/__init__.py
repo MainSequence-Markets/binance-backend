@@ -25,6 +25,10 @@ from mainsequence.meta_tables.migrations import (
 )
 from msm.base import MARKETS_SCHEMA, MarketsBase, markets_identifier, markets_namespace
 
+from src.account.binance_account_details import (
+    BinanceFuturesAccountDetail,
+    BinanceSpotAccountDetails,
+)
 from src.assets.binance_asset_characteristics import BinanceAssetCharacteristicsTable
 from src.data_nodes.binance_bars_storage import binance_bars_storage_models
 from src.settings import PROJECT_NAMESPACE, PROJECT_NAMESPACE_SLUG
@@ -46,6 +50,8 @@ def _project_metatable_models() -> list[type]:
     return [
         *binance_bars_storage_models(),
         BinanceAssetCharacteristicsTable,
+        BinanceSpotAccountDetails,
+        BinanceFuturesAccountDetail,
     ]
 
 
