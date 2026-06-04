@@ -423,7 +423,7 @@ wheels = [
 
 [[package]]
 name = "mainsequence"
-version = "4.2.37"
+version = "4.2.38"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
@@ -447,9 +447,9 @@ dependencies = [
     { name = "typer" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/5a/a9/331bd6b42cbc69dda75aa2d63a717a387b4115259a368debdbfe136a2b6b/mainsequence-4.2.37.tar.gz", hash = "sha256:1e896efa850e27c588ab20dc7f8dea853963916c8dfda88850b47cb2422de41a", size = 476495, upload-time = "2026-06-04T10:54:08.988Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/61/5b/96c017f94f1a46522b959cfba8d982474ca23cccd647abec7028ad926299/mainsequence-4.2.38.tar.gz", hash = "sha256:450c4aaabcedec4902c3933e9adcece2fbbd44fc0ad04617873e2db04d2325ff", size = 476834, upload-time = "2026-06-04T11:50:18.199Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/bc/00/2f9eb6e754a46c3d3740aa134ec7bc7889703601591bad28235c0e40e88c/mainsequence-4.2.37-py3-none-any.whl", hash = "sha256:3789348a91e2121eae174510a92205035525c6f4dc69a4b1037944ffaef937be", size = 409500, upload-time = "2026-06-04T10:54:07.577Z" },
+    { url = "https://files.pythonhosted.org/packages/d2/f0/da11341e3ee8b6cca5717aa3da7087919ee71fcf6d987995ed3c3fd715cc/mainsequence-4.2.38-py3-none-any.whl", hash = "sha256:ae5d0391e6fef73e4b0944a143c86840d26e1bd7b865d2a3b50cb40323dc9357", size = 409731, upload-time = "2026-06-04T11:50:16.456Z" },
 ]
 
 [[package]]
@@ -561,7 +561,7 @@ wheels = [
 
 [[package]]
 name = "ms-markets"
-version = "0.0.32"
+version = "0.0.33"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
@@ -579,9 +579,9 @@ dependencies = [
     { name = "sqlalchemy" },
     { name = "uvicorn" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/18/72/1b9f3af8a70989d556d465a88996f4c7708fd110e4aa4eb1c61ec740635b/ms_markets-0.0.32.tar.gz", hash = "sha256:910c6ed05e3fc61e098d10809f223d7e1461c92e5acf3838595c321c074ba5cb", size = 488601, upload-time = "2026-06-04T10:58:41.785Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/5b/71/326ec30b0bda79446339023d9d2453eb775bb52c12d9cca7332ae449404d/ms_markets-0.0.33.tar.gz", hash = "sha256:d74d418d45d4ad786b5df6806b71d0499502d5e9a425db52efc4ba161ca4c238", size = 488623, upload-time = "2026-06-04T11:51:06.534Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/fd/3c/e35756138ad4af387f7531d7c86fe77bd25beaab72e34de61df8413fe17f/ms_markets-0.0.32-py3-none-any.whl", hash = "sha256:0c87e9fb72719b6f3998b6e59cbb95b257e5f66068ff82d289416149bf896b99", size = 358181, upload-time = "2026-06-04T10:58:40.055Z" },
+    { url = "https://files.pythonhosted.org/packages/33/90/964289db82d2063ab3f8e056b31a8a458bc11ed58354c3b5cb3b819c93cb/ms_markets-0.0.33-py3-none-any.whl", hash = "sha256:e38b94b94f70e01a276acac4a2d8275e4c21cda56be4427ee4dafbebd9f0598a", size = 358797, upload-time = "2026-06-04T11:51:05.051Z" },
 ]
 
 [[package]]
