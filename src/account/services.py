@@ -27,14 +27,17 @@ import os
 import time
 import urllib.parse
 import urllib.request
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from ..http_utils import DEFAULT_USER_AGENT, build_ssl_context
 from ..settings import (
+    BINANCE_API_KEY_SECRET_NAME,
+    BINANCE_API_SECRET_SECRET_NAME,
     BINANCE_SPOT_API_ROOT_URL,
     BINANCE_USDM_FUTURES_API_ROOT_URL,
+    get_platform_secret_value,
 )
 from . import (
     BINANCE_SPOT_ACCOUNT_FAMILY,
@@ -48,13 +51,9 @@ from . import (
 logger = logging.getLogger(__name__)
 
 # Env var holding the Binance API secret. For multiple accounts, a per-fingerprint variant
-# (``BINANCE_API_SECRET__<fingerprint>``) is checked first, then the shared fallback.
+# (``BINANCE_API_SECRET__<fingerprint>``) is checked first, then the shared fallback. When neither is
+# set, the secret is resolved from the MainSequence platform `Secret` store (see resolve_api_secret).
 BINANCE_API_SECRET_ENV = "BINANCE_API_SECRET"
-
-# Env var holding the default Binance API **key**, used when none is passed on the CLI. Mirrors the
-# secret's naming (``BINANCE_API_SECRET``). Unlike the secret, the key is not sensitive to log/store
-# beyond fingerprinting, so a CLI flag is also accepted.
-BINANCE_API_KEY_ENV = "BINANCE_API_KEY"
 
 # Authenticated account endpoints per family.
 _ACCOUNT_ENDPOINT = {
@@ -77,32 +76,47 @@ class BinanceAccountSnapshot:
 
 
 def resolve_api_keys(
-    api_keys: Sequence[str] | None, *, env: Mapping[str, str] | None = None
+    api_keys: Sequence[str] | None,
+    *,
+    secret_lookup: Callable[[str], str | None] | None = None,
 ) -> list[str]:
     """Return the Binance API key(s) to register.
 
     Uses the explicitly supplied ``api_keys`` when any are non-empty; otherwise falls back to the
-    ``BINANCE_API_KEY`` environment variable (mirroring how the secret is read from the env). Raises
-    ``ValueError`` when neither is available.
+    MainSequence platform ``Secret`` named ``BINANCE_API_KEY`` (the shared secret store every other
+    connector uses) — not an environment variable. Raises ``ValueError`` when neither is available.
+
+    ``secret_lookup`` may be injected (``name -> value | None``) for offline testing; it defaults to
+    ``settings.get_platform_secret_value``.
     """
 
-    environ = os.environ if env is None else env
     keys = [k.strip() for k in (api_keys or []) if k and k.strip()]
     if keys:
         return keys
-    env_key = (environ.get(BINANCE_API_KEY_ENV) or "").strip()
-    if env_key:
-        return [env_key]
+    lookup = secret_lookup or get_platform_secret_value
+    secret_key = (lookup(BINANCE_API_KEY_SECRET_NAME) or "").strip()
+    if secret_key:
+        return [secret_key]
     raise ValueError(
-        f"No Binance API key provided. Pass --api-key or set {BINANCE_API_KEY_ENV} in the environment."
+        "No Binance API key provided. Pass --api-key or create the MainSequence secret "
+        f"{BINANCE_API_KEY_SECRET_NAME!r}."
     )
 
 
-def resolve_api_secret(api_key: str, *, env: Mapping[str, str] | None = None) -> str:
-    """Return the API secret for ``api_key`` from the environment.
+def resolve_api_secret(
+    api_key: str,
+    *,
+    env: Mapping[str, str] | None = None,
+    secret_lookup: Callable[[str], str | None] | None = None,
+) -> str:
+    """Return the API secret for ``api_key``.
 
-    Looks up ``BINANCE_API_SECRET__<fingerprint>`` first (per-key), then ``BINANCE_API_SECRET``.
-    Never accepts the secret as a caller argument.
+    Resolution order: ``BINANCE_API_SECRET__<fingerprint>`` (per-key env), ``BINANCE_API_SECRET``
+    (shared env), then the MainSequence platform ``Secret`` named ``BINANCE_API_SECRET`` (the shared
+    secret store every other connector uses). Never accepts the secret as a caller argument.
+
+    ``secret_lookup`` may be injected (``name -> value | None``) for offline testing; it defaults to
+    ``settings.get_platform_secret_value``.
     """
 
     environ = os.environ if env is None else env
@@ -111,10 +125,14 @@ def resolve_api_secret(api_key: str, *, env: Mapping[str, str] | None = None) ->
         BINANCE_API_SECRET_ENV
     )
     if not secret:
+        lookup = secret_lookup or get_platform_secret_value
+        secret = lookup(BINANCE_API_SECRET_SECRET_NAME)
+    if not secret:
         raise RuntimeError(
             "Missing Binance API secret. Set "
             f"{BINANCE_API_SECRET_ENV}__{fingerprint} (preferred) or {BINANCE_API_SECRET_ENV} "
-            "in the environment before registering this account."
+            f"in the environment, or create the MainSequence secret "
+            f"{BINANCE_API_SECRET_SECRET_NAME!r}, before registering this account."
         )
     return secret
 
@@ -448,7 +466,6 @@ def _holdings_positions(
 
 
 __all__ = [
-    "BINANCE_API_KEY_ENV",
     "BINANCE_API_SECRET_ENV",
     "AccountRegistrationResult",
     "BinanceAccountSnapshot",

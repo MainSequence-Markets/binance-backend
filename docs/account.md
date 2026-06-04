@@ -17,8 +17,8 @@ mirroring the asset pattern (one-to-one `AccountTable` detail tables, like
   balances are holdings, not columns here.
 - `src/account/services.py` — the signed Binance client (`read_binance_account`) and the registration
   service (`register_binance_account`).
-- CLI: `account register --api-key <KEY>` (repeatable; defaults to the `BINANCE_API_KEY` env var when
-  omitted).
+- CLI: `account register --api-key <KEY>` (repeatable; defaults to the `BINANCE_API_KEY` MainSequence
+  platform secret when omitted).
 
 ## Registration contract
 
@@ -46,27 +46,37 @@ mainsequence migrations upgrade --provider migrations:migration --to head
 
 If the tables are not migrated, registration fails with `CatalogBootstrapError` and the same guidance.
 
-## Secret handling
+## Credentials (key + secret)
 
-- The API **secret is never** a CLI flag, never logged, never stored in a MetaTable, and never placed
-  in `raw_account_payload`. It is read from the environment inside `services.py` only:
-  - `BINANCE_API_SECRET__<fingerprint>` (preferred, per key), or
-  - `BINANCE_API_SECRET` (shared fallback),
-  where `<fingerprint>` is `sha256(api_key)[:16]`.
-- The API key is acceptable on the CLI but is only fingerprinted for identity; it is not stored raw.
-  When `--api-key` is omitted it defaults to the `BINANCE_API_KEY` environment variable (mirroring the
-  secret's naming); pass `--api-key` (repeatably) to override or to register several accounts at once.
+Both credentials default to the **MainSequence platform `Secret` store** — the same secret store every
+other connector uses (`alpaca`, `fmp`, …), resolved by name via the authenticated client
+(`settings.get_platform_secret_value` → `msc.Secret.get_or_none(name=...)`). The secret names are:
+
+- `BINANCE_API_KEY` — the API key, and
+- `BINANCE_API_SECRET` — the API secret.
+
+**API key** resolution order:
+1. `--api-key <KEY>` on the CLI (repeatable; pass several to register multiple accounts), else
+2. the `BINANCE_API_KEY` MainSequence secret.
+
+**API secret** resolution order (the secret is **never** a CLI flag, never logged, never stored in a
+MetaTable, and never placed in `raw_account_payload`):
+1. `BINANCE_API_SECRET__<fingerprint>` env var (preferred, per key — `<fingerprint>` is
+   `sha256(api_key)[:16]`), else
+2. `BINANCE_API_SECRET` env var (shared), else
+3. the `BINANCE_API_SECRET` MainSequence secret.
+
+The API key is only fingerprinted for identity; it is never stored raw.
 
 ```bash
-# Default both credentials from the environment (no key on the command line):
-export BINANCE_API_KEY="<key>"
-export BINANCE_API_SECRET="<secret>"
+# Both credentials from the platform Secret store (create the BINANCE_API_KEY and
+# BINANCE_API_SECRET secrets once with `mainsequence secrets create`), then:
 account register --account-family spot
 
-# Or pass the key explicitly (secret still from the env):
+# Or pass the key explicitly (secret still resolved from env or the platform store):
 account register --api-key "<key>" --account-family spot
 
-# Multiple accounts (each key needs its own BINANCE_API_SECRET__<fingerprint>):
+# Multiple accounts at once (each key needs its own BINANCE_API_SECRET__<fingerprint> env var):
 account register --api-key "<key1>" --api-key "<key2>" --account-family usdm_futures
 ```
 

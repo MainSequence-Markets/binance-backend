@@ -182,40 +182,81 @@ class SignedClientAndParsingTests(unittest.TestCase):
         self.assertEqual(
             services.resolve_api_secret("OTHER", env={"BINANCE_API_SECRET": "shared"}), "shared"
         )
+        # nothing in env and nothing in the secret store -> error
         with self.assertRaises(RuntimeError):
-            services.resolve_api_secret("X", env={})
+            services.resolve_api_secret("X", env={}, secret_lookup=lambda n: None)
+
+    def test_secret_env_takes_precedence_over_platform_secret(self) -> None:
+        from src.account import services
+
+        def _boom(name: str) -> str:  # pragma: no cover - must not be called
+            raise AssertionError("secret store must not be queried when env secret is set")
+
+        self.assertEqual(
+            services.resolve_api_secret(
+                "KEY", env={"BINANCE_API_SECRET": "envsecret"}, secret_lookup=_boom
+            ),
+            "envsecret",
+        )
+
+    def test_secret_falls_back_to_platform_secret_when_env_empty(self) -> None:
+        from src.account import services
+        from src.settings import BINANCE_API_SECRET_SECRET_NAME
+
+        seen: dict[str, str] = {}
+
+        def _lookup(name: str) -> str:
+            seen["name"] = name
+            return "platform-secret"
+
+        self.assertEqual(
+            services.resolve_api_secret("KEY", env={}, secret_lookup=_lookup), "platform-secret"
+        )
+        self.assertEqual(seen["name"], BINANCE_API_SECRET_SECRET_NAME)
 
 
 class ApiKeyResolutionTests(unittest.TestCase):
-    """`account register` defaults to the BINANCE_API_KEY env var when no --api-key is passed."""
+    """`account register` defaults to the BINANCE_API_KEY MainSequence secret when no --api-key."""
 
-    def test_explicit_keys_take_precedence_over_env(self) -> None:
+    def test_explicit_keys_take_precedence_over_secret(self) -> None:
         from src.account.services import resolve_api_keys
 
-        self.assertEqual(
-            resolve_api_keys(["A", "B"], env={"BINANCE_API_KEY": "ENVKEY"}), ["A", "B"]
-        )
+        def _boom(name: str) -> str:  # pragma: no cover - must not be called
+            raise AssertionError("secret store must not be queried when --api-key is given")
 
-    def test_falls_back_to_env_when_no_keys_given(self) -> None:
+        self.assertEqual(resolve_api_keys(["A", "B"], secret_lookup=_boom), ["A", "B"])
+
+    def test_falls_back_to_platform_secret_when_no_keys_given(self) -> None:
         from src.account.services import resolve_api_keys
+        from src.settings import BINANCE_API_KEY_SECRET_NAME
 
-        self.assertEqual(resolve_api_keys(None, env={"BINANCE_API_KEY": "ENVKEY"}), ["ENVKEY"])
-        self.assertEqual(resolve_api_keys([], env={"BINANCE_API_KEY": "ENVKEY"}), ["ENVKEY"])
+        seen: dict[str, str] = {}
+
+        def _lookup(name: str) -> str:
+            seen["name"] = name
+            return "SECRETKEY"
+
+        self.assertEqual(resolve_api_keys(None, secret_lookup=_lookup), ["SECRETKEY"])
+        self.assertEqual(resolve_api_keys([], secret_lookup=_lookup), ["SECRETKEY"])
+        # resolved by the canonical secret name, not an env var
+        self.assertEqual(seen["name"], BINANCE_API_KEY_SECRET_NAME)
 
     def test_whitespace_is_stripped_from_both_sources(self) -> None:
         from src.account.services import resolve_api_keys
 
-        self.assertEqual(resolve_api_keys(["  A  "], env={}), ["A"])
-        self.assertEqual(resolve_api_keys(None, env={"BINANCE_API_KEY": "  ENVKEY  "}), ["ENVKEY"])
+        self.assertEqual(resolve_api_keys(["  A  "], secret_lookup=lambda n: None), ["A"])
+        self.assertEqual(
+            resolve_api_keys(None, secret_lookup=lambda n: "  SECRETKEY  "), ["SECRETKEY"]
+        )
 
     def test_errors_when_no_key_anywhere(self) -> None:
         from src.account.services import resolve_api_keys
 
         with self.assertRaises(ValueError):
-            resolve_api_keys(None, env={})
-        # whitespace-only flag is dropped, then env is empty -> error
+            resolve_api_keys(None, secret_lookup=lambda n: None)
+        # whitespace-only flag is dropped, then the secret store is empty -> error
         with self.assertRaises(ValueError):
-            resolve_api_keys(["   "], env={})
+            resolve_api_keys(["   "], secret_lookup=lambda n: None)
 
 
 class HoldingsAssetMappingTests(unittest.TestCase):

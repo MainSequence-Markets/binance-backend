@@ -198,9 +198,11 @@ holdings path / `raw_account_payload`, not as current-metadata columns.
   registered assets; unknown assets are skipped and logged, never fabricated). Quantities are positive
   magnitudes with sign in `direction` (1/-1).
 - [x] **T6 — CLI endpoint** (done). `account register --api-key <KEY>` (repeatable; defaults to the
-  `BINANCE_API_KEY` env var when omitted, via `resolve_api_keys`), `--account-family`, `--is-paper` in
-  `src/cli/main.py` + `src/cli/account_entry.py` + `pyproject` script. Output never includes secrets.
-  Args parse-verified.
+  `BINANCE_API_KEY` MainSequence platform secret when omitted, via `resolve_api_keys`),
+  `--account-family`, `--is-paper` in `src/cli/main.py` + `src/cli/account_entry.py` + `pyproject`
+  script. Output never includes secrets. Args parse-verified. Credentials resolve from the platform
+  `Secret` store (key + secret), mirroring the other connector projects; the secret also still reads
+  the `BINANCE_API_SECRET[__<fingerprint>]` env vars.
 - [x] **T7 — Tests** (done, offline). `tests/test_account_identity.py`: identity scheme, detail-table
   PK/FK/columns/distinctness, signing determinism, balance parsing, secret resolution, and the
   balance→asset mapping (currency-identifier builder + registered-only filtering + sign/direction)
