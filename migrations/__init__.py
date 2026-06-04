@@ -14,7 +14,7 @@ Project-owned MetaTables registered here:
 This project's importable code lives under ``src/`` (there is no top-level ``binance_connectors``
 package), so the SDK's conventional auto-discovery does not find this provider. Pass it explicitly::
 
-    mainsequence migrations upgrade --provider migrations:migration --to head
+    mainsequence migrations upgrade --provider migrations:migration head
 """
 
 from __future__ import annotations

@@ -98,7 +98,7 @@ def _attach_ohlc_runtime(frequency_id: str) -> None:
         raise ValueError(
             f"Unsupported bar frequency {frequency_id!r}. Supported frequencies are "
             f"{', '.join(SUPPORTED_BAR_FREQUENCIES)}. Add the frequency to "
-            "SUPPORTED_BAR_FREQUENCIES and run `mainsequence migrations upgrade --to head` "
+            "SUPPORTED_BAR_FREQUENCIES and run `mainsequence migrations upgrade head` "
             "before using a new frequency."
         )
 
@@ -112,7 +112,7 @@ def _attach_ohlc_runtime(frequency_id: str) -> None:
     except CatalogBootstrapError as exc:  # type: ignore[misc]
         raise RuntimeError(
             "Binance bar MetaTables are not migrated for this data source. Run "
-            "`mainsequence migrations upgrade --provider migrations:migration --to head` "
+            "`mainsequence migrations upgrade --provider migrations:migration head` "
             "before running bars DataNodes. "
             f"Underlying error: {exc}"
         ) from exc

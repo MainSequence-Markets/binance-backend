@@ -37,7 +37,7 @@ Two project-specific facts:
   introduces that for the first time, isolated in the new `account` package.
 - **Project MetaTables register through the SDK migration provider, not at runtime** (ADR 0006). The
   new detail tables must be added to `migrations/__init__.py` and migrated with
-  `mainsequence migrations upgrade --provider migrations:migration --to head`.
+  `mainsequence migrations upgrade head --provider migrations:migration`.
 
 ## Decision
 
@@ -185,12 +185,12 @@ holdings path / `raw_account_payload`, not as current-metadata columns.
 - [x] **T3 — Register the detail tables in the SDK migration provider** (provider updated; apply
   pending auth). Both tables added to `migrations/__init__.py` `_project_metatable_models()` (provider
   now lists 20 models). Running `mainsequence migrations revision --provider migrations:migration
-  --autogenerate ...` then `upgrade ... --to head` is the operator step (auth + data source) — not run
+  --autogenerate ...` then `upgrade head ...` is the operator step (auth + data source) — not run
   here.
 - [x] **T4 — Signed Binance client** (done). `src/account/services.py`: HMAC-SHA256 signing +
   `X-MBX-APIKEY`, `read_binance_account(...)` for spot (`/api/v3/account`) and USD-M
-  (`/fapi/v2/account`), balance parsing, payload stripping. Secret read from env only
-  (`resolve_api_secret`).
+  (`/fapi/v2/account`), balance parsing, payload stripping. Secret read only from the
+  MainSequence platform `Secret` store, by name (`resolve_api_secret`).
 - [x] **T5 — Registration service** (done). `register_binance_account(...)`:
   attach-only runtime, `Account.upsert`, detail `upsert_model`, holdings snapshot via
   `build_account_holdings_frame` + `AccountHoldings.set_frame().run(...)`. The Binance balance →
@@ -216,8 +216,8 @@ holdings path / `raw_account_payload`, not as current-metadata columns.
 
 ### Remaining (not code-complete)
 
-- The **live apply + run** (auth-gated): `mainsequence migrations upgrade --provider
-  migrations:migration --to head`, then an authenticated `account register` against a real read-only
+- The **live apply + run** (auth-gated): `mainsequence migrations upgrade head --provider
+  migrations:migration`, then an authenticated `account register` against a real read-only
   key + data source, verifying the account/detail upsert and a holdings snapshot (with registered
   assets present so rows are emitted), and an idempotent re-run.
 

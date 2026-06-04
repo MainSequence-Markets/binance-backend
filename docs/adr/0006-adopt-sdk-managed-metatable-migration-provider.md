@@ -22,7 +22,7 @@ verified against the installed packages.
    `attach_markets_meta_tables_from_catalog(...)` (`msm/bootstrap.py`) and **does not register or
    create** tables. If a requested model has no finalized catalog row it raises
    `CatalogBootstrapError` (`msm/maintenance/catalog.py:93`) with the literal guidance:
-   *"… Run `mainsequence migrations upgrade --provider msm.migrations:migration --to head` before
+   *"… Run `mainsequence migrations upgrade --provider msm.migrations:migration head` before
    runtime startup."*
 
 2. **MetaTable registration moved to an SDK-managed migration engine.** The SDK ships
@@ -82,7 +82,7 @@ runtime code attach-only.
    `script_location`. Invoked explicitly as `--provider migrations:migration`.
 
 2. **Register schemas through the SDK migration CLI**, not at runtime:
-   `mainsequence migrations upgrade --to head` (auto-discovers the project provider). This is the
+   `mainsequence migrations upgrade head` (auto-discovers the project provider). This is the
    "migration engine" — Alembic-driven but **SDK-owned**, not project-hand-authored platform DDL.
 
 3. **Reduce runtime to attach-only.** Replace the runtime-registration helpers
@@ -100,7 +100,7 @@ the runtime only attaches and updates.**
 - `mainsequence.meta_tables.migrations.AlembicMetaTableMigration(package, migration_namespace,
   script_location, target_metadata, alembic_registry, metatable_models=..., after_register_metatables=...)`.
 - `mainsequence.meta_tables.migrations.AlembicVersionMetaTable` — subclass it for `alembic_registry=`.
-- CLI: `mainsequence migrations upgrade --provider migrations:migration --to head`
+- CLI: `mainsequence migrations upgrade --provider migrations:migration head`
   (also `current`, `revision --autogenerate`, `render`).
 - `msm.start_engine(models=[...])` — attach-only; raises `CatalogBootstrapError` if not migrated.
 - `from mainsequence.client import MetaTable, UpdateStatistics, DataNodeUpdate`.
@@ -143,7 +143,7 @@ engine; runtime attaches only. (`SUPPORTED_BAR_FREQUENCIES` = `1m,5m,15m,30m,1h,
 - [ ] **T3 — Generate and apply the initial migration** (PENDING auth + data source).
   `mainsequence migrations revision --provider migrations:migration --autogenerate -m
   "binance-connectors metatables"`, then `mainsequence migrations upgrade --provider
-  migrations:migration --to head`. Offline, `mainsequence migrations current --provider
+  migrations:migration head`. Offline, `mainsequence migrations current --provider
   migrations:migration` reaches the data-source/auth boundary only; the autogenerate + apply need a
   backend.
 - [x] **T4 — Make runtime attach-only** (commit `ac0561b`). `msm_runtime.py` reframed to attach-only;
@@ -197,6 +197,6 @@ Costs / risks:
 2. Unit: the provider's `metatable_models` contains the bar StorageTables + `BinanceAssetCharacteristics`;
    runtime helpers call `start_engine` attach-only (no `create_schemas`).
 3. Offline: `import src.data_nodes` / `import src.assets` succeed.
-4. Authenticated (pending): `mainsequence migrations upgrade --to head` finalizes the catalog, then a
+4. Authenticated (pending): `mainsequence migrations upgrade head` finalizes the catalog, then a
    bars run attaches and updates one pair (e.g. `BTC/USDT__BINANCE`); a run *without* migrating first
    fails with `CatalogBootstrapError`.
