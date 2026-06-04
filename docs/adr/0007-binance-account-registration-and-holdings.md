@@ -47,8 +47,10 @@ Add a `src/account/` package that mirrors the asset pattern for Binance accounts
    `AccountTable`, analogous to `BinanceAssetCharacteristics`:
    - `BinanceSpotAccountDetails` and `BinanceFuturesAccountDetail`
    - each `MarketsMetaTableMixin, MarketsBase`, with `account_uid` as **primary key + FK** to
-     `AccountTable.uid` (`MetaTableForeignKey(AccountTable, column="uid", ondelete="CASCADE")`,
-     `primary_key=True`, no separate `uid` column).
+     `AccountTable.uid` — a plain auto-named `sqlalchemy.ForeignKey(f"{AccountTable.__table__.fullname}.uid",
+     ondelete="CASCADE")`, `primary_key=True`, no separate `uid` column. (ms-markets 0.0.32 idiom; the
+     `MetaTableForeignKey` helper is no longer exported from `mainsequence.meta_tables` — see
+     `src/data_nodes/binance_bars_storage.py` and the installed `msm/models/assets/*.py`.)
    - Binance-only fields (e.g. `account_type`, `can_trade`, `can_withdraw`, `update_time`, venue,
      and a JSON payload for the raw permissions/snapshot) — not added to `AccountTable`.
 
@@ -100,10 +102,12 @@ platform convention before coding; do not hash the secret.
 
 ## Detail MetaTable schemas (T2)
 
-Both tables follow the `BinanceAssetCharacteristicsTable` precedent: `MarketsMetaTableMixin,
-MarketsBase`; `account_uid` is the **primary key and the FK** to `AccountTable.uid`
-(`MetaTableForeignKey(AccountTable, column="uid", ondelete="CASCADE")`, no separate `uid`); the table
-identifier/namespace use `PROJECT_NAMESPACE`. Columns are typed (`String`/`Boolean`/`BigInteger`/
+Both tables follow the `BinanceAssetCharacteristicsTable` precedent (ms-markets 0.0.32 idiom):
+`MarketsMetaTableMixin, MarketsBase`; identity via `__metatable_identifier__` (table name derives as
+`ms_markets__<identifier>`); `account_uid` is the **primary key and the FK** to `AccountTable.uid` via
+a plain auto-named `sqlalchemy.ForeignKey(f"{AccountTable.__table__.fullname}.uid",
+ondelete="CASCADE")` (no `MetaTableForeignKey`, no separate `uid`); indexes via `markets_table_args` +
+auto-named `Index(None, ...)`. Columns are typed (`String`/`Boolean`/`BigInteger`/
 `DateTime`/`JSON`), not stringly-typed. Each carries the family-stable identity fields plus a JSON
 `raw_account_payload` holding the full Binance response (minus balances/positions, which become
 holdings rows) so nothing is silently dropped. The exact balance/position numbers are **not** stored
