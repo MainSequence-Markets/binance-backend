@@ -66,8 +66,8 @@ Add a `src/account/` package that mirrors the asset pattern for Binance accounts
 
 3. **CLI endpoint** `account register --api-key <KEY>` (repeatable) — `src/cli/account_entry.py` +
    an `account register` subparser in `src/cli/main.py`, mirroring the existing `register-asset`
-   wrapper. Accepts one or more API keys; the secret is supplied out-of-band (env var, never a flag
-   value that lands in shell history — see Security).
+   wrapper. Accepts one or more API keys; the secret is supplied out-of-band (a MainSequence platform
+   secret, never a flag value that lands in shell history — see Security).
 
 ### Registration contract (always, per account)
 
@@ -94,9 +94,11 @@ platform convention before coding; do not hash the secret.
 ## Security
 
 - The **API secret is never** a CLI flag, never logged, never stored in a MetaTable, and never put in
-  `metadata_json`. Supply it via an environment variable (e.g. `BINANCE_API_SECRET`, or a per-key
-  scheme for multiple accounts) read only inside `services.py`.
-- `--api-key` values are acceptable on the CLI but prefer env for those too; document the env path.
+  `metadata_json`. It is resolved only inside `services.py` from the MainSequence platform `Secret`
+  store, by name — never from an environment variable: the per-key `BINANCE_API_SECRET__<fingerprint>`
+  secret first, then the shared `BINANCE_API_SECRET` secret.
+- `--api-key` values are acceptable on the CLI; when omitted the key is read from the `BINANCE_API_KEY`
+  platform secret (also not an environment variable).
 - Signed requests follow Binance spec: `signature = HMAC_SHA256(query_string, secret)`, header
   `X-MBX-APIKEY: <key>`, with `timestamp` and `recvWindow`.
 
@@ -201,8 +203,9 @@ holdings path / `raw_account_payload`, not as current-metadata columns.
   `BINANCE_API_KEY` MainSequence platform secret when omitted, via `resolve_api_keys`),
   `--account-family`, `--is-paper` in `src/cli/main.py` + `src/cli/account_entry.py` + `pyproject`
   script. Output never includes secrets. Args parse-verified. Credentials resolve from the platform
-  `Secret` store (key + secret), mirroring the other connector projects; the secret also still reads
-  the `BINANCE_API_SECRET[__<fingerprint>]` env vars.
+  `Secret` store only (key + secret), by name, mirroring the other connector projects — no
+  environment variables (key: `BINANCE_API_KEY`; secret: `BINANCE_API_SECRET__<fingerprint>` then
+  `BINANCE_API_SECRET`).
 - [x] **T7 — Tests** (done, offline). `tests/test_account_identity.py`: identity scheme, detail-table
   PK/FK/columns/distinctness, signing determinism, balance parsing, secret resolution, and the
   balance→asset mapping (currency-identifier builder + registered-only filtering + sign/direction)

@@ -59,24 +59,26 @@ other connector uses (`alpaca`, `fmp`, …), resolved by name via the authentica
 1. `--api-key <KEY>` on the CLI (repeatable; pass several to register multiple accounts), else
 2. the `BINANCE_API_KEY` MainSequence secret.
 
-**API secret** resolution order (the secret is **never** a CLI flag, never logged, never stored in a
-MetaTable, and never placed in `raw_account_payload`):
-1. `BINANCE_API_SECRET__<fingerprint>` env var (preferred, per key — `<fingerprint>` is
-   `sha256(api_key)[:16]`), else
-2. `BINANCE_API_SECRET` env var (shared), else
-3. the `BINANCE_API_SECRET` MainSequence secret.
+**API secret** resolution order (secret **names** in the platform store — never an environment
+variable, never a CLI flag, never logged, never stored in a MetaTable or `raw_account_payload`):
+1. the `BINANCE_API_SECRET__<fingerprint>` MainSequence secret (preferred, per key — `<fingerprint>`
+   is `sha256(api_key)[:16]`), else
+2. the `BINANCE_API_SECRET` MainSequence secret (shared).
 
 The API key is only fingerprinted for identity; it is never stored raw.
 
 ```bash
-# Both credentials from the platform Secret store (create the BINANCE_API_KEY and
-# BINANCE_API_SECRET secrets once with `mainsequence secrets create`), then:
+# Create the secrets once in the platform store:
+mainsequence secrets create --name BINANCE_API_KEY    --value "<key>"
+mainsequence secrets create --name BINANCE_API_SECRET --value "<secret>"
+# then register (key + secret both resolved from the store):
 account register --account-family spot
 
-# Or pass the key explicitly (secret still resolved from env or the platform store):
+# Or pass the key explicitly (the secret is still resolved from the store):
 account register --api-key "<key>" --account-family spot
 
-# Multiple accounts at once (each key needs its own BINANCE_API_SECRET__<fingerprint> env var):
+# Multiple accounts at once — give each key its own per-fingerprint secret
+# (BINANCE_API_SECRET__<fingerprint>) in the store:
 account register --api-key "<key1>" --api-key "<key2>" --account-family usdm_futures
 ```
 

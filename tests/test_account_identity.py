@@ -169,50 +169,43 @@ class SignedClientAndParsingTests(unittest.TestCase):
         )
         self.assertEqual(stripped, {"canTrade": True})
 
-    def test_secret_resolution_prefers_per_key_then_shared_then_errors(self) -> None:
+    def test_secret_resolves_per_fingerprint_then_shared_then_errors(self) -> None:
         from src.account import api_key_fingerprint, services
-
-        fp = api_key_fingerprint("KEY123")
-        self.assertEqual(
-            services.resolve_api_secret(
-                "KEY123", env={f"BINANCE_API_SECRET__{fp}": "perkey", "BINANCE_API_SECRET": "shared"}
-            ),
-            "perkey",
-        )
-        self.assertEqual(
-            services.resolve_api_secret("OTHER", env={"BINANCE_API_SECRET": "shared"}), "shared"
-        )
-        # nothing in env and nothing in the secret store -> error
-        with self.assertRaises(RuntimeError):
-            services.resolve_api_secret("X", env={}, secret_lookup=lambda n: None)
-
-    def test_secret_env_takes_precedence_over_platform_secret(self) -> None:
-        from src.account import services
-
-        def _boom(name: str) -> str:  # pragma: no cover - must not be called
-            raise AssertionError("secret store must not be queried when env secret is set")
-
-        self.assertEqual(
-            services.resolve_api_secret(
-                "KEY", env={"BINANCE_API_SECRET": "envsecret"}, secret_lookup=_boom
-            ),
-            "envsecret",
-        )
-
-    def test_secret_falls_back_to_platform_secret_when_env_empty(self) -> None:
-        from src.account import services
         from src.settings import BINANCE_API_SECRET_SECRET_NAME
 
-        seen: dict[str, str] = {}
+        fp = api_key_fingerprint("KEY123")
+        per_key_name = f"{BINANCE_API_SECRET_SECRET_NAME}__{fp}"
 
-        def _lookup(name: str) -> str:
-            seen["name"] = name
-            return "platform-secret"
-
+        # per-key secret NAME wins over the shared secret name
+        store = {per_key_name: "perkey", BINANCE_API_SECRET_SECRET_NAME: "shared"}
+        self.assertEqual(services.resolve_api_secret("KEY123", secret_lookup=store.get), "perkey")
+        # falls back to the shared secret name when there is no per-key secret
         self.assertEqual(
-            services.resolve_api_secret("KEY", env={}, secret_lookup=_lookup), "platform-secret"
+            services.resolve_api_secret(
+                "OTHER", secret_lookup={BINANCE_API_SECRET_SECRET_NAME: "shared"}.get
+            ),
+            "shared",
         )
-        self.assertEqual(seen["name"], BINANCE_API_SECRET_SECRET_NAME)
+        # neither secret present -> error guiding the user to create the MainSequence secret
+        with self.assertRaises(RuntimeError):
+            services.resolve_api_secret("X", secret_lookup=lambda n: None)
+
+    def test_secret_is_never_read_from_the_environment(self) -> None:
+        import os
+
+        from src.account import api_key_fingerprint, services
+        from src.settings import BINANCE_API_SECRET_SECRET_NAME
+
+        # Even with env vars set, resolution must ignore them: secret store only.
+        fp = api_key_fingerprint("KEY123")
+        os.environ[f"{BINANCE_API_SECRET_SECRET_NAME}__{fp}"] = "from-env"
+        os.environ[BINANCE_API_SECRET_SECRET_NAME] = "from-env-shared"
+        try:
+            with self.assertRaises(RuntimeError):
+                services.resolve_api_secret("KEY123", secret_lookup=lambda n: None)
+        finally:
+            os.environ.pop(f"{BINANCE_API_SECRET_SECRET_NAME}__{fp}", None)
+            os.environ.pop(BINANCE_API_SECRET_SECRET_NAME, None)
 
 
 class ApiKeyResolutionTests(unittest.TestCase):

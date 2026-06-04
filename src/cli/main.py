@@ -223,9 +223,8 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Register one or more Binance accounts from API keys and snapshot holdings. "
             "API keys may be passed with --api-key or default to the BINANCE_API_KEY MainSequence "
-            "secret. The API secret is never passed as a flag — it is read from the environment "
-            "(BINANCE_API_SECRET or BINANCE_API_SECRET__<fingerprint>) or the BINANCE_API_SECRET "
-            "MainSequence secret."
+            "secret. The API secret is never passed as a flag — it is read from the "
+            "BINANCE_API_SECRET__<fingerprint> (per key) or BINANCE_API_SECRET MainSequence secret."
         ),
     )
     account_register_parser.add_argument(

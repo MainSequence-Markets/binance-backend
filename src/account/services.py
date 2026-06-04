@@ -23,7 +23,6 @@ import hashlib
 import hmac
 import json
 import logging
-import os
 import time
 import urllib.parse
 import urllib.request
@@ -49,11 +48,6 @@ from . import (
 )
 
 logger = logging.getLogger(__name__)
-
-# Env var holding the Binance API secret. For multiple accounts, a per-fingerprint variant
-# (``BINANCE_API_SECRET__<fingerprint>``) is checked first, then the shared fallback. When neither is
-# set, the secret is resolved from the MainSequence platform `Secret` store (see resolve_api_secret).
-BINANCE_API_SECRET_ENV = "BINANCE_API_SECRET"
 
 # Authenticated account endpoints per family.
 _ACCOUNT_ENDPOINT = {
@@ -106,33 +100,27 @@ def resolve_api_keys(
 def resolve_api_secret(
     api_key: str,
     *,
-    env: Mapping[str, str] | None = None,
     secret_lookup: Callable[[str], str | None] | None = None,
 ) -> str:
-    """Return the API secret for ``api_key``.
+    """Return the API secret for ``api_key`` from the MainSequence platform ``Secret`` store.
 
-    Resolution order: ``BINANCE_API_SECRET__<fingerprint>`` (per-key env), ``BINANCE_API_SECRET``
-    (shared env), then the MainSequence platform ``Secret`` named ``BINANCE_API_SECRET`` (the shared
-    secret store every other connector uses). Never accepts the secret as a caller argument.
+    Resolution order (secret **names**, never environment variables): the per-key secret
+    ``BINANCE_API_SECRET__<fingerprint>`` first, then the shared ``BINANCE_API_SECRET`` secret, where
+    ``<fingerprint>`` is ``sha256(api_key)[:16]``. The secret is never a CLI flag, never read from the
+    environment, never logged, and never stored in a MetaTable.
 
     ``secret_lookup`` may be injected (``name -> value | None``) for offline testing; it defaults to
     ``settings.get_platform_secret_value``.
     """
 
-    environ = os.environ if env is None else env
+    lookup = secret_lookup or get_platform_secret_value
     fingerprint = api_key_fingerprint(api_key)
-    secret = environ.get(f"{BINANCE_API_SECRET_ENV}__{fingerprint}") or environ.get(
-        BINANCE_API_SECRET_ENV
-    )
-    if not secret:
-        lookup = secret_lookup or get_platform_secret_value
-        secret = lookup(BINANCE_API_SECRET_SECRET_NAME)
+    per_key_name = f"{BINANCE_API_SECRET_SECRET_NAME}__{fingerprint}"
+    secret = lookup(per_key_name) or lookup(BINANCE_API_SECRET_SECRET_NAME)
     if not secret:
         raise RuntimeError(
-            "Missing Binance API secret. Set "
-            f"{BINANCE_API_SECRET_ENV}__{fingerprint} (preferred) or {BINANCE_API_SECRET_ENV} "
-            f"in the environment, or create the MainSequence secret "
-            f"{BINANCE_API_SECRET_SECRET_NAME!r}, before registering this account."
+            "Missing Binance API secret. Create the MainSequence secret "
+            f"{per_key_name!r} (preferred, per key) or {BINANCE_API_SECRET_SECRET_NAME!r}."
         )
     return secret
 
@@ -196,13 +184,13 @@ def read_binance_account(
     *,
     account_family: str,
     api_key: str,
-    env: Mapping[str, str] | None = None,
+    secret_lookup: Callable[[str], str | None] | None = None,
     now_ms: int | None = None,
 ) -> BinanceAccountSnapshot:
     """Sign and read a Binance account; return parsed balances + raw payload (no secret kept)."""
 
     family = normalize_account_family(account_family)
-    api_secret = resolve_api_secret(api_key, env=env)
+    api_secret = resolve_api_secret(api_key, secret_lookup=secret_lookup)
     root_url, path = _ACCOUNT_ENDPOINT[family]
     payload = _signed_get(
         root_url=root_url, path=path, api_key=api_key, api_secret=api_secret, now_ms=now_ms
@@ -283,7 +271,7 @@ def register_binance_account(
     api_key: str,
     account_name: str | None = None,
     is_paper: bool = False,
-    env: Mapping[str, str] | None = None,
+    secret_lookup: Callable[[str], str | None] | None = None,
     snapshot_time: dt.datetime | None = None,
     now_ms: int | None = None,
 ) -> AccountRegistrationResult:
@@ -304,7 +292,9 @@ def register_binance_account(
     from ..assets.msm_runtime import create_futures_markets_runtime, create_spot_markets_runtime
 
     family = normalize_account_family(account_family)
-    snapshot = read_binance_account(account_family=family, api_key=api_key, env=env, now_ms=now_ms)
+    snapshot = read_binance_account(
+        account_family=family, api_key=api_key, secret_lookup=secret_lookup, now_ms=now_ms
+    )
     unique_identifier = build_account_unique_identifier(account_family=family, api_key=api_key)
     when = snapshot_time or dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
 
@@ -466,7 +456,6 @@ def _holdings_positions(
 
 
 __all__ = [
-    "BINANCE_API_SECRET_ENV",
     "AccountRegistrationResult",
     "BinanceAccountSnapshot",
     "binance_asset_to_currency_identifier",
