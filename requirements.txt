@@ -48,7 +48,7 @@ idna==3.18
     # via
     #   anyio
     #   requests
-mainsequence==4.2.37
+mainsequence==4.3.5
     # via
     #   binance-connectors
     #   ms-markets
@@ -60,7 +60,7 @@ markupsafe==3.0.3
     # via mako
 mdurl==0.1.2
     # via markdown-it-py
-ms-markets==0.0.32
+ms-markets==0.0.33
     # via binance-connectors
 numpy==2.4.6
     # via
