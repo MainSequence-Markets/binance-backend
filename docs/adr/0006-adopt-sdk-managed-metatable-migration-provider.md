@@ -37,7 +37,7 @@ verified against the installed packages.
    auto-discovers `mainsequence_migrations:migration` / `{package}.migrations:migration`, or takes an
    explicit `--provider module:attr`. This project keeps the provider in the conventional
    `migrations/__init__.py` package (mirroring `msm/migrations/__init__.py`) and passes it explicitly
-   as `--provider migrations:migration`, because the project's importable code lives under `src/`
+   as `--provider src.migrations:migration`, because the project's importable code lives under `src/`
    (there is no top-level `binance_connectors` package for auto-discovery to find). The project lists
    *its* tables in that provider's `metatable_models`;
    the SDK owns the actual schema/catalog work.
@@ -79,7 +79,7 @@ runtime code attach-only.
    `migration = AlembicMetaTableMigration(...)` whose `metatable_models` lists this project's
    MetaTables: the Binance bar StorageTables and `BinanceAssetCharacteristicsTable`. The provider uses
    a project `AlembicVersionMetaTable` subclass for `alembic_registry=` and the `migrations` Alembic
-   `script_location`. Invoked explicitly as `--provider migrations:migration`.
+   `script_location`. Invoked explicitly as `--provider src.migrations:migration`.
 
 2. **Register schemas through the SDK migration CLI**, not at runtime:
    `mainsequence migrations upgrade head` (auto-discovers the project provider). This is the
@@ -101,14 +101,14 @@ Because the project's MetaTables are markets tables whose physical names are suf
 markets namespace (`MSM_AUTO_REGISTER_NAMESPACE`), the provider keeps an **independent Alembic
 revision history per namespace** — the same pattern the ms-markets provider uses:
 
-- `migrations.namespace_version_slug(ns)` derives a deterministic filesystem slug (`None`/empty →
+- `src.migrations.namespace_version_slug(ns)` derives a deterministic filesystem slug (`None`/empty →
   `default`; e.g. `mainsequence.examples` → `mainsequence_examples`; long names truncated + sha1).
-- `version_locations` / `version_path` point at `migrations:versions/<active-slug>`, so revisions land
-  in per-namespace subpackages (`migrations/versions/default/`, `…/mainsequence_examples/`, …).
+- `version_locations` / `version_path` point at `src.migrations:versions/<active-slug>`, so revisions
+  land in per-namespace subpackages (`src/migrations/versions/default/`, `…/mainsequence_examples/`, …).
 - `BinanceConnectorsAlembicVersion.__alembic_version_table_name__` is built with
   `markets_table_name(MARKETS_TABLE_APP, "<project>_alembic_version", suffix=markets_auto_register_namespace())`,
   so each namespace gets its own version table.
-- The provider's project-owned model scope lives in `migrations/registry.py`
+- The provider's project-owned model scope lives in `src/migrations/registry.py`
   (`metatable_provider_models()`), deduped/validated by `__metatable_identifier__`.
 
 ## Verified API the implementation will use
@@ -117,7 +117,7 @@ revision history per namespace** — the same pattern the ms-markets provider us
   script_location, target_metadata, alembic_registry, version_locations=..., version_path=...,
   metatable_models=..., after_register_metatables=...)`.
 - `mainsequence.meta_tables.migrations.AlembicVersionMetaTable` — subclass it for `alembic_registry=`.
-- CLI: `mainsequence migrations upgrade --provider migrations:migration head`
+- CLI: `mainsequence migrations upgrade --provider src.migrations:migration head`
   (also `current`, `revision --autogenerate`, `render`).
 - `msm.start_engine(models=[...])` — attach-only; raises `CatalogBootstrapError` if not migrated.
 - `from mainsequence.client import MetaTable, UpdateStatistics, DataNodeUpdate`.
@@ -156,9 +156,9 @@ engine; runtime attaches only. (`SUPPORTED_BAR_FREQUENCIES` = `1m,5m,15m,30m,1h,
   kline + one trade-time per
   frequency + the fixed imbalance table, enumerated by `binance_bars_storage_models()`) +
   `BinanceAssetCharacteristicsTable`. Alembic scaffold under `migrations/`. Resolved explicitly via
-  `--provider migrations:migration` (18 models, namespace `binance-connectors`).
+  `--provider src.migrations:migration` (18 models, namespace `binance-connectors`).
 - [ ] **T3 — Generate and apply the initial migration** (PENDING auth + data source).
-  `mainsequence migrations revision --provider migrations:migration --autogenerate -m
+  `mainsequence migrations revision --provider src.migrations:migration --autogenerate -m
   "binance-connectors metatables"`, then `mainsequence migrations upgrade --provider
   migrations:migration head`. Offline, `mainsequence migrations current --provider
   migrations:migration` reaches the data-source/auth boundary only; the autogenerate + apply need a
@@ -200,8 +200,8 @@ Costs / risks:
    `migrations/__init__.py` package (not a loose root module). Auto-discovery does **not** find it
    here: the SDK only tries `mainsequence_migrations:migration` and `{package}.migrations:migration`,
    and this project's name resolves to `binance_connectors`, which is not importable (code lives under
-   `src/`). So the provider is passed explicitly: `--provider migrations:migration` (verified offline
-   via `load_alembic_metatable_migration_provider("migrations:migration")` → 18-model provider).
+   `src/`). So the provider is passed explicitly: `--provider src.migrations:migration` (verified offline
+   via `load_alembic_metatable_migration_provider("src.migrations:migration")` → 18-model provider).
 3. **`BinanceAssetCharacteristicsTable` ownership — partially resolved.** It is now listed in the
    project migration provider so the SDK engine registers it. The live apply (T3) must confirm its
    existing identifier and `markets_postgres_identifier`-built FK name are preserved unchanged; the

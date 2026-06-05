@@ -36,8 +36,8 @@ Two project-specific facts:
   requests (HMAC-SHA256 over the query string with the API secret, `X-MBX-APIKEY` header). This ADR
   introduces that for the first time, isolated in the new `account` package.
 - **Project MetaTables register through the SDK migration provider, not at runtime** (ADR 0006). The
-  new detail tables must be added to `migrations/__init__.py` and migrated with
-  `mainsequence migrations upgrade head --provider migrations:migration`.
+  new detail tables must be added to `src/migrations/__init__.py` and migrated with
+  `mainsequence migrations upgrade head --provider src.migrations:migration`.
 
 ## Decision
 
@@ -183,8 +183,8 @@ holdings path / `raw_account_payload`, not as current-metadata columns.
   `Index(None, ...)`, columns per the schema section. Build-verified (distinct tables, FK →
   `ms_markets__account.uid`).
 - [x] **T3 — Register the detail tables in the SDK migration provider** (provider updated; apply
-  pending auth). Both tables added to `migrations/__init__.py` `_project_metatable_models()` (provider
-  now lists 20 models). Running `mainsequence migrations revision --provider migrations:migration
+  pending auth). Both tables added to `src/migrations/__init__.py` `_project_metatable_models()` (provider
+  now lists 20 models). Running `mainsequence migrations revision --provider src.migrations:migration
   --autogenerate ...` then `upgrade head ...` is the operator step (auth + data source) — not run
   here.
 - [x] **T4 — Signed Binance client** (done). `src/account/services.py`: HMAC-SHA256 signing +

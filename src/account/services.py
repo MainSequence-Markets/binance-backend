@@ -13,7 +13,7 @@ only fingerprinted (``sha256[:16]``) for identity.
 Runtime: per ADR 0006 the project MetaTables are registered by the SDK migration engine; this module
 only *attaches* the runtime (``msm.start_engine`` via the existing runtime helpers). If the account
 detail tables / Account tables are not migrated yet, attachment raises ``CatalogBootstrapError`` and
-the caller is told to run ``mainsequence migrations upgrade --provider migrations:migration head``.
+the caller is told to run ``mainsequence migrations upgrade --provider src.migrations:migration head``.
 """
 
 from __future__ import annotations
@@ -279,7 +279,7 @@ def register_binance_account(
 
     Always: (1) get-or-create the ``Account`` (upsert on ``unique_identifier``) and upsert the
     project detail row; (2) write one timestamped holdings snapshot. Requires the project MetaTables
-    to have been migrated (``mainsequence migrations upgrade --provider migrations:migration``).
+    to have been migrated (``mainsequence migrations upgrade --provider src.migrations:migration``).
     """
 
     # Imports are deferred so this module is importable offline; these touch the SDK/runtime.

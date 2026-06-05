@@ -41,7 +41,7 @@ including the two account detail tables — are registered by the **SDK migratio
 runtime. Runtime only *attaches*. Before any `account register` run, migrate:
 
 ```bash
-mainsequence migrations upgrade head --provider migrations:migration
+mainsequence migrations upgrade head --provider src.migrations:migration
 ```
 
 If the tables are not migrated, registration fails with `CatalogBootstrapError` and the same guidance.

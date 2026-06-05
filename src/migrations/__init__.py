@@ -11,10 +11,10 @@ Namespace-aware (mirrors the ms-markets provider): the active markets namespace
 an independent revision history and version table. Project-owned MetaTables are collected in
 ``migrations/registry.py``.
 
-This project's importable code lives under ``src/`` (there is no top-level ``binance_connectors``
-package), so the SDK's conventional auto-discovery does not find this provider. Pass it explicitly::
+This project's importable code lives under ``src/`` (imported with the ``src.`` prefix), so the SDK's
+conventional auto-discovery does not find this provider. Pass it explicitly::
 
-    mainsequence migrations upgrade --provider migrations:migration head
+    mainsequence migrations upgrade --provider src.migrations:migration head
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ from src.settings import PROJECT_NAMESPACE, PROJECT_NAMESPACE_SLUG
 
 from .registry import metatable_provider_models
 
-NAMESPACE_VERSION_LOCATION_PREFIX = "migrations:versions"
+NAMESPACE_VERSION_LOCATION_PREFIX = "src.migrations:versions"
 
 
 def namespace_version_slug(namespace: str | None) -> str:
@@ -89,9 +89,9 @@ class BinanceConnectorsAlembicVersion(AlembicVersionMetaTable):
 
 
 migration = AlembicMetaTableMigration(
-    package="migrations",
+    package="src.migrations",
     migration_namespace=PROJECT_NAMESPACE,
-    script_location="migrations:",
+    script_location="src.migrations:",
     version_locations=[active_namespace_version_location()],
     version_path=active_namespace_version_location(),
     target_metadata=MarketsBase.metadata,
