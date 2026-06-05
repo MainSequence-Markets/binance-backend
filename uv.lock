@@ -423,7 +423,7 @@ wheels = [
 
 [[package]]
 name = "mainsequence"
-version = "4.3.5"
+version = "4.3.6"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
@@ -447,9 +447,9 @@ dependencies = [
     { name = "typer" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/31/82/0df33228295ca4e75d4a69e6b6e6d226b4b683ba869941382b93afe11b05/mainsequence-4.3.5.tar.gz", hash = "sha256:e2457d67ad2eb2ff81b126b899e3c4200ef9a82b91a8b2655a0e45f12435229e", size = 481725, upload-time = "2026-06-05T10:56:07.48Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/eb/ae/cc609037c6d6c97eddf12f0c14864391e17ddad999770c6623ae5e75a71b/mainsequence-4.3.6.tar.gz", hash = "sha256:a791ba9cbc6cc342afbba6e2b165dbd4d8ef89e7176983079e55dd1c417ecbb1", size = 483021, upload-time = "2026-06-05T14:38:00.894Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/fe/de/3b158fca4a8ae3e0cb4a724e5b03c58d3c4dbecaf7ffd54cdf8ff74abc21/mainsequence-4.3.5-py3-none-any.whl", hash = "sha256:14a350b33a23550b70ac573560892f813685e455ad79b3f21381ae17b57f339a", size = 412322, upload-time = "2026-06-05T10:56:05.812Z" },
+    { url = "https://files.pythonhosted.org/packages/1d/59/e8640533df1b8be6959c11e130e34c85489c30a1f6a708be4779ec35da63/mainsequence-4.3.6-py3-none-any.whl", hash = "sha256:80d6fb1ad2649f068e40da3638aef44378a420277a235e969b59b46baae805b5", size = 413313, upload-time = "2026-06-05T14:37:59.253Z" },
 ]
 
 [[package]]
@@ -561,7 +561,7 @@ wheels = [
 
 [[package]]
 name = "ms-markets"
-version = "0.0.36"
+version = "0.0.38"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
@@ -579,9 +579,9 @@ dependencies = [
     { name = "sqlalchemy" },
     { name = "uvicorn" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/3a/d8/446a9e8a457d12b89342d6d141d20d0a41e35ec0153d1c6a40a6a36430ec/ms_markets-0.0.36.tar.gz", hash = "sha256:095b8ee89b23bced5869d12f61b163cd385f470532b54cd88e5ab9a5c2345158", size = 479175, upload-time = "2026-06-05T11:02:45.665Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/41/2b/84c404a212b1821d88f7704bf3bf43aba1d05b8f0ebd9f7675d8fa26576b/ms_markets-0.0.38.tar.gz", hash = "sha256:095bf132118ff417945dec89c49f15cc2547436238869778fff0a326ffd85f7b", size = 480245, upload-time = "2026-06-05T11:13:02.636Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8a/85/2ba95197bb1db5867aadc5d31a38573b5bfdb7dcbcf446174638246f316e/ms_markets-0.0.36-py3-none-any.whl", hash = "sha256:6abe8bb320774bdf4a04815cc1a123c979eef943d17de39817ebf68b1bf40a16", size = 396595, upload-time = "2026-06-05T11:02:43.844Z" },
+    { url = "https://files.pythonhosted.org/packages/e7/cd/2df38b8626324245a17dc8beb4ee5e78f6d9b7890575c6a96d3b412c4ab4/ms_markets-0.0.38-py3-none-any.whl", hash = "sha256:b616f827c79f0129add019a9bfd6fe58e1ec0aeeabdf50603388ae724d94d48a", size = 396610, upload-time = "2026-06-05T11:13:00.948Z" },
 ]
 
 [[package]]
@@ -1307,14 +1307,14 @@ wheels = [
 
 [[package]]
 name = "tqdm"
-version = "4.67.3"
+version = "4.68.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "colorama", marker = "sys_platform == 'win32'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/09/a9/6ba95a270c6f1fbcd8dac228323f2777d886cb206987444e4bce66338dd4/tqdm-4.67.3.tar.gz", hash = "sha256:7d825f03f89244ef73f1d4ce193cb1774a8179fd96f31d7e1dcde62092b960bb", size = 169598, upload-time = "2026-02-03T17:35:53.048Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6a/1e/a5e2602851e2a8c49372e3ed4d8437fa43c996941899af7aea6e30173a3d/tqdm-4.68.0.tar.gz", hash = "sha256:c627124266fe7904cabb70e88a940d75a06b889a0b11680307a67c18ce094f19", size = 170209, upload-time = "2026-06-05T13:17:20.095Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/16/e1/3079a9ff9b8e11b846c6ac5c8b5bfb7ff225eee721825310c91b3b50304f/tqdm-4.67.3-py3-none-any.whl", hash = "sha256:ee1e4c0e59148062281c49d80b25b67771a127c85fc9676d3be5f243206826bf", size = 78374, upload-time = "2026-02-03T17:35:50.982Z" },
+    { url = "https://files.pythonhosted.org/packages/c2/51/ab57af723f38a041c5027040fc6fa93a9a066ca7294fc380c1c0810813b2/tqdm-4.68.0-py3-none-any.whl", hash = "sha256:b79a3ae57db4c870a55352e43abb33b329557cd75b1483028909286ff22a2c03", size = 78247, upload-time = "2026-06-05T13:17:18.272Z" },
 ]
 
 [[package]]
