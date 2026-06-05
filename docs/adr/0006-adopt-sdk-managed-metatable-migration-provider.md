@@ -95,10 +95,27 @@ runtime code attach-only.
 This keeps the project on the supported boundary: **the SDK migration provider registers MetaTables;
 the runtime only attaches and updates.**
 
+### Namespace-aware version locations (mirrors the ms-markets provider)
+
+Because the project's MetaTables are markets tables whose physical names are suffixed by the active
+markets namespace (`MSM_AUTO_REGISTER_NAMESPACE`), the provider keeps an **independent Alembic
+revision history per namespace** — the same pattern the ms-markets provider uses:
+
+- `migrations.namespace_version_slug(ns)` derives a deterministic filesystem slug (`None`/empty →
+  `default`; e.g. `mainsequence.examples` → `mainsequence_examples`; long names truncated + sha1).
+- `version_locations` / `version_path` point at `migrations:versions/<active-slug>`, so revisions land
+  in per-namespace subpackages (`migrations/versions/default/`, `…/mainsequence_examples/`, …).
+- `BinanceConnectorsAlembicVersion.__alembic_version_table_name__` is built with
+  `markets_table_name(MARKETS_TABLE_APP, "<project>_alembic_version", suffix=markets_auto_register_namespace())`,
+  so each namespace gets its own version table.
+- The provider's project-owned model scope lives in `migrations/registry.py`
+  (`metatable_provider_models()`), deduped/validated by `__metatable_identifier__`.
+
 ## Verified API the implementation will use
 
 - `mainsequence.meta_tables.migrations.AlembicMetaTableMigration(package, migration_namespace,
-  script_location, target_metadata, alembic_registry, metatable_models=..., after_register_metatables=...)`.
+  script_location, target_metadata, alembic_registry, version_locations=..., version_path=...,
+  metatable_models=..., after_register_metatables=...)`.
 - `mainsequence.meta_tables.migrations.AlembicVersionMetaTable` — subclass it for `alembic_registry=`.
 - CLI: `mainsequence migrations upgrade --provider migrations:migration head`
   (also `current`, `revision --autogenerate`, `render`).
