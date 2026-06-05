@@ -75,6 +75,49 @@ def _load_ohlc_node_types() -> tuple[Any, Any]:
     return BinanceTradeTimeBarsConfig, BinanceTradeTimeBarsNode
 
 
+def _attach_ohlc_runtime(frequency_id: str) -> None:
+    """Attach the markets runtime for an OHLC bars run before the DataNode is constructed.
+
+    Per ADR 0006, MetaTables are registered by the SDK migration engine, not at runtime. This only
+    *attaches* already-migrated tables: the trade-time bar StorageTable for ``frequency_id`` plus the
+    spot asset/category models the updater's scope resolution queries. The frequency must be one of
+    the migrated, supported frequencies; unsupported frequencies are rejected up front. If the
+    project MetaTables have not been migrated, the SDK raises ``CatalogBootstrapError``, which is
+    re-surfaced here with migrate-first guidance.
+    """
+
+    _load_repo_env()
+    from ..assets.msm_runtime import attach_bars_runtime
+    from ..data_nodes.binance_bars_storage import (
+        SUPPORTED_BAR_FREQUENCIES,
+        is_supported_bar_frequency,
+        trade_time_bars_storage,
+    )
+
+    if not is_supported_bar_frequency(frequency_id):
+        raise ValueError(
+            f"Unsupported bar frequency {frequency_id!r}. Supported frequencies are "
+            f"{', '.join(SUPPORTED_BAR_FREQUENCIES)}. Add the frequency to "
+            "SUPPORTED_BAR_FREQUENCIES and run `mainsequence migrations upgrade head` "
+            "before using a new frequency."
+        )
+
+    try:
+        from msm.maintenance.catalog import CatalogBootstrapError
+    except ImportError:  # pragma: no cover - older/newer SDK layout.
+        CatalogBootstrapError = ()  # type: ignore[assignment]
+
+    try:
+        attach_bars_runtime([trade_time_bars_storage(frequency_id)])
+    except CatalogBootstrapError as exc:  # type: ignore[misc]
+        raise RuntimeError(
+            "Binance bar MetaTables are not migrated for this data source. Run "
+            "`mainsequence migrations upgrade --provider src.migrations:migration head` "
+            "before running bars DataNodes. "
+            f"Underlying error: {exc}"
+        ) from exc
+
+
 def _emit_json(emit: EmitFn, payload: dict[str, Any]) -> None:
     emit(json.dumps(payload, indent=2, sort_keys=True))
 
@@ -165,6 +208,7 @@ def _build_ohlc_node_from_asset_category(
         frequency_id=request.frequency_id,
         asset_category_unique_identifier=request.asset_category_unique_identifier,
     )
+    _attach_ohlc_runtime(request.frequency_id)
     node = BinanceTradeTimeBarsNode(config=config)
     assets = node.get_asset_list()
     summary = {
@@ -192,6 +236,7 @@ def _build_ohlc_node_from_tickers(
         frequency_id=request.frequency_id,
         asset_list=assets,
     )
+    _attach_ohlc_runtime(request.frequency_id)
     node = BinanceTradeTimeBarsNode(config=config)
     summary = {
         "dataset": "ohlc",
@@ -223,7 +268,7 @@ def run_ohlc_bars_datanode(
         emit("The selected runtime scope resolved no assets. Nothing to run.")
         return
 
-    emit(f"DataNode identifier: {node.get_table_metadata().identifier}")
+    emit(f"DataNode identifier: {node.storage_table.__metatable_identifier__}")
     emit(f"DataNode storage_hash: {node.storage_hash}")
     emit(f"DataNode update_hash: {node.update_hash}")
     emit("Running DataNode update...")

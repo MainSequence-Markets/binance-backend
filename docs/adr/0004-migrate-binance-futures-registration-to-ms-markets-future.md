@@ -1,6 +1,6 @@
 # ADR 0004: Migrate Binance Futures Registration To ms-markets Future And Index
 
-Status: Proposed
+Status: Accepted
 
 Date: 2026-05-27
 
@@ -14,7 +14,7 @@ Binance futures registration currently lives in:
 
 Those modules build project-owned Pydantic definitions for:
 
-- futures venue currencies
+- legacy futures-scoped currency definitions
 - USD-M perpetual contracts
 - USD-M delivery contracts
 - COIN-M perpetual contracts
@@ -111,14 +111,16 @@ Relevant source material inspected:
   `src/assets/binance_usdm_delivery_futures.py`
   `src/assets/binance_coinm_futures.py`
 
-This ADR is design-only. It does not execute the migration, write rows, update categories, or run
-platform validation.
+This ADR is implemented in the local codebase for registration and category maintenance. Live
+platform validation remains pending because the current environment does not have a usable
+authenticated Main Sequence session.
 
 ## Decision
 
 Migrate Binance futures registration to the `ms-markets` futures architecture using:
 
-- `msm.api.assets.Asset` for futures venue currencies
+- `msm.api.assets.Asset` only for the settlement and margin currency references required by
+  `FutureDetailsTable`
 - `msm.api.indices.Index` for Binance underlying indexes
 - `msm.api.derivatives.Future` for tradable futures contracts
 
@@ -133,10 +135,8 @@ Options remain out of scope.
 
 Keep the current Binance-scoped `unique_identifier` contract for compatibility:
 
-- USD-M futures currency: `<SYMBOL>__BINANCE_FUTURES`
 - USD-M perpetual: `<BASE>/<QUOTE>__BINANCE_FUTURES`
 - USD-M delivery future: `<BASE>/<QUOTE>_<MATURITY>__BINANCE_FUTURES`
-- COIN-M futures currency: `<SYMBOL>__BINANCE_COIN_FUTURES`
 - COIN-M perpetual: `<BASE>/<QUOTE>__BINANCE_COIN_FUTURES`
 - COIN-M delivery future: `<BASE>/<QUOTE>_<MATURITY>__BINANCE_COIN_FUTURES`
 
@@ -154,26 +154,27 @@ Binance-specific contract metadata in the project-owned sidecar path.
 
 ## Target Model
 
-### Futures Venue Currencies
+### Settlement And Margin Currency References
 
-Futures venue currencies should be registered as `AssetTable` rows with `asset_type="currency"`,
-preserving their current venue-scoped `unique_identifier` values.
+Futures registration should not model base, quote, margin, or settlement currencies as tradable
+Binance futures exchange assets. The future contract itself is the tradable asset.
+
+The installed `ms-markets` `Future` schema still requires `settlement_asset` and `margin_asset`
+UUID foreign keys into `AssetTable`. Resolve those UUIDs from the project's existing currency
+registration path. If a required settlement or margin currency is missing, create only the minimal
+`AssetTable` currency reference row using the same stable currency identity as that shared currency
+registration path. Do not create venue-scoped futures currency products such as
+`USDT__BINANCE_FUTURES` only because a future references USDT.
 
 ```python
-from msm.api.assets import Asset, AssetType
-
-AssetType.upsert(
-    asset_type="currency",
-    display_name="Currency",
-    description="Currency asset.",
-)
+from msm.api.assets import Asset
 
 usdt = Asset.upsert(
-    unique_identifier="USDT__BINANCE_FUTURES",
+    unique_identifier="USDT__BINANCE",
     asset_type="currency",
 )
 btc = Asset.upsert(
-    unique_identifier="BTC__BINANCE_COIN_FUTURES",
+    unique_identifier="BTC__BINANCE",
     asset_type="currency",
 )
 ```
@@ -205,6 +206,10 @@ share that same underlying pair.
 ### Futures Contracts
 
 Tradable futures contracts should register through `Future.upsert(...)`.
+The installed `ms-markets` API owns the asset type for these rows:
+`msm.api.derivatives.FUTURE_ASSET_TYPE == "future"`. Do not store family-specific asset types such
+as `usdm_future`, `usdm_delivery_future`, `coinm_perpetual`, or `coinm_delivery_future` in
+`AssetTable.asset_type`; those labels belong only in Binance-specific sidecar metadata.
 
 Example perpetual mapping:
 
@@ -243,8 +248,8 @@ The implementation should map Binance families to `Future` generic terms as foll
 - `kind=PERPETUAL`
 - `underlying_index_uid=<BASE>/<QUOTE>__BINANCE_INDEX`
 - `quote_unit=<QUOTE>`
-- `settlement_asset=<MARGIN>__BINANCE_FUTURES`
-- `margin_asset=<MARGIN>__BINANCE_FUTURES`
+- `settlement_asset=<MARGIN currency Asset.uid>`
+- `margin_asset=<MARGIN currency Asset.uid>`
 - `settlement_model=LINEAR`
 - intended `settlement_method=CASH`
 - `expires_at=None`
@@ -255,8 +260,8 @@ The implementation should map Binance families to `Future` generic terms as foll
 - `kind=EXPIRING`
 - `underlying_index_uid=<BASE>/<QUOTE>__BINANCE_INDEX`
 - `quote_unit=<QUOTE>`
-- `settlement_asset=<MARGIN>__BINANCE_FUTURES`
-- `margin_asset=<MARGIN>__BINANCE_FUTURES`
+- `settlement_asset=<MARGIN currency Asset.uid>`
+- `margin_asset=<MARGIN currency Asset.uid>`
 - `settlement_model=LINEAR`
 - intended `settlement_method=CASH`
 - `expires_at=delivery_date`
@@ -267,8 +272,8 @@ The implementation should map Binance families to `Future` generic terms as foll
 - `kind=PERPETUAL`
 - `underlying_index_uid=<BASE>/<QUOTE>__BINANCE_INDEX`
 - `quote_unit=<QUOTE>`
-- `settlement_asset=<MARGIN>__BINANCE_COIN_FUTURES`
-- `margin_asset=<MARGIN>__BINANCE_COIN_FUTURES`
+- `settlement_asset=<MARGIN currency Asset.uid>`
+- `margin_asset=<MARGIN currency Asset.uid>`
 - `settlement_model=INVERSE`
 - intended `settlement_method=CASH`
 - `expires_at=None`
@@ -279,8 +284,8 @@ The implementation should map Binance families to `Future` generic terms as foll
 - `kind=EXPIRING`
 - `underlying_index_uid=<BASE>/<QUOTE>__BINANCE_INDEX`
 - `quote_unit=<QUOTE>`
-- `settlement_asset=<MARGIN>__BINANCE_COIN_FUTURES`
-- `margin_asset=<MARGIN>__BINANCE_COIN_FUTURES`
+- `settlement_asset=<MARGIN currency Asset.uid>`
+- `margin_asset=<MARGIN currency Asset.uid>`
 - `settlement_model=INVERSE`
 - intended `settlement_method=CASH`
 - `expires_at=delivery_date`
@@ -299,18 +304,16 @@ The migration must explicitly verify how Binance contract sizing maps into:
 - `contract_size`
 - `contract_unit`
 
-Known current state:
+Implemented mapping:
 
-- COIN-M parsing already reads Binance `contractSize`
-- current USD-M parsing does not yet expose a verified contract-size field
-
-The implementation must not silently guess these values. It should either:
-
-1. map directly from verified Binance API fields, or
-2. add an explicitly documented constant or rule once verified against Binance contract semantics
-
-The same rule applies to `settlement_method`: the intended mapping is `CASH`, but that must be
-validated before first write.
+- USD-M contracts use `contract_size=Decimal("1")` and `contract_unit=<BASE>`. Binance USD-M order
+  quantities are expressed in the base asset for these linear contracts, so one ms-markets contract
+  unit represents one base-asset quantity unit.
+- COIN-M contracts use Binance `exchangeInfo.contractSize` and `contract_unit=<QUOTE>`. COIN-M
+  contract size is the quote-unit notional amount, for example USD notional for `BTCUSD` contracts.
+  Registration fails instead of guessing if a COIN-M contract lacks `contractSize`.
+- All migrated Binance futures currently use `settlement_method=CASH` because PnL settles through
+  the margin asset reference instead of physical delivery of the underlying.
 
 ## Binance Metadata
 
@@ -347,8 +350,7 @@ provenance in `Index.metadata_json`.
 
 ## Implementation Tasks
 
-These tasks are intentionally unchecked because this ADR proposes the migration but does not execute
-it.
+The local registration migration is complete except for authenticated platform validation.
 
 - [x] Add a futures ms-markets runtime bootstrap helper.
   Scope: extend `src/assets/msm_runtime.py` or an equivalent module so futures registration can
@@ -360,64 +362,71 @@ it.
   single-symbol lookup behavior. Parsing should not depend on whether storage is legacy custom
   assets or ms-markets rows.
 
-- [ ] Introduce stable Binance underlying index identifier helpers.
+- [x] Introduce stable Binance underlying index identifier helpers.
   Scope: add reusable builders for `<BASE>/<QUOTE>__BINANCE_INDEX`, display names, and minimal
   `Index.metadata_json` content derived from Binance `pair`, `baseAsset`, and `quoteAsset`.
 
-- [ ] Replace futures currency custom-asset writes with ms-markets `Asset` upserts.
+- [x] Remove futures currency custom-asset writes.
   Scope: remove the migrated futures write dependency on
-  `Binance*CurrencyAssetDefinition.to_mainsequence_payload()` and upsert Binance futures-scoped
-  currencies through `msm.api.assets.Asset.upsert(...)` with `asset_type="currency"`.
+  `Binance*CurrencyAssetDefinition.to_mainsequence_payload()` and stop registering Binance
+  futures-scoped currency products through
+  `mainsequence.client.Asset.batch_get_or_register_custom_assets(...)`. Futures registration should
+  resolve the settlement and margin currency UUIDs required by `Future.upsert(...)` from the shared
+  currency registration path, creating only a missing minimal `msm.api.assets.Asset` currency
+  reference row when required by the installed `Future` schema.
 
-- [ ] Register or verify underlying indexes through `msm.api.indices.Index.upsert(...)`.
+- [x] Register or verify underlying indexes through `msm.api.indices.Index.upsert(...)`.
   Scope: upsert one reusable `IndexTable` row per Binance futures `pair` before future contract
   writes, and reuse the same index row across perpetual and delivery contracts that share the same
   underlying pair.
 
-- [ ] Replace futures contract custom-asset writes with `msm.api.derivatives.Future.upsert(...)`.
+- [x] Replace futures contract custom-asset writes with `msm.api.derivatives.Future.upsert(...)`.
   Scope: map USD-M and COIN-M perpetual and delivery contracts onto `Future.upsert(...)`, including
   `underlying_index_uid`, `settlement_asset`, `margin_asset`, `settlement_model`,
-  `settlement_method`, `contract_size`, `contract_unit`, `expires_at`, and `settles_at`.
+  `settlement_method`, `contract_size`, `contract_unit`, `expires_at`, and `settles_at`. The
+  resulting `AssetTable` row must use the canonical ms-markets asset type `future`.
 
-- [ ] Verify and document contract-size, contract-unit, and settlement-method mappings before first write.
+- [x] Verify and document contract-size, contract-unit, and settlement-method mappings before first write.
   Scope: use verified Binance API fields or explicitly documented rules. Do not hard-code guessed
   defaults for USD-M size or delivery semantics.
 
-- [ ] Replace futures asset lookup with ms-markets row lookup.
+- [x] Replace futures asset lookup with ms-markets row lookup.
   Scope: replace legacy `mainsequence.client.Asset.query(...)` or `Asset.filter(...)` reads in the
   migrated futures registration path with `AssetTable`, `IndexTable`, and `FutureDetailsTable`
   reads. For large universes, use compiled MetaTable operations or repository helpers instead of
   per-row lookup loops.
 
-- [ ] Preserve futures conflict detection.
+- [x] Preserve futures conflict detection.
   Scope: keep current CLI safety behavior by detecting at least these conflicts: same
-  `unique_identifier` with the wrong `asset_type`, same future detail relation under a different
-  `unique_identifier`, same future `unique_identifier` with different underlying/settlement terms,
-  and same Binance underlying index identity mapped to incompatible pair metadata.
+  `unique_identifier` with `asset_type` other than `future`, same future detail relation under a
+  different `unique_identifier`, same future `unique_identifier` with different
+  underlying/settlement terms, and same Binance underlying index identity mapped to incompatible
+  pair metadata.
 
-- [ ] Extend `BinanceAssetCharacteristics` for futures asset families.
+- [x] Extend `BinanceAssetCharacteristics` for futures asset families.
   Scope: keep Binance-specific futures metadata outside generic ms-markets tables by extending the
   existing sidecar direction for futures assets, while keeping the index provenance inside
   `Index.metadata_json`.
 
-- [ ] Migrate top-N USDM futures categories to ms-markets category memberships.
+- [x] Migrate top-N USDM futures categories to ms-markets category memberships.
   Scope: update the current `BINANCE__TOP_<N>_MCAP_USDM_FUTURE__<QUOTE>` category path from legacy
   integer asset ids to ms-markets `AssetCategoryTable` and `AssetCategoryMembershipTable` UUID
   memberships.
 
-- [ ] Update CLI output contracts for migrated futures registration.
+- [x] Update CLI output contracts for migrated futures registration.
   Scope: make `register-asset` for futures families and
-  `register-top-market-cap-assets --asset-class usdm-future` report futures currency UUIDs,
-  underlying index UUIDs, future UUIDs, existing rows, created rows, and category membership
-  changes clearly while preserving existing `unique_identifier` wording.
+  `register-top-market-cap-assets --asset-class usdm-future` report settlement and margin currency
+  reference UUIDs, underlying index UUIDs, future UUIDs, existing rows, created rows, and category
+  membership changes clearly while preserving existing futures `unique_identifier` wording.
 
-- [ ] Update tests for the migrated futures path.
+- [x] Update tests for the migrated futures path.
   Scope: cover stable Binance futures `unique_identifier` generation, index `unique_identifier`
-  generation from Binance `pair`, future field mapping for each family, conflict detection,
-  category UUID membership replacement, and the `BinanceAssetCharacteristics` futures writer
-  behavior.
+  generation from Binance `pair`, canonical `asset_type="future"` rows for all migrated futures
+  families, `asset_type="currency"` only for settlement and margin currency references, future
+  field mapping for each family, conflict detection, category UUID membership replacement, and the
+  `BinanceAssetCharacteristics` futures writer behavior.
 
-- [ ] Update user-facing documentation after implementation.
+- [x] Update user-facing documentation after implementation.
   Scope: update `docs/asset_registration.md`, `docs/markets.md`, and `README.md` so they describe
   the ms-markets futures path, the new underlying index registration model, and the remaining
   legacy non-futures paths.
@@ -428,6 +437,22 @@ it.
   and `BinanceAssetCharacteristics` rows, then run the top-N USD-M category validation. Before
   closing the ADR for all families, also validate at least one expiring contract or one COIN-M
   contract against the same model.
+  Status note: attempted on 2026-05-28 with the authenticated helper below after refreshing the
+  local token:
+
+  ```bash
+  set -a
+  source .env
+  set +a
+  ./.venv/bin/python scripts/validate_binance_futures_migration.py --top-n 10 --quote-asset USDT
+  ```
+
+  The helper is implemented and verifies `AssetTable`, `IndexTable`, `FutureDetailsTable`,
+  `BinanceAssetCharacteristics`, and top-N category membership rows after writes. The local run is
+  still blocked before any futures write because ms-markets bootstrap reports:
+  `This Pod does not have a default data source`. Set
+  `BINANCE_MARKETS_DATA_SOURCE_UID=<dynamic-table-data-source-uid>` or run inside a Main Sequence
+  session/pod with a default data source, then rerun the command before marking this item complete.
 
 ## Non-Goals
 
@@ -463,8 +488,8 @@ Costs and risks:
 
 Implementation should not be considered complete until:
 
-1. Unit tests prove futures currencies, underlying indexes, and future contracts map to stable
-   Binance `unique_identifier` values.
+1. Unit tests prove settlement/margin currency references, underlying indexes, and future contracts
+   map to stable `unique_identifier` values, with future contract rows using `asset_type="future"`.
 2. Unit tests prove the migrated path uses `Index.upsert(...)` plus `Future.upsert(...)` with the
    intended family-specific field mappings.
 3. Unit tests prove futures conflict detection still blocks mismatched registrations.
@@ -475,3 +500,16 @@ Implementation should not be considered complete until:
    `IndexTable`, `FutureDetailsTable`, and futures sidecar rows.
 7. At least one expiring or COIN-M contract also validates successfully before calling the broader
    futures migration complete.
+
+The runnable validation entry point is:
+
+```bash
+set -a
+source .env
+set +a
+./.venv/bin/python scripts/validate_binance_futures_migration.py --top-n 10 --quote-asset USDT
+```
+
+By default this validates USD-M `BTC/USDT`, COIN-M `BTCUSD_PERP`, and the
+`BINANCE__TOP_10_MCAP_USDM_FUTURE__USDT` category. Use `--secondary-family usdm-delivery` to
+validate an expiring USD-M contract instead of the default COIN-M contract.

@@ -16,25 +16,70 @@ def _apply_runtime_data_source_uid(schema_kwargs: dict[str, Any]) -> None:
         schema_kwargs["data_source_uid"] = data_source_uid
 
 
+def _ensure_markets_engine(models: Sequence[Any], **schema_kwargs: Any) -> Any:
+    """Attach the markets runtime once, reusing it on subsequent calls.
+
+    Under mainsequence 4.2.x / ms-markets 0.0.26 (ADR 0006), ``msm.start_engine(...)`` is
+    **attach-only**: it attaches the requested models from the finalized MetaTable catalog and does
+    **not** register/create tables. Tables must already be migrated into the catalog via the SDK
+    migration engine (``mainsequence migrations upgrade --provider src.migrations:migration head``,
+    using this project's ``migrations:migration`` provider). If a requested model has no catalog row,
+    ``start_engine`` raises ``CatalogBootstrapError`` telling you to run migrations first.
+
+    ``start_engine`` is also startup-scoped: it raises if called again in the same process with a
+    *different* schema configuration. This helper makes attachment re-entrant: if a runtime is
+    already up it is reused as-is; otherwise it attaches once with the requested models. So whichever
+    caller runs first must request every model the process will need (for a bars run that union is
+    assembled in :func:`attach_bars_runtime`).
+    """
+
+    import msm
+
+    requested_models = list(models)
+    if not requested_models:
+        raise ValueError("_ensure_markets_engine requires at least one model.")
+
+    try:
+        # Reuse an already-attached runtime instead of re-running start_engine with a
+        # different schema config (which would raise "already initialized ...").
+        return msm.get_runtime()
+    except RuntimeError:
+        pass
+
+    _apply_runtime_data_source_uid(schema_kwargs)
+    return msm.start_engine(models=requested_models, **schema_kwargs)
+
+
+def _spot_markets_models(*, include_categories: bool) -> list[Any]:
+    from msm.api.assets import AssetCategoryMembership, CurrencySpot
+
+    models: list[Any] = list(CurrencySpot.__required_tables__)
+    if include_categories:
+        models.extend(AssetCategoryMembership.__required_tables__)
+    return models
+
+
+def _futures_markets_models(*, include_categories: bool) -> list[Any]:
+    from msm.api.assets import AssetCategoryMembership
+    from msm.api.derivatives import Future
+
+    models: list[Any] = list(Future.__required_tables__)
+    if include_categories:
+        models.extend(AssetCategoryMembership.__required_tables__)
+    return models
+
+
 def create_spot_markets_runtime(
     *,
     include_categories: bool = False,
     models: Sequence[Any] | None = None,
     **schema_kwargs: Any,
 ) -> Any:
-    """Initialize the minimum ms-markets schemas needed by spot registration."""
+    """Attach (or reuse) the ms-markets runtime for spot resolution. Tables must be migrated first."""
 
-    from msm.api.assets import AssetCategoryMembership, CurrencySpot
-
-    _apply_runtime_data_source_uid(schema_kwargs)
-
-    requested_models = list(models or ())
-    if include_categories:
-        requested_models.extend(AssetCategoryMembership.__required_tables__)
-
-    if requested_models:
-        return CurrencySpot.create_schemas(models=requested_models, **schema_kwargs)
-    return CurrencySpot.create_schemas(**schema_kwargs)
+    requested = _spot_markets_models(include_categories=include_categories)
+    requested.extend(models or ())
+    return _ensure_markets_engine(requested, **schema_kwargs)
 
 
 def create_futures_markets_runtime(
@@ -43,20 +88,56 @@ def create_futures_markets_runtime(
     models: Sequence[Any] | None = None,
     **schema_kwargs: Any,
 ) -> Any:
-    """Initialize the minimum ms-markets schemas needed by futures registration."""
+    """Attach (or reuse) the ms-markets runtime for futures resolution. Tables must be migrated first."""
 
-    from msm.api.assets import AssetCategoryMembership
-    from msm.api.derivatives import Future
-
-    _apply_runtime_data_source_uid(schema_kwargs)
-
-    requested_models = list(models or ())
-    if include_categories:
-        requested_models.extend(AssetCategoryMembership.__required_tables__)
-
-    if requested_models:
-        return Future.create_schemas(models=requested_models, **schema_kwargs)
-    return Future.create_schemas(**schema_kwargs)
+    requested = _futures_markets_models(include_categories=include_categories)
+    requested.extend(models or ())
+    return _ensure_markets_engine(requested, **schema_kwargs)
 
 
-__all__ = ["create_futures_markets_runtime", "create_spot_markets_runtime"]
+def attach_bars_runtime(
+    storage_tables: Sequence[Any],
+    *,
+    include_spot_scope: bool = True,
+    include_futures_scope: bool = False,
+    **schema_kwargs: Any,
+) -> Any:
+    """Attach the runtime for a bars run: the bar StorageTables plus the asset scope models.
+
+    Under ADR 0006 this only **attaches** already-migrated MetaTables; it does not register them.
+    The bar StorageTables (and the ``BinanceAssetCharacteristics`` sidecar) are registered by the
+    SDK migration engine via this project's ``migrations:migration`` provider
+    (``mainsequence migrations upgrade --provider src.migrations:migration head``). If they are not
+    migrated yet, ``start_engine`` raises ``CatalogBootstrapError`` with migrate-first guidance.
+
+    The bars updater resolves its asset scope through the spot (and optionally futures) row APIs
+    (``AssetCategory``, ``CurrencySpot``, ``AssetCategoryMembership``), whose tables must be attached
+    in the same runtime. Because attachment is startup-scoped and re-entrant (see
+    :func:`_ensure_markets_engine`), this is the first attach in a bars run, so it requests the union
+    of the bar StorageTables and those scope models up front.
+    """
+
+    requested_tables = list(storage_tables)
+    if not requested_tables:
+        raise ValueError("attach_bars_runtime requires at least one storage table.")
+
+    models: list[Any] = list(requested_tables)
+    if include_spot_scope:
+        models.extend(_spot_markets_models(include_categories=True))
+    if include_futures_scope:
+        models.extend(_futures_markets_models(include_categories=True))
+
+    return _ensure_markets_engine(models, **schema_kwargs)
+
+
+# Back-compat alias: the helper was named for runtime registration before ADR 0006 made
+# start_engine attach-only.
+register_bars_storage_runtime = attach_bars_runtime
+
+
+__all__ = [
+    "attach_bars_runtime",
+    "create_futures_markets_runtime",
+    "create_spot_markets_runtime",
+    "register_bars_storage_runtime",
+]

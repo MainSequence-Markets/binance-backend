@@ -7,14 +7,16 @@ The current storage model is split by asset family:
 - Binance spot is migrated to ms-markets typed assets:
   `Asset`, `CurrencySpot`, UUID-backed spot categories, and the project-owned
   `BinanceAssetCharacteristics` sidecar.
-- Binance options, USD-M perpetual futures, USD-M delivery futures, and COIN-M futures still use
-  legacy custom MainSequence asset registration.
+- Binance futures are migrated to ms-markets `Index` and `Future` rows, UUID-backed futures
+  categories, and the same project-owned `BinanceAssetCharacteristics` sidecar.
+- Binance options still use legacy custom MainSequence asset registration.
 
 The repository also includes a Binance website-data extractor that persists the latest top-N
 market-cap state as a MainSequence Artifact in the `BinanceConnectors` bucket, shared top-N
 category maintenance for spot and USD-M perpetual universes, a category-only top-market-cap
-futures workflow, and Binance bar DataNodes that currently still consume the existing category and
-asset metadata contracts.
+futures workflow, and Binance bar DataNodes migrated to the storage-first ms-markets
+asset-indexed pattern, where each dataset's schema is declared on a `PlatformTimeIndexMetaData`
+StorageTable (`src/data_nodes/binance_bars_storage.py`) rather than inline on the node.
 
 ## Documentation Map
 
@@ -24,8 +26,8 @@ Project documentation lives under `docs/`:
 - `docs/agents.md`: agent contract files and repo-local skill entrypoint
 - `docs/project_structure.md`: repository layout and major code paths
 - `docs/settings.md`: shared settings and constant conventions
-- `docs/asset_registration.md`: migrated spot registration, remaining legacy paths, and persisted asset metadata
-- `docs/markets.md`: Binance asset identity rules and the current split between migrated spot and legacy non-spot families
+- `docs/asset_registration.md`: migrated spot/futures registration, remaining legacy paths, and persisted asset metadata
+- `docs/markets.md`: Binance asset identity rules and the current split between migrated ms-markets paths and legacy options
 - `docs/instruments.md`: pricing configuration details
 - `docs/data_nodes.md`: current DataNode implementation, supported asset metadata, and raw-file mirror workflow
 - `docs/adr/index.md`: architecture decision records
@@ -46,7 +48,8 @@ The repository now tracks a commit-safe `.env.example` with placeholders for Mai
 ## Code Areas
 
 - Spot assets: `src/assets/binance_spot.py`
-- Spot Binance sidecar metadata: `src/assets/binance_asset_characteristics.py`
+- Futures ms-markets adapter: `src/assets/binance_futures_msm.py`
+- Binance sidecar metadata: `src/assets/binance_asset_characteristics.py`
 - Options assets: `src/assets/binance_options.py`
 - USD-M futures: `src/assets/binance_usdm_futures.py`
 - USD-M delivery futures: `src/assets/binance_usdm_delivery_futures.py`
@@ -58,6 +61,7 @@ The repository now tracks a commit-safe `.env.example` with placeholders for Mai
 - Registration workflows: `src/registration/`
 - CLI-only bars runner: `src/cli/bars_datanode.py`
 - Binance bar DataNodes: `src/data_nodes/binance_bars.py`
+- Binance bar StorageTables (storage-first schema): `src/data_nodes/binance_bars_storage.py`
 - Binance bar support helpers: `src/data_nodes/binance_bars_support.py`
 - Raw-file location planning: `src/binance_raw_locations.py`
 - Raw-file mirror and download helpers: `src/binance_raw_storage.py`
@@ -71,18 +75,22 @@ For spot, that workflow now resolves or creates ms-markets currency and `Currenc
 returns UUID-based CLI output, and replaces the category membership with the exact migrated
 spot-pair UUID set.
 
+For USD-M futures, that workflow now resolves or creates shared settlement/margin currency
+references, Binance underlying `Index` rows, and ms-markets `Future` rows, then replaces the
+category membership with the exact migrated future UUID set.
+
 If the project does not have a default dynamic table data source configured, export
-`BINANCE_MARKETS_DATA_SOURCE_UID=<dynamic-table-data-source-uid>` before running the migrated spot
-registration path.
+`BINANCE_MARKETS_DATA_SOURCE_UID=<dynamic-table-data-source-uid>` before running migrated spot or
+futures registration paths.
 
-Single-asset registration is also exposed through the packaged CLI, for example `./.venv/bin/binance-connectors register-asset --asset-class spot --symbol BTC/USDT`. For spot, that path now compares against existing ms-markets rows, detects registration conflicts before writes, and emits resolved, existing, and created asset UUIDs while preserving the Binance `unique_identifier` wording. The non-spot single-asset paths still use the legacy custom-asset workflow.
+Single-asset registration is also exposed through the packaged CLI, for example `./.venv/bin/binance-connectors register-asset --asset-class spot --symbol BTC/USDT`. For spot and futures, that path now compares against existing ms-markets rows, detects registration conflicts before writes, and emits resolved, existing, and created UUIDs while preserving the Binance `unique_identifier` wording. Options still use the legacy custom-asset workflow.
 
-The packaged CLI also exposes a category-only path for futures market-cap universes, for example `./.venv/bin/binance-connectors create-asset-category market-cap --asset-class usdm-future --top-n 10 --quote-asset USDT`. That path never registers assets. It resolves the Binance trading futures universe, verifies every target MainSequence asset already exists, and then replaces the category membership with the exact resolved set.
+The packaged CLI also exposes a category-only path for futures market-cap universes, for example `./.venv/bin/binance-connectors create-asset-category market-cap --asset-class usdm-future --top-n 10 --quote-asset USDT`. That path never registers assets. It resolves the Binance trading futures universe, verifies every target ms-markets `Future` asset already exists, and then replaces the category membership with the exact resolved UUID set.
 
 The packaged CLI also owns the current DataNode update path through `./.venv/bin/binance-connectors run-bars-datanode ohlc`. That command now separates hashed DataNode configuration from runtime scope: `--frequency-id` is part of the DataNode identity, while `--asset-category` or `--ticker` select the updater scope at runtime.
 
-Spot DataNodes are not yet migrated to consume `BinanceAssetCharacteristics`; that reader migration
-is tracked separately from the ADR 0002 asset-registration work.
+Futures DataNodes are intentionally not migrated by ADR 0004. DataNode migration is tracked
+separately in ADR 0003.
 
 The bar DataNodes are implemented but were not run in this change set. They use environment-driven cache and mirror settings so large Binance raw zip files can be served from a local or remote raw-file endpoint instead of being re-downloaded from Binance Vision every time. The raw-file sync path now also exists as a separate script, so bulk Binance downloads can be handled outside the DataNode run and DataNode failures stay focused on parsing or bar construction. When `scripts/sync_binance_raw_files.py` is run without `--symbols`, it resolves the current top-N market-cap spot and USD-M perpetual universes and syncs those raw files from `2018-01-01` through yesterday UTC by default into the canonical nested mirror layout.
 

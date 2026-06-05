@@ -8,59 +8,57 @@ from typing import Any, ClassVar
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String
 from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import JSON
 from sqlalchemy.types import Uuid
 
 from mainsequence.client.exceptions import ConflictError
-from mainsequence.client.models_metatables import MetaTable
+from mainsequence.client import MetaTable
 from msm.api.base import operation_result_rows
 from msm.base import (
     MarketsBase,
     MarketsMetaTableMixin,
-    markets_fk_name,
-    markets_index_name,
     markets_table_args,
 )
 from msm.models import AssetTable
 from msm.repositories.base import MarketsRepositoryContext
 from msm.repositories.crud import upsert_model
 
-from ..settings import BINANCE_MARKET_TYPE, BINANCE_VENUE
+from ..settings import (
+    BINANCE_COINM_FUTURES_MARKET_TYPE,
+    BINANCE_COINM_FUTURES_VENUE,
+    BINANCE_FUTURES_MARKET_TYPE,
+    BINANCE_FUTURES_VENUE,
+    BINANCE_MARKET_TYPE,
+    BINANCE_VENUE,
+)
 from .msm_runtime import create_spot_markets_runtime
 
 
 BINANCE_SPOT_ASSET_FAMILY = "spot"
+BINANCE_USDM_FUTURES_ASSET_FAMILY = "usdm_futures"
+BINANCE_COINM_FUTURES_ASSET_FAMILY = "coinm_futures"
 
 
 class BinanceAssetCharacteristicsTable(MarketsMetaTableMixin, MarketsBase):
     """Binance-owned asset details stored outside generic ms-markets tables."""
 
     __metatable_identifier__ = "BinanceAssetCharacteristics"
+    # Current ms-markets idiom (installed msm/models/assets/*.py): identity via
+    # __metatable_identifier__; indexes via markets_table_args + auto-named Index(None, ...);
+    # foreign keys as plain (auto-named) sqlalchemy.ForeignKey to <Table>.__table__.fullname.
+    # The removed msm.base.markets_index_name / markets_postgres_identifier helpers and the local
+    # markets_fk_name shim are gone.
     __table_args__ = markets_table_args(
         __metatable_identifier__,
-        Index(
-            markets_index_name(
-                __metatable_identifier__,
-                "asset_unique_identifier",
-                unique=True,
-            ),
-            "asset_unique_identifier",
-            unique=True,
-        ),
-        Index(
-            markets_index_name(__metatable_identifier__, "binance_symbol"),
-            "binance_symbol",
-        ),
-        Index(
-            markets_index_name(__metatable_identifier__, "asset_kind"),
-            "asset_kind",
-        ),
+        Index(None, "asset_unique_identifier", unique=True),
+        Index(None, "binance_symbol"),
+        Index(None, "asset_kind"),
     )
 
     asset_uid: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey(
             f"{AssetTable.__table__.fullname}.uid",
-            name=markets_fk_name(__metatable_identifier__, "Asset", "asset_uid"),
             ondelete="CASCADE",
         ),
         primary_key=True,
@@ -76,6 +74,27 @@ class BinanceAssetCharacteristicsTable(MarketsMetaTableMixin, MarketsBase):
     status: Mapped[str | None] = mapped_column(String(32), nullable=True)
     base_asset_unique_identifier: Mapped[str | None] = mapped_column(String(255), nullable=True)
     quote_asset_unique_identifier: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    margin_asset_unique_identifier: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    underlying_index_unique_identifier: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    futures_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    pair: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    contract_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    maturity_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    delivery_date: Mapped[dt.datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    onboard_date: Mapped[dt.datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    underlying_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    underlying_sub_type: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    contract_size: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    spot_reference_unique_identifier: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+    )
     is_spot_trading_allowed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     is_margin_trading_allowed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     source_retrieved_at: Mapped[dt.datetime] = mapped_column(
@@ -110,6 +129,18 @@ class BinanceAssetCharacteristics(BaseModel):
     status: str | None = None
     base_asset_unique_identifier: str | None = None
     quote_asset_unique_identifier: str | None = None
+    margin_asset_unique_identifier: str | None = None
+    underlying_index_unique_identifier: str | None = None
+    futures_type: str | None = None
+    pair: str | None = None
+    contract_type: str | None = None
+    maturity_code: str | None = None
+    delivery_date: dt.datetime | None = None
+    onboard_date: dt.datetime | None = None
+    underlying_type: str | None = None
+    underlying_sub_type: list[str] | None = None
+    contract_size: str | None = None
+    spot_reference_unique_identifier: str | None = None
     is_spot_trading_allowed: bool | None = None
     is_margin_trading_allowed: bool | None = None
     source_retrieved_at: dt.datetime
@@ -185,9 +216,16 @@ def _resolve_registered_meta_table(
 def ensure_binance_asset_characteristics_context(
     *,
     spot_runtime: Any | None = None,
+    futures_runtime: Any | None = None,
+    markets_runtime: Any | None = None,
     timeout: int | float | tuple[float, float] | None = None,
 ) -> MarketsRepositoryContext:
-    runtime = spot_runtime or create_spot_markets_runtime(timeout=timeout)
+    runtime = (
+        markets_runtime
+        or spot_runtime
+        or futures_runtime
+        or create_spot_markets_runtime(timeout=timeout)
+    )
     target_mapping = {
         str(fullname): str(meta_table_uid)
         for fullname, meta_table_uid in getattr(
@@ -461,7 +499,9 @@ def write_binance_spot_asset_characteristics(
         spot_runtime=spot_runtime,
         timeout=timeout,
     )
-    observed_at = _normalize_timestamp(source_retrieved_at or getattr(plan, "generated_at", None))
+    observed_at = _normalize_timestamp(
+        source_retrieved_at or getattr(plan, "generated_at", None)
+    )
     written_rows: dict[str, BinanceAssetCharacteristics] = {}
 
     for currency in plan.currencies:
@@ -515,13 +555,162 @@ def write_binance_spot_asset_characteristics(
     return written_rows
 
 
+def _contracts_from_futures_plan(plan: Any) -> list[Any]:
+    contracts: list[Any] = []
+    contracts.extend(getattr(plan, "perpetuals", []) or [])
+    contracts.extend(getattr(plan, "delivery_futures", []) or [])
+    return contracts
+
+
+def _futures_asset_family(plan: Any) -> str:
+    from ..settings import BINANCE_COINM_FUTURES_TYPE, BINANCE_FUTURES_TYPE
+
+    futures_type = getattr(plan, "futures_type", None)
+    if futures_type == BINANCE_FUTURES_TYPE:
+        return BINANCE_USDM_FUTURES_ASSET_FAMILY
+    if futures_type == BINANCE_COINM_FUTURES_TYPE:
+        return BINANCE_COINM_FUTURES_ASSET_FAMILY
+    raise ValueError(
+        f"Unsupported Binance futures_type for sidecar write: {futures_type!r}."
+    )
+
+
+def _enum_or_raw_value(value: Any) -> str | None:
+    if value is None:
+        return None
+    return str(getattr(value, "value", value))
+
+
+def _futures_contract_asset_kind(contract: Any) -> str:
+    pricing_configuration = getattr(contract, "pricing_configuration", None)
+    asset_kind = getattr(pricing_configuration, "asset_kind", None)
+    resolved = _enum_or_raw_value(asset_kind)
+    if not resolved:
+        raise ValueError(
+            "Binance futures sidecar write requires pricing_configuration.asset_kind "
+            f"for {getattr(contract, 'unique_identifier', '<unknown>')!r}."
+        )
+    return resolved
+
+
+def _futures_contract_status(contract: Any) -> str | None:
+    return getattr(contract, "status", None) or getattr(contract, "contract_status", None)
+
+
+def _futures_contract_display_symbol(contract: Any) -> str:
+    display_symbol = f"{contract.base_asset_symbol}/{contract.quote_asset_symbol}"
+    maturity_code = getattr(contract, "maturity_code", None)
+    if maturity_code:
+        return f"{display_symbol}_{maturity_code}"
+    return display_symbol
+
+
+def _futures_type(plan: Any) -> str | None:
+    return getattr(plan, "futures_type", None)
+
+
+def _futures_venue_and_market_type(asset_family: str) -> tuple[str, str]:
+    if asset_family == BINANCE_COINM_FUTURES_ASSET_FAMILY:
+        return BINANCE_COINM_FUTURES_VENUE, BINANCE_COINM_FUTURES_MARKET_TYPE
+    return BINANCE_FUTURES_VENUE, BINANCE_FUTURES_MARKET_TYPE
+
+
+def write_binance_futures_asset_characteristics(
+    *,
+    plan: Any,
+    futures_by_unique_identifier: Mapping[str, Any],
+    futures_runtime: Any | None = None,
+    source_retrieved_at: dt.datetime | None = None,
+    timeout: int | float | tuple[float, float] | None = None,
+) -> dict[str, BinanceAssetCharacteristics]:
+    from .binance_futures_msm import (
+        build_binance_underlying_index_unique_identifier,
+        shared_currency_reference_unique_identifier,
+    )
+
+    context = ensure_binance_asset_characteristics_context(
+        futures_runtime=futures_runtime,
+        timeout=timeout,
+    )
+    observed_at = _normalize_timestamp(
+        source_retrieved_at or getattr(plan, "generated_at", None)
+    )
+    asset_family = _futures_asset_family(plan)
+    venue, market_type = _futures_venue_and_market_type(asset_family)
+    futures_type = _futures_type(plan)
+    written_rows: dict[str, BinanceAssetCharacteristics] = {}
+
+    for contract in _contracts_from_futures_plan(plan):
+        asset = futures_by_unique_identifier[contract.unique_identifier]
+        base_symbol = contract.base_asset_symbol.upper()
+        quote_symbol = contract.quote_asset_symbol.upper()
+        margin_symbol = contract.margin_asset_symbol.upper()
+        row = _upsert_characteristics_row(
+            context=context,
+            values={
+                "asset_uid": asset.uid,
+                "asset_unique_identifier": contract.unique_identifier,
+                "asset_family": asset_family,
+                "venue": venue,
+                "market_type": market_type,
+                "asset_kind": _futures_contract_asset_kind(contract),
+                "binance_symbol": contract.symbol,
+                "display_symbol": _futures_contract_display_symbol(contract),
+                "status": _futures_contract_status(contract),
+                "base_asset_unique_identifier": shared_currency_reference_unique_identifier(
+                    base_symbol
+                ),
+                "quote_asset_unique_identifier": shared_currency_reference_unique_identifier(
+                    quote_symbol
+                ),
+                "margin_asset_unique_identifier": shared_currency_reference_unique_identifier(
+                    margin_symbol
+                ),
+                "underlying_index_unique_identifier": (
+                    build_binance_underlying_index_unique_identifier(
+                        base_symbol,
+                        quote_symbol,
+                    )
+                ),
+                "futures_type": futures_type,
+                "pair": getattr(contract, "pair", None),
+                "contract_type": getattr(contract, "contract_type", None),
+                "maturity_code": getattr(contract, "maturity_code", None),
+                "delivery_date": getattr(contract, "delivery_date", None),
+                "onboard_date": getattr(contract, "onboard_date", None),
+                "underlying_type": getattr(contract, "underlying_type", None),
+                "underlying_sub_type": getattr(contract, "underlying_sub_type", None),
+                "contract_size": (
+                    str(getattr(contract, "contract_size"))
+                    if getattr(contract, "contract_size", None) is not None
+                    else None
+                ),
+                "spot_reference_unique_identifier": getattr(
+                    contract,
+                    "spot_reference_unique_identifier",
+                    None,
+                ),
+                "is_spot_trading_allowed": None,
+                "is_margin_trading_allowed": None,
+                "source_retrieved_at": observed_at,
+                "last_seen_at": observed_at,
+            },
+        )
+        written_rows[row.asset_unique_identifier] = row
+
+    return written_rows
+
+
 __all__ = [
     "BINANCE_SPOT_ASSET_FAMILY",
+    "BINANCE_COINM_FUTURES_ASSET_FAMILY",
+    "BINANCE_USDM_FUTURES_ASSET_FAMILY",
     "BinanceAssetCharacteristics",
     "BinanceSpotAssetCharacteristicsLookup",
     "BinanceAssetCharacteristicsTable",
     "ensure_binance_asset_characteristics_context",
     "load_binance_spot_asset_characteristics_lookup",
     "resolve_binance_spot_asset_characteristics_by_identity",
+    "write_binance_futures_asset_characteristics",
     "write_binance_spot_asset_characteristics",
 ]

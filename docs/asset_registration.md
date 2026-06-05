@@ -4,8 +4,8 @@
 
 The repository now uses two asset-registration models:
 
-1. Binance spot registration is migrated to `ms-markets`.
-2. Options, USD-M futures, USD-M delivery futures, and COIN-M futures still use legacy custom
+1. Binance spot and futures registration are migrated to `ms-markets`.
+2. Options still use legacy custom
    Main Sequence `Asset` registration.
 
 Across both models, `unique_identifier` remains the stable identity contract.
@@ -58,6 +58,41 @@ The top-N spot CLI reports:
 - `asset_category_asset_uids`
 - resolved, existing, and created asset UUIDs
 
+## Futures Registration
+
+Futures support lives in:
+
+- `src/assets/binance_usdm_futures.py`
+- `src/assets/binance_usdm_delivery_futures.py`
+- `src/assets/binance_coinm_futures.py`
+- `src/assets/binance_futures_msm.py`
+
+The migrated futures path separates four persisted layers:
+
+1. Shared settlement and margin currency reference assets in `AssetTable` with
+   `asset_type="currency"`, using the same stable identifiers as spot currencies such as
+   `USDT__BINANCE`.
+2. Binance underlying index rows in `IndexTable`, for example `BTC/USDT__BINANCE_INDEX`.
+3. Tradable futures assets through `msm.api.derivatives.Future.upsert(...)`, which creates
+   `AssetTable` rows with canonical `asset_type="future"` plus `FutureDetailsTable` contract
+   terms.
+4. Binance-specific metadata in `BinanceAssetCharacteristics`.
+
+The futures workflow no longer registers venue-scoped futures currency products such as
+`USDT__BINANCE_FUTURES`. Those old plan objects remain only as parser compatibility structures.
+
+The futures CLI reports UUID-based results:
+
+- resolved settlement and margin currency-reference UIDs
+- resolved underlying index UIDs
+- resolved future asset UIDs
+- existing rows
+- created rows
+
+USD-M top-N futures categories now use UUID-backed ms-markets category memberships for:
+
+- `BINANCE__TOP_<N>_MCAP_USDM_FUTURE__<QUOTE>`
+
 ## BinanceAssetCharacteristics
 
 The spot migration keeps Binance-specific metadata out of generic ms-markets asset tables.
@@ -66,7 +101,7 @@ The sidecar lives in `src/assets/binance_asset_characteristics.py` and keeps a 1
 with the registered asset through `asset_uid` plus
 `asset_unique_identifier`.
 
-The current spot writer persists the narrow fields needed for registration and downstream reader
+The current writer persists the narrow fields needed for registration and downstream reader
 migration:
 
 - `asset_family`
@@ -78,6 +113,18 @@ migration:
 - `status`
 - `base_asset_unique_identifier`
 - `quote_asset_unique_identifier`
+- `margin_asset_unique_identifier`
+- `underlying_index_unique_identifier`
+- `futures_type`
+- `pair`
+- `contract_type`
+- `maturity_code`
+- `delivery_date`
+- `onboard_date`
+- `underlying_type`
+- `underlying_sub_type`
+- `contract_size`
+- `spot_reference_unique_identifier`
 - `is_spot_trading_allowed`
 - `is_margin_trading_allowed`
 - `source_retrieved_at`
@@ -89,11 +136,8 @@ These asset families still register through custom Main Sequence `Asset` payload
 snapshot metadata:
 
 - options
-- USD-M perpetual futures
-- USD-M delivery futures
-- COIN-M futures
 
-They are intentionally out of scope for ADR 0002.
+Options are intentionally out of scope for ADR 0002 and ADR 0004.
 
 ## Pricing Details
 
@@ -102,7 +146,9 @@ Spot `--attach-pricing-details` is intentionally blocked on the migrated path fo
 The current pricing-details writer still depends on the legacy custom-asset metadata path and
 integer Main Sequence asset ids. That compatibility bridge is a separate follow-up.
 
-Non-spot asset families still use their existing pricing-details flow.
+Options still use their existing pricing-details flow. Futures pricing-details attachment is
+blocked on the migrated path until the legacy pricing-details bridge is redesigned for
+ms-markets `Future` rows.
 
 ## Entry Points
 
@@ -118,9 +164,11 @@ Single spot-pair registration:
 ./.venv/bin/binance-connectors register-asset --asset-class spot --symbol BTC/USDT
 ```
 
-Legacy non-spot examples:
+Futures and remaining legacy examples:
 
 ```bash
+./.venv/bin/binance-connectors register-asset --asset-class usdm-future --symbol BTC/USDT
+./.venv/bin/binance-connectors register-asset --asset-class coinm-future --symbol BTCUSD_PERP
 ./.venv/bin/binance-connectors register-asset --asset-class option --symbol BTC-260327-100000-C
 ./.venv/bin/binance-connectors register-top-market-cap-assets --asset-class usdm-future --top-n 100
 ```

@@ -417,42 +417,58 @@ def register_binance_coinm_futures_assets(
     attach_pricing_details: bool = False,
     pricing_details_date: dt.datetime | None = None,
 ) -> dict[str, dict[str, Any]]:
-    msc = _load_mainsequence_client()
     plan = plan or build_binance_coinm_futures_registration_plan()
+    from .binance_futures_msm import register_binance_futures_assets
 
-    currency_assets = msc.Asset.batch_get_or_register_custom_assets(
-        [asset.to_mainsequence_payload() for asset in plan.currencies],
+    results = register_binance_futures_assets(
+        plan,
         timeout=timeout,
+        attach_pricing_details=attach_pricing_details,
+        pricing_details_date=pricing_details_date,
     )
-    currencies_by_uid = {asset.unique_identifier: asset for asset in currency_assets}
-
-    perpetual_assets = msc.Asset.batch_get_or_register_custom_assets(
-        [asset.to_mainsequence_payload() for asset in plan.perpetuals],
-        timeout=timeout,
-    )
-    perpetuals_by_uid = {asset.unique_identifier: asset for asset in perpetual_assets}
-
-    delivery_assets = msc.Asset.batch_get_or_register_custom_assets(
-        [asset.to_mainsequence_payload() for asset in plan.delivery_futures],
-        timeout=timeout,
-    )
-    delivery_by_uid = {asset.unique_identifier: asset for asset in delivery_assets}
-
-    if attach_pricing_details:
-        assets_by_uid = {
-            **currencies_by_uid,
-            **perpetuals_by_uid,
-            **delivery_by_uid,
-        }
-        apply_binance_coinm_pricing_configurations(
-            assets_by_unique_identifier=assets_by_uid,
-            plan=plan,
-            pricing_details_date=pricing_details_date,
-            timeout=timeout,
-        )
+    perpetual_unique_identifiers = {
+        perpetual.unique_identifier for perpetual in plan.perpetuals
+    }
+    delivery_unique_identifiers = {
+        delivery.unique_identifier for delivery in plan.delivery_futures
+    }
 
     return {
-        "currencies": currencies_by_uid,
-        "perpetuals": perpetuals_by_uid,
-        "delivery_futures": delivery_by_uid,
+        "currencies": results["currency_references"],
+        "currency_references": results["currency_references"],
+        "underlying_indexes": results["underlying_indexes"],
+        "perpetuals": {
+            unique_identifier: asset
+            for unique_identifier, asset in results["futures"].items()
+            if unique_identifier in perpetual_unique_identifiers
+        },
+        "delivery_futures": {
+            unique_identifier: asset
+            for unique_identifier, asset in results["futures"].items()
+            if unique_identifier in delivery_unique_identifiers
+        },
+        "existing_currency_references": results["existing_currency_references"],
+        "created_currency_references": results["created_currency_references"],
+        "existing_underlying_indexes": results["existing_underlying_indexes"],
+        "created_underlying_indexes": results["created_underlying_indexes"],
+        "existing_perpetuals": {
+            unique_identifier: asset
+            for unique_identifier, asset in results["existing_futures"].items()
+            if unique_identifier in perpetual_unique_identifiers
+        },
+        "created_perpetuals": {
+            unique_identifier: asset
+            for unique_identifier, asset in results["created_futures"].items()
+            if unique_identifier in perpetual_unique_identifiers
+        },
+        "existing_delivery_futures": {
+            unique_identifier: asset
+            for unique_identifier, asset in results["existing_futures"].items()
+            if unique_identifier in delivery_unique_identifiers
+        },
+        "created_delivery_futures": {
+            unique_identifier: asset
+            for unique_identifier, asset in results["created_futures"].items()
+            if unique_identifier in delivery_unique_identifiers
+        },
     }

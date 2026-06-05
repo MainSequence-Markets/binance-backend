@@ -4,3 +4,6 @@
 - [ADR 0002: Migrate Binance Spot Registration To ms-markets CurrencySpot](0002-migrate-binance-spot-registration-to-ms-markets-currencyspot.md)
 - [ADR 0003: Migrate Binance Spot DataNodes To ms-markets Asset-Indexed DataNodes](0003-migrate-binance-spot-datanodes-to-binanceassetcharacteristics.md)
 - [ADR 0004: Migrate Binance Futures Registration To ms-markets Future And Index](0004-migrate-binance-futures-registration-to-ms-markets-future.md)
+- [ADR 0005: Migrate Binance Bar DataNodes To Storage-First ms-markets MetaTables](0005-migrate-binance-bar-datanodes-to-storage-first-metatables.md)
+- [ADR 0006: Adopt The SDK-Managed MetaTable Migration Provider](0006-adopt-sdk-managed-metatable-migration-provider.md)
+- [ADR 0007: Binance Account Registration And Holdings Snapshots](0007-binance-account-registration-and-holdings.md)
