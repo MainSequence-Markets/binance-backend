@@ -112,6 +112,10 @@ class BinanceBarsStorageContractTests(unittest.TestCase):
             )
 
     def test_each_frequency_maps_to_a_distinct_physical_table(self) -> None:
+        from mainsequence.meta_tables import (
+            time_indexed_registration_request_from_sqlalchemy_model as _req,
+        )
+
         one_day = kline_bars_storage("1d")
         one_hour = kline_bars_storage("1h")
         self.assertIsNot(one_day, one_hour)
@@ -119,13 +123,21 @@ class BinanceBarsStorageContractTests(unittest.TestCase):
             one_day.__metatable_identifier__,
             one_hour.__metatable_identifier__,
         )
-        # Same column shape -> the unique extra hash component must keep them on
-        # separate physical tables.
-        self.assertNotEqual(
-            one_day.__metatable_extra_hash_components__,
-            one_hour.__metatable_extra_hash_components__,
-        )
+        # Frequency is carried by __cadence__ (an interval token), not an extra-hash tag.
+        self.assertEqual(one_day.__cadence__, "1d")
+        self.assertEqual(one_hour.__cadence__, "1h")
         self.assertNotEqual(one_day.__table__.fullname, one_hour.__table__.fullname)
+        # Same column shape -> distinct __cadence__ must yield distinct SDK storage hashes.
+        day_hash = _req(one_day, data_source_uid="test").storage_hash
+        hour_hash = _req(one_hour, data_source_uid="test").storage_hash
+        self.assertNotEqual(day_hash, hour_hash)
+
+    def test_cadence_is_set_to_the_bar_interval_for_every_frequency(self) -> None:
+        for freq in SUPPORTED_BAR_FREQUENCIES:
+            self.assertEqual(kline_bars_storage(freq).__cadence__, freq)
+            self.assertEqual(trade_time_bars_storage(freq).__cadence__, freq)
+        # Information-driven imbalance bars are not time-cadenced.
+        self.assertIsNone(getattr(BinanceTradeImbalanceBarsStorage, "__cadence__", None))
 
 
 class UpdateStatisticsWatermarkContractTests(unittest.TestCase):

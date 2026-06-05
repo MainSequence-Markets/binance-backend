@@ -10,8 +10,10 @@ table from the declaration on build/run.
 
 These mirror the ms-markets storage pattern (``msm/data_nodes/storage.py``): subclass the
 ``MarketsTimeIndexMetaTableMixin, MarketsBase`` time-indexed bases, declare ``time_index`` +
-``unique_identifier`` + the payload columns, and set a unique
-``__metatable_extra_hash_components__`` so same-shape tables do not collide on the physical name.
+``unique_identifier`` + the payload columns. The per-frequency kline/trade tables set ``__cadence__``
+to the bar interval (``1m``, ``1h``, ``1d`` …); the SDK folds ``__cadence__`` into the storage hash
+(and records it on the catalog row), so same-shape tables get distinct physical storage by cadence —
+replacing the old ``__metatable_extra_hash_components__`` frequency tag.
 """
 
 import datetime as dt
@@ -186,7 +188,7 @@ def _build_kline_bars_storage(normalized: str) -> type:
         (_BinanceKlineBarsColumns, MarketsTimeIndexMetaTableMixin, MarketsBase),
         {
             "__metatable_identifier__": identifier,
-            "__metatable_extra_hash_components__": {"storage_name": identifier},
+            "__cadence__": normalized,
         },
     )
 
@@ -194,9 +196,10 @@ def _build_kline_bars_storage(normalized: str) -> type:
 def kline_bars_storage(frequency_id: str) -> type[_BinanceKlineBarsColumns]:
     """Return the kline StorageTable class for ``frequency_id`` (memoised, one class per frequency).
 
-    The identifier preserves the existing ``binance_<frequency>_kline_bars`` table name, and the
-    matching ``__metatable_extra_hash_components__`` keeps each frequency on its own physical table.
-    The cache key is the *normalized* frequency so aliases (``1day`` / ``1d``) resolve to one class.
+    The identifier preserves the existing ``binance_<frequency>_kline_bars`` table name, and
+    ``__cadence__`` (the normalized interval) keeps each frequency on its own physical table via the
+    SDK storage hash. The cache key is the *normalized* frequency so aliases (``1day`` / ``1d``)
+    resolve to one class.
     """
 
     return _build_kline_bars_storage(normalize_frequency_id(frequency_id))
@@ -210,7 +213,7 @@ def _build_trade_time_bars_storage(normalized: str) -> type:
         (_BinanceTradeTimeBarsColumns, MarketsTimeIndexMetaTableMixin, MarketsBase),
         {
             "__metatable_identifier__": identifier,
-            "__metatable_extra_hash_components__": {"storage_name": identifier},
+            "__cadence__": normalized,
         },
     )
 
@@ -218,9 +221,9 @@ def _build_trade_time_bars_storage(normalized: str) -> type:
 def trade_time_bars_storage(frequency_id: str) -> type[_BinanceTradeTimeBarsColumns]:
     """Return the trade-time-bar StorageTable class for ``frequency_id`` (memoised, one per freq).
 
-    Preserves the existing ``binance_<frequency>_trade_bars`` table name with a matching unique
-    ``__metatable_extra_hash_components__``. The cache key is the *normalized* frequency so aliases
-    (``1day`` / ``1d``) resolve to one class.
+    Preserves the existing ``binance_<frequency>_trade_bars`` table name; ``__cadence__`` (the
+    normalized interval) keeps each frequency on its own physical table via the SDK storage hash. The
+    cache key is the *normalized* frequency so aliases (``1day`` / ``1d``) resolve to one class.
     """
 
     return _build_trade_time_bars_storage(normalize_frequency_id(frequency_id))
