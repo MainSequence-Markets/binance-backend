@@ -325,7 +325,15 @@ def register_binance_account(
 
     # (2) snapshot holdings keyed by (time_index, account_uid, asset_identifier).
     holdings_set = AccountHoldingsSet.upsert(account_uid=account.uid, time_index=when)
-    rows = _holdings_positions(snapshot.balances, family)
+    # Register any held currency that is not in the ms-markets catalog yet, on the spot, so the
+    # snapshot records the real balance instead of silently dropping it (resolve-or-register).
+    candidate_identifiers = {
+        binance_asset_to_currency_identifier(bal["asset"], family) for bal in snapshot.balances
+    }
+    registered_identifiers = _ensure_currency_assets_registered(candidate_identifiers)
+    rows = _holdings_positions(
+        snapshot.balances, family, registered_identifiers=registered_identifiers
+    )
     holdings_written = 0
     if rows:
         frame = build_account_holdings_frame(
@@ -400,6 +408,45 @@ def _fetch_registered_identifiers(candidate_identifiers: set[str]) -> set[str]:
     return {
         Asset.model_validate(row).unique_identifier for row in operation_result_rows(result)
     }
+
+
+def _ensure_currency_assets_registered(candidate_identifiers: set[str]) -> set[str]:
+    """Get-or-create a currency ``Asset`` for each candidate identifier; return the full registered set.
+
+    Account holdings reference per-currency assets (``DOGE__BINANCE`` for spot,
+    ``USDT__BINANCE_FUTURES`` for USD-M). Any candidate not already in the ms-markets catalog is
+    registered on the spot as a currency ``Asset`` — the same ``Asset.upsert(..., asset_type="currency")``
+    idiom the asset-registration code uses for currencies — so the snapshot records the real balance
+    instead of dropping it. Relies on a markets runtime already being attached by the caller.
+    """
+
+    candidates = {c for c in candidate_identifiers if c}
+    if not candidates:
+        return set()
+
+    registered = _fetch_registered_identifiers(candidates)
+    missing = sorted(candidates - registered)
+    if not missing:
+        return registered
+
+    from msm.api.assets import Asset, AssetType
+
+    from ..assets.binance_spot import MSM_CURRENCY_ASSET_TYPE
+
+    AssetType.upsert(
+        asset_type=MSM_CURRENCY_ASSET_TYPE,
+        display_name="Currency",
+        description="Currency asset.",
+    )
+    for unique_identifier in missing:
+        Asset.upsert(unique_identifier=unique_identifier, asset_type=MSM_CURRENCY_ASSET_TYPE)
+
+    logger.info(
+        "Registered %d previously-unknown currency asset(s) for the holdings snapshot: %s",
+        len(missing),
+        ", ".join(missing),
+    )
+    return registered | set(missing)
 
 
 def _holdings_positions(
