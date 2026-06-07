@@ -16,13 +16,13 @@ from mainsequence.client import MetaTable
 from msm.api.base import operation_result_rows
 from msm.base import (
     MarketsBase,
-    MarketsMetaTableMixin,
     markets_table_args,
 )
 from msm.models import AssetTable
 from msm.repositories.base import MarketsRepositoryContext
 from msm.repositories.crud import upsert_model
 
+from ..metatables import BinanceMarketsMetaTableMixin
 from ..settings import (
     BINANCE_COINM_FUTURES_MARKET_TYPE,
     BINANCE_COINM_FUTURES_VENUE,
@@ -39,7 +39,7 @@ BINANCE_USDM_FUTURES_ASSET_FAMILY = "usdm_futures"
 BINANCE_COINM_FUTURES_ASSET_FAMILY = "coinm_futures"
 
 
-class BinanceAssetCharacteristicsTable(MarketsMetaTableMixin, MarketsBase):
+class BinanceAssetCharacteristicsTable(BinanceMarketsMetaTableMixin, MarketsBase):
     """Binance-owned asset details stored outside generic ms-markets tables."""
 
     __metatable_identifier__ = "BinanceAssetCharacteristics"

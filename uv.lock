@@ -60,7 +60,7 @@ wheels = [
 
 [[package]]
 name = "binance-connectors"
-version = "0.1.13"
+version = "0.1.14"
 source = { editable = "." }
 dependencies = [
     { name = "mainsequence" },
@@ -78,7 +78,7 @@ s3 = [
 requires-dist = [
     { name = "boto3", marker = "extra == 's3'", specifier = ">=1.42.78" },
     { name = "mainsequence" },
-    { name = "ms-markets", specifier = ">=0.0.4" },
+    { name = "ms-markets", specifier = ">=0.0.39" },
     { name = "pip", specifier = ">=26.0.1" },
     { name = "setuptools", specifier = ">=82.0.1" },
 ]
@@ -86,30 +86,30 @@ provides-extras = ["s3"]
 
 [[package]]
 name = "boto3"
-version = "1.43.23"
+version = "1.43.24"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "botocore" },
     { name = "jmespath" },
     { name = "s3transfer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/51/7e/18f6d87625930231708681ccfba20c2c6ade8d977c37d388992c0589efdd/boto3-1.43.23.tar.gz", hash = "sha256:5d26498702ffd021dc0d57d0eefcc7101cd995ea0ed08c057c9b631efccbaa48", size = 113242, upload-time = "2026-06-04T19:39:37.651Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f3/8f/94dfa39ec618ecb2fe5b5b79428c95100e3ae3c1aa5083c283dd3cfb5ecd/boto3-1.43.24.tar.gz", hash = "sha256:ba5afa266bf7265e0c1a454fcfd48bffe5939cb16ed223bebc669c3dc8ee0bc8", size = 113154, upload-time = "2026-06-05T19:30:01.635Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3a/1e/27b67ee4d10cc755aa9a35d45aa476d7bb2366c4dea91b0db94fa0fe27bd/boto3-1.43.23-py3-none-any.whl", hash = "sha256:8afc058924ef8a5c62467fe2e1e2e0304c22018587a044714da89f9c602ba856", size = 140536, upload-time = "2026-06-04T19:39:34.657Z" },
+    { url = "https://files.pythonhosted.org/packages/59/b7/e66c9b37b96153aa371fe48d24194151293f6577dd3eaa1fc146c281456d/boto3-1.43.24-py3-none-any.whl", hash = "sha256:b18ef745274ef548a9660d733d985d4a971b16bd8a6af88165ea9d0e40913b86", size = 140536, upload-time = "2026-06-05T19:29:58.968Z" },
 ]
 
 [[package]]
 name = "botocore"
-version = "1.43.23"
+version = "1.43.24"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "jmespath" },
     { name = "python-dateutil" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/fb/79/9c3313d8be64ebff5a100d73777d5c6249229ceee57e269a0830b2f7d3a3/botocore-1.43.23.tar.gz", hash = "sha256:a6737c598750f330bfa8ef2be2d9fa84b5d2d643b6bbb0d22e129e03b7535df1", size = 15464775, upload-time = "2026-06-04T19:39:26.6Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/78/67/55d0611b341482bc9649d16df765f849a1862184ac3709356decf632279f/botocore-1.43.24.tar.gz", hash = "sha256:0c02f2b40e99419d496ece0ea2dcdedb5c45998c16fd1674276c7dbb30767a16", size = 15471690, upload-time = "2026-06-05T19:29:33.731Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/08/0e/63e4720c6fe6dab278faf9f09b59c377e49a9f9a1afaec2c69dc2e7b9de2/botocore-1.43.23-py3-none-any.whl", hash = "sha256:69ff3d951cb644d1d84db646663c7eb919dc9c0c47e5768e947c8a71121b3d77", size = 15147962, upload-time = "2026-06-04T19:39:22.141Z" },
+    { url = "https://files.pythonhosted.org/packages/c9/b7/360b5afe74c4d7cff871ea6e8f335e2e11de2945c9deb1eea6438f49faa2/botocore-1.43.24-py3-none-any.whl", hash = "sha256:42903b4bfafd8f15a735ed940473f28e4ba21b2ea67a9b9aaa11dfa7fcb19fd5", size = 15155182, upload-time = "2026-06-05T19:29:29.457Z" },
 ]
 
 [[package]]
@@ -423,7 +423,7 @@ wheels = [
 
 [[package]]
 name = "mainsequence"
-version = "4.3.6"
+version = "4.3.9"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
@@ -447,9 +447,9 @@ dependencies = [
     { name = "typer" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/eb/ae/cc609037c6d6c97eddf12f0c14864391e17ddad999770c6623ae5e75a71b/mainsequence-4.3.6.tar.gz", hash = "sha256:a791ba9cbc6cc342afbba6e2b165dbd4d8ef89e7176983079e55dd1c417ecbb1", size = 483021, upload-time = "2026-06-05T14:38:00.894Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/43/b3/ec6ba74f8fbf9da2eef1b09a334408a4cec35b1d1827a1aa763326911b2a/mainsequence-4.3.9.tar.gz", hash = "sha256:98397c2caecbd6fd63e956b01923cc71d3353cfaf5e64a4de1f91f473c1fbddb", size = 483652, upload-time = "2026-06-05T16:22:55.545Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1d/59/e8640533df1b8be6959c11e130e34c85489c30a1f6a708be4779ec35da63/mainsequence-4.3.6-py3-none-any.whl", hash = "sha256:80d6fb1ad2649f068e40da3638aef44378a420277a235e969b59b46baae805b5", size = 413313, upload-time = "2026-06-05T14:37:59.253Z" },
+    { url = "https://files.pythonhosted.org/packages/d3/b8/0700c3bcd84a0941aa1c8eb19e9e10867147ab4fbfbb58afe423e0385e84/mainsequence-4.3.9-py3-none-any.whl", hash = "sha256:03093533e59033eef2bdd04a07f17e6c59d93b2981ec8b923a89f93e9f7153dc", size = 413765, upload-time = "2026-06-05T16:22:53.71Z" },
 ]
 
 [[package]]
@@ -561,7 +561,7 @@ wheels = [
 
 [[package]]
 name = "ms-markets"
-version = "0.0.38"
+version = "0.0.40"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
@@ -579,9 +579,9 @@ dependencies = [
     { name = "sqlalchemy" },
     { name = "uvicorn" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/41/2b/84c404a212b1821d88f7704bf3bf43aba1d05b8f0ebd9f7675d8fa26576b/ms_markets-0.0.38.tar.gz", hash = "sha256:095bf132118ff417945dec89c49f15cc2547436238869778fff0a326ffd85f7b", size = 480245, upload-time = "2026-06-05T11:13:02.636Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/09/e8/df59f5cde3597f4727ba78337edcb5f512d0fd00269770528a6c2b6d79b3/ms_markets-0.0.40.tar.gz", hash = "sha256:9eaa896bca34ffcf29ee5df497cca2035de1d8f03290b45196e5e89eee18d333", size = 475675, upload-time = "2026-06-07T14:13:56.008Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e7/cd/2df38b8626324245a17dc8beb4ee5e78f6d9b7890575c6a96d3b412c4ab4/ms_markets-0.0.38-py3-none-any.whl", hash = "sha256:b616f827c79f0129add019a9bfd6fe58e1ec0aeeabdf50603388ae724d94d48a", size = 396610, upload-time = "2026-06-05T11:13:00.948Z" },
+    { url = "https://files.pythonhosted.org/packages/0f/d3/7bdcb8bf67c59d7e893b9b02acfc01f98984a81c9a19bd6dc4a36aa3aa9a/ms_markets-0.0.40-py3-none-any.whl", hash = "sha256:358f3f0cff4a6e8e1628240f13cdc7d373fcb9c3fad9bf3059e66f00aa7ee6b4", size = 388449, upload-time = "2026-06-07T14:13:54.527Z" },
 ]
 
 [[package]]
@@ -1298,23 +1298,23 @@ wheels = [
 
 [[package]]
 name = "structlog"
-version = "25.5.0"
+version = "26.1.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/ef/52/9ba0f43b686e7f3ddfeaa78ac3af750292662284b3661e91ad5494f21dbc/structlog-25.5.0.tar.gz", hash = "sha256:098522a3bebed9153d4570c6d0288abf80a031dfdb2048d59a49e9dc2190fc98", size = 1460830, upload-time = "2025-10-27T08:28:23.028Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/5e/89/b4a0bcfdf4f71a3dea31379f095929613d7e4528a0996bca6aa964cd0dca/structlog-26.1.0.tar.gz", hash = "sha256:f63a716cbd1b1291cf7661de7794b455acfa4c43c5bcf1630e6ad5ddc1adb3b7", size = 1459881, upload-time = "2026-06-06T07:33:39.348Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a8/45/a132b9074aa18e799b891b91ad72133c98d8042c70f6240e4c5f9dabee2f/structlog-25.5.0-py3-none-any.whl", hash = "sha256:a8453e9b9e636ec59bd9e79bbd4a72f025981b3ba0f5837aebf48f02f37a7f9f", size = 72510, upload-time = "2025-10-27T08:28:21.535Z" },
+    { url = "https://files.pythonhosted.org/packages/a9/18/489c97b834dfff9cf2fc2507cede4bcd4b11e67f84bc462acd1992496f86/structlog-26.1.0-py3-none-any.whl", hash = "sha256:e081a26d6c373e6d201eca24eede26d8ffab07f88f477822e679183428d3d91e", size = 73764, upload-time = "2026-06-06T07:33:38.046Z" },
 ]
 
 [[package]]
 name = "tqdm"
-version = "4.68.0"
+version = "4.68.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "colorama", marker = "sys_platform == 'win32'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6a/1e/a5e2602851e2a8c49372e3ed4d8437fa43c996941899af7aea6e30173a3d/tqdm-4.68.0.tar.gz", hash = "sha256:c627124266fe7904cabb70e88a940d75a06b889a0b11680307a67c18ce094f19", size = 170209, upload-time = "2026-06-05T13:17:20.095Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/06/b3/36c8ecf72e8925200671613332db156d84b99b3aee742a41c1938ebb0808/tqdm-4.68.1.tar.gz", hash = "sha256:fc163d96b287bd031e1aa24421ce4411b25559bd0a1be4fe649bdaa4d2c02bf5", size = 171236, upload-time = "2026-06-05T17:23:15.267Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c2/51/ab57af723f38a041c5027040fc6fa93a9a066ca7294fc380c1c0810813b2/tqdm-4.68.0-py3-none-any.whl", hash = "sha256:b79a3ae57db4c870a55352e43abb33b329557cd75b1483028909286ff22a2c03", size = 78247, upload-time = "2026-06-05T13:17:18.272Z" },
+    { url = "https://files.pythonhosted.org/packages/47/aa/218a0eb34de1f753c83e4d0d1c8e7c4cef27f20dcb8342e024f63a80dc86/tqdm-4.68.1-py3-none-any.whl", hash = "sha256:fea4a90e4023f764914569f7802a297277c5ab1a66be5144143e142e1a4031d8", size = 78354, upload-time = "2026-06-05T17:23:13.654Z" },
 ]
 
 [[package]]

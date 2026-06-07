@@ -20,12 +20,13 @@ import datetime as dt
 from functools import lru_cache
 from typing import Any, ClassVar
 
-from msm.base import MarketsBase, MarketsTimeIndexMetaTableMixin
+from msm.base import MarketsBase
 from msm.models import AssetTable
 from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..binance_raw_locations import normalize_frequency_id
+from ..metatables import BinanceMarketsTimeIndexMetaTableMixin
 
 
 def _time_index_column() -> Mapped[dt.datetime]:
@@ -140,7 +141,7 @@ class _BinanceTradeTimeBarsColumns:
     )
 
 
-class BinanceTradeImbalanceBarsStorage(MarketsTimeIndexMetaTableMixin, MarketsBase):
+class BinanceTradeImbalanceBarsStorage(BinanceMarketsTimeIndexMetaTableMixin, MarketsBase):
     """Binance information-driven (tick-rule imbalance) bars keyed by asset unique identifier."""
 
     __metatable_identifier__: ClassVar[str] = "binance_trade_imbalance_bars"
@@ -185,7 +186,7 @@ def _build_kline_bars_storage(normalized: str) -> type:
     identifier = f"binance_{normalized}_kline_bars"
     return type(
         f"BinanceKlineBarsStorage_{normalized}",
-        (_BinanceKlineBarsColumns, MarketsTimeIndexMetaTableMixin, MarketsBase),
+        (_BinanceKlineBarsColumns, BinanceMarketsTimeIndexMetaTableMixin, MarketsBase),
         {
             "__metatable_identifier__": identifier,
             "__cadence__": normalized,
@@ -210,7 +211,7 @@ def _build_trade_time_bars_storage(normalized: str) -> type:
     identifier = f"binance_{normalized}_trade_bars"
     return type(
         f"BinanceTradeTimeBarsStorage_{normalized}",
-        (_BinanceTradeTimeBarsColumns, MarketsTimeIndexMetaTableMixin, MarketsBase),
+        (_BinanceTradeTimeBarsColumns, BinanceMarketsTimeIndexMetaTableMixin, MarketsBase),
         {
             "__metatable_identifier__": identifier,
             "__cadence__": normalized,

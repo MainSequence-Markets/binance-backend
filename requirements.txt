@@ -48,7 +48,7 @@ idna==3.18
     # via
     #   anyio
     #   requests
-mainsequence==4.3.6
+mainsequence==4.3.9
     # via
     #   binance-connectors
     #   ms-markets
@@ -60,7 +60,7 @@ markupsafe==3.0.3
     # via mako
 mdurl==0.1.2
     # via markdown-it-py
-ms-markets==0.0.38
+ms-markets==0.0.40
     # via binance-connectors
 numpy==2.4.6
     # via
@@ -157,9 +157,9 @@ sqlalchemy==2.0.50
     #   ms-markets
 starlette==1.2.1
     # via fastapi
-structlog==25.5.0
+structlog==26.1.0
     # via mainsequence
-tqdm==4.68.0
+tqdm==4.68.1
     # via mainsequence
 typer==0.26.7
     # via mainsequence

@@ -10,6 +10,12 @@ from functools import lru_cache
 PROJECT_NAMESPACE = "binance-connectors"
 PROJECT_NAMESPACE_SLUG = PROJECT_NAMESPACE.replace("-", "_")
 
+# Physical table "app" segment for project-owned MetaTables. ms-markets names every table
+# ``ms_markets__<identifier>__<namespace>`` (msm.base.MARKETS_TABLE_APP is hard-coded); project-owned
+# tables use this project app instead so they are clearly owned by this project rather than the shared
+# ms-markets app. See src/metatables.py (data tables) and src/migrations (Alembic version table).
+PROJECT_TABLE_APP = PROJECT_NAMESPACE_SLUG
+
 BINANCE_SPOT_EXCHANGE_INFO_URL = (
     "https://api.binance.com/api/v3/exchangeInfo?permissions=%5B%22SPOT%22%5D"
 )
@@ -166,6 +172,7 @@ __all__ = [
     "PERPETUAL_CONTRACT_TYPE",
     "PROJECT_NAMESPACE",
     "PROJECT_NAMESPACE_SLUG",
+    "PROJECT_TABLE_APP",
     "USDM_DELIVERY_CONTRACT_TYPES",
     "get_platform_secret_value",
 ]

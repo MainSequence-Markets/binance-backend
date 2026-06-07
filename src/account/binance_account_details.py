@@ -5,8 +5,9 @@ out of the generic ms-markets ``AccountTable``, keyed one-to-one by ``account_ui
 
 ms-markets 0.0.33 idiom (verified against installed ``msm/models/assets/*.py``):
 
-- ``MarketsMetaTableMixin, MarketsBase``; identity via ``__metatable_identifier__`` (the physical
-  table name derives as ``ms_markets__<identifier>``).
+- ``BinanceMarketsMetaTableMixin, MarketsBase``; identity via ``__metatable_identifier__`` (the
+  physical table name derives as ``binance_connectors__<identifier>__<namespace>`` via the project
+  ``__markets_storage_app__``).
 - ``account_uid`` is the **primary key and the foreign key** to ``AccountTable.uid`` via a plain,
   auto-named ``sqlalchemy.ForeignKey(f"{AccountTable.__table__.fullname}.uid", ondelete="CASCADE")``
   (no ``MetaTableForeignKey`` — it is no longer exported from ``mainsequence.meta_tables``).
@@ -22,12 +23,13 @@ import datetime as dt
 import uuid
 from typing import ClassVar
 
-from msm.base import MarketsBase, MarketsMetaTableMixin, markets_table_args
+from msm.base import MarketsBase, markets_table_args
 from msm.models import AccountTable
 from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, String
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON, Uuid
 
+from ..metatables import BinanceMarketsMetaTableMixin
 from ..settings import PROJECT_NAMESPACE_SLUG
 
 
@@ -100,7 +102,7 @@ class _BinanceAccountDetailCommon:
     )
 
 
-class BinanceSpotAccountDetails(_BinanceAccountDetailCommon, MarketsMetaTableMixin, MarketsBase):
+class BinanceSpotAccountDetails(_BinanceAccountDetailCommon, BinanceMarketsMetaTableMixin, MarketsBase):
     """Binance spot account detail row (``GET /api/v3/account``), keyed by AccountTable.uid."""
 
     __metatable_identifier__ = "BinanceSpotAccountDetails"
@@ -138,7 +140,9 @@ class BinanceSpotAccountDetails(_BinanceAccountDetailCommon, MarketsMetaTableMix
     )
 
 
-class BinanceFuturesAccountDetail(_BinanceAccountDetailCommon, MarketsMetaTableMixin, MarketsBase):
+class BinanceFuturesAccountDetail(
+    _BinanceAccountDetailCommon, BinanceMarketsMetaTableMixin, MarketsBase
+):
     """Binance USD-M futures account detail row (``GET /fapi/v2/account``), keyed by AccountTable.uid."""
 
     __metatable_identifier__ = "BinanceFuturesAccountDetail"
