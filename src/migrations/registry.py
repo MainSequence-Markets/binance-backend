@@ -20,12 +20,14 @@ def _metatable_provider_model_sources() -> list[type[MarketsBase]]:
     )
     from src.assets.binance_asset_characteristics import BinanceAssetCharacteristicsTable
     from src.data_nodes.binance_bars_storage import binance_bars_storage_models
+    from src.portfolios.market_cap_series import BinanceMarketCapStorage
 
     return [
         *binance_bars_storage_models(),
         BinanceAssetCharacteristicsTable,
         BinanceSpotAccountDetails,
         BinanceFuturesAccountDetail,
+        BinanceMarketCapStorage,
     ]
 
 

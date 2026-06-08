@@ -5,6 +5,7 @@
 - [Project Structure](project_structure.md)
 - [Settings](settings.md)
 - [Asset Registration](asset_registration.md)
+- [CLI Reference](cli.md)
 - [Markets](markets.md)
 - [Instruments](instruments.md)
 - [DataNodes](data_nodes.md)

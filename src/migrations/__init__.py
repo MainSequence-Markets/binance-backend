@@ -52,18 +52,26 @@ BinanceConnectorsAlembicVersion = build_alembic_version_metatable(
 )
 
 
+# Shared across the full provider and every scoped provider (src/migrations/scopes.py): only
+# ``metatable_models`` differs, so all revisions chain in ONE history / version table.
+SHARED_PROVIDER_KWARGS = {
+    "package": "src",
+    "migration_namespace": markets_namespace(),
+    "script_location": "src.migrations:",
+    "version_location_prefix": "src.migrations:versions",
+    "target_metadata": MarketsBase.metadata,
+    "alembic_registry": BinanceConnectorsAlembicVersion,
+}
+
+
 migration = build_metatable_migration_provider(
-    package="src",
-    migration_namespace=markets_namespace(),
-    script_location="src.migrations:",
-    version_location_prefix="src.migrations:versions",
-    target_metadata=MarketsBase.metadata,
-    alembic_registry=BinanceConnectorsAlembicVersion,
+    **SHARED_PROVIDER_KWARGS,
     metatable_models=metatable_provider_models(),
 )
 
 
 __all__ = [
     "BinanceConnectorsAlembicVersion",
+    "SHARED_PROVIDER_KWARGS",
     "migration",
 ]

@@ -250,6 +250,102 @@ def build_parser() -> argparse.ArgumentParser:
     )
     account_register_parser.set_defaults(handler=_run_account_register)
 
+    portfolio_parser = subparsers.add_parser(
+        "portfolio",
+        help="Build market-cap portfolios from Binance asset categories (ADR 0008).",
+    )
+    portfolio_subparsers = portfolio_parser.add_subparsers(dest="portfolio_command", required=True)
+
+    portfolio_market_cap_parser = portfolio_subparsers.add_parser(
+        "market-cap",
+        help="Build + run a market-cap-weighted portfolio for a Binance market-cap AssetCategory.",
+    )
+    portfolio_market_cap_parser.add_argument(
+        "--asset-category",
+        dest="asset_category_unique_identifier",
+        required=True,
+        help="Market-cap AssetCategory unique_identifier, e.g. BINANCE__TOP_100_MCAP_SPOT__USDT.",
+    )
+    portfolio_market_cap_parser.add_argument(
+        "--frequency-id",
+        default="1d",
+        help="Bar cadence used for prices and the market-cap series (default: 1d).",
+    )
+    portfolio_market_cap_parser.add_argument(
+        "--top-n",
+        dest="num_top_assets",
+        type=int,
+        default=100,
+        help="Restrict the universe to the top-N assets by market cap (default: 100).",
+    )
+    portfolio_market_cap_parser.set_defaults(handler=_run_create_market_cap_portfolio)
+
+    portfolio_mkcap_parser = portfolio_subparsers.add_parser(
+        "mkcap",
+        help="Create the market-cap category if missing, then build its portfolio (e.g. `mkcap top_50`).",
+    )
+    portfolio_mkcap_parser.add_argument(
+        "spec",
+        help="Universe spec: top_<N>, e.g. top_50 (top 50 by market cap).",
+    )
+    portfolio_mkcap_parser.add_argument(
+        "--asset-class",
+        choices=["spot", "usdm-future"],
+        default="spot",
+        help="Asset class for the universe (default: spot).",
+    )
+    portfolio_mkcap_parser.add_argument(
+        "--quote-asset",
+        default="USDT",
+        help="Quote asset for the market-cap category (default: USDT).",
+    )
+    portfolio_mkcap_parser.add_argument(
+        "--frequency-id",
+        default="1d",
+        help="Bar cadence for prices and the market-cap series (default: 1d).",
+    )
+    portfolio_mkcap_parser.add_argument(
+        "--refresh",
+        action="store_true",
+        help="Force re-running top-N registration even if the category already exists.",
+    )
+    portfolio_mkcap_parser.set_defaults(handler=_run_portfolio_mkcap)
+
+    migrations_parser = subparsers.add_parser(
+        "migrations",
+        help="Project migration helpers (scoped, named revisions).",
+    )
+    migrations_subparsers = migrations_parser.add_subparsers(dest="migrations_command", required=True)
+
+    migrations_revision_parser = migrations_subparsers.add_parser(
+        "revision",
+        help="Generate a scoped, named Alembic revision for a subset of project tables.",
+    )
+    migrations_revision_parser.add_argument(
+        "--scope",
+        action="append",
+        default=[],
+        help="Scope group(s): assets, accounts, portfolio, bars, bars:<freq> (e.g. bars:1d), all. "
+        "Comma-separated or repeatable.",
+    )
+    migrations_revision_parser.add_argument(
+        "--table",
+        action="append",
+        default=[],
+        help="Explicit table __metatable_identifier__ to include (e.g. BinanceMarketCapTS). Repeatable.",
+    )
+    migrations_revision_parser.add_argument(
+        "--name",
+        default=None,
+        help="Revision name (Alembic message). Defaults to the joined scope.",
+    )
+    migrations_revision_parser.add_argument(
+        "--no-autogenerate",
+        action="store_true",
+        help="Create an empty revision instead of autogenerating from the scoped tables.",
+    )
+    migrations_revision_parser.set_defaults(handler=_run_migrations_revision)
+
     return parser
 
 
@@ -337,6 +433,92 @@ def _run_account_register(args: argparse.Namespace) -> int:
             f"(uid={result.account_uid}, family={result.account_family}, "
             f"detail={result.detail_table}, holdings_rows={result.holdings_rows})"
         )
+    return 0
+
+
+def _run_create_market_cap_portfolio(args: argparse.Namespace) -> int:
+    from ..portfolios.builder import build_market_cap_portfolio
+
+    try:
+        result = build_market_cap_portfolio(
+            args.asset_category_unique_identifier,
+            frequency_id=args.frequency_id,
+            num_top_assets=args.num_top_assets,
+        )
+    except ValueError as exc:
+        raise CliError(str(exc), exit_code=2) from exc
+
+    print(
+        f"Built portfolio {result.portfolio_unique_identifier} "
+        f"(uid={result.portfolio_uid}, assets={result.asset_count}, frequency={result.frequency_id})"
+    )
+    return 0
+
+
+def _run_portfolio_mkcap(args: argparse.Namespace) -> int:
+    import re
+
+    from ..portfolios.flow import create_market_cap_portfolio_full
+
+    match = re.fullmatch(r"top_?(\d+)", str(args.spec).strip().lower())
+    if not match:
+        raise CliError(f"Invalid spec {args.spec!r}; expected top_<N>, e.g. top_50.", exit_code=2)
+    top_n = int(match.group(1))
+
+    try:
+        result = create_market_cap_portfolio_full(
+            asset_class=args.asset_class,
+            top_n=top_n,
+            quote_asset=args.quote_asset,
+            frequency_id=args.frequency_id,
+            refresh=args.refresh,
+        )
+    except ValueError as exc:
+        raise CliError(str(exc), exit_code=2) from exc
+
+    print(
+        f"Built portfolio {result.portfolio_unique_identifier} "
+        f"(uid={result.portfolio_uid}, category={result.asset_category_unique_identifier}, "
+        f"assets={result.asset_count}, frequency={result.frequency_id})"
+    )
+    return 0
+
+
+def _run_migrations_revision(args: argparse.Namespace) -> int:
+    from ..migrations import scopes
+
+    selection = [part for token in args.scope for part in token.split(",")]
+    selection.extend(args.table)
+    if not selection:
+        selection = ["all"]
+
+    try:
+        models = scopes.resolve_scope(selection)
+    except ValueError as exc:
+        raise CliError(str(exc), exit_code=2) from exc
+
+    # The SDK resolves a provider reference to an object (not a factory), so stash the scoped provider
+    # in this same process and point --provider at it.
+    scopes.active_scoped_provider = scopes.build_scoped_provider(models)
+    name = args.name or "_".join(selection)
+
+    from mainsequence.cli.migrations import revision as sdk_revision
+
+    sdk_revision(
+        message=name,
+        autogenerate=not args.no_autogenerate,
+        provider="src.migrations.scopes:active_scoped_provider",
+        rev_id=None,
+        head="head",
+        timeout=None,
+        ttl_seconds=900,
+        sqlalchemy_url=None,
+        json_output=False,
+    )
+    print(
+        f"Generated revision {name!r} scoped to {len(models)} table(s): "
+        + ", ".join(str(m.__metatable_identifier__) for m in models)
+    )
     return 0
 
 

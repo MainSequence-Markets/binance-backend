@@ -22,7 +22,7 @@ from msm.models import AssetTable
 from msm.repositories.base import MarketsRepositoryContext
 from msm.repositories.crud import upsert_model
 
-from ..metatables import BinanceMarketsMetaTableMixin
+from ..metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 from ..settings import (
     BINANCE_COINM_FUTURES_MARKET_TYPE,
     BINANCE_COINM_FUTURES_VENUE,
@@ -39,9 +39,12 @@ BINANCE_USDM_FUTURES_ASSET_FAMILY = "usdm_futures"
 BINANCE_COINM_FUTURES_ASSET_FAMILY = "coinm_futures"
 
 
-class BinanceAssetCharacteristicsTable(BinanceMarketsMetaTableMixin, MarketsBase):
+class BinanceAssetCharacteristicsTable(
+    ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, MarketsBase
+):
     """Binance-owned asset details stored outside generic ms-markets tables."""
 
+    __project_storage_concept__ = "asset_char"
     __metatable_identifier__ = "BinanceAssetCharacteristics"
     # Current ms-markets idiom (installed msm/models/assets/*.py): identity via
     # __metatable_identifier__; indexes via markets_table_args + auto-named Index(None, ...);

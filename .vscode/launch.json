@@ -173,6 +173,41 @@
       "justMyCode": false
     },
     {
+      "name": "CLI: portfolio market-cap (top-100 spot USDT, 1d)",
+      "type": "python",
+      "request": "launch",
+      "module": "src.cli.main",
+      "args": [
+        "portfolio",
+        "market-cap",
+        "--asset-category",
+        "BINANCE__TOP_100_MCAP_SPOT__USDT",
+        "--frequency-id",
+        "1d"
+      ],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      },
+      "justMyCode": false
+    },
+    {
+      "name": "CLI: migrations revision (scope portfolio)",
+      "type": "python",
+      "request": "launch",
+      "module": "src.cli.main",
+      "args": ["migrations", "revision", "--scope", "portfolio", "--name", "add market cap table"],
+      "console": "integratedTerminal",
+      "cwd": "${workspaceFolder}",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}"
+      },
+      "justMyCode": false
+    },
+    {
       "name": "migrations: current",
       "type": "python",
       "request": "launch",

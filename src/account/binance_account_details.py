@@ -29,7 +29,7 @@ from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, String
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON, Uuid
 
-from ..metatables import BinanceMarketsMetaTableMixin
+from ..metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 from ..settings import PROJECT_NAMESPACE_SLUG
 
 
@@ -102,9 +102,12 @@ class _BinanceAccountDetailCommon:
     )
 
 
-class BinanceSpotAccountDetails(_BinanceAccountDetailCommon, BinanceMarketsMetaTableMixin, MarketsBase):
+class BinanceSpotAccountDetails(
+    _BinanceAccountDetailCommon, ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, MarketsBase
+):
     """Binance spot account detail row (``GET /api/v3/account``), keyed by AccountTable.uid."""
 
+    __project_storage_concept__ = "acct_spot"
     __metatable_identifier__ = "BinanceSpotAccountDetails"
     __metatable_extra_hash_components__: ClassVar[dict[str, str]] = {
         "storage_name": f"{PROJECT_NAMESPACE_SLUG}_binance_spot_account_details",
@@ -141,10 +144,11 @@ class BinanceSpotAccountDetails(_BinanceAccountDetailCommon, BinanceMarketsMetaT
 
 
 class BinanceFuturesAccountDetail(
-    _BinanceAccountDetailCommon, BinanceMarketsMetaTableMixin, MarketsBase
+    _BinanceAccountDetailCommon, ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, MarketsBase
 ):
     """Binance USD-M futures account detail row (``GET /fapi/v2/account``), keyed by AccountTable.uid."""
 
+    __project_storage_concept__ = "acct_usdm"
     __metatable_identifier__ = "BinanceFuturesAccountDetail"
     __metatable_extra_hash_components__: ClassVar[dict[str, str]] = {
         "storage_name": f"{PROJECT_NAMESPACE_SLUG}_binance_futures_account_detail",

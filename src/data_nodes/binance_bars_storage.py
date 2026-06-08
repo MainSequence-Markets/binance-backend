@@ -22,11 +22,12 @@ from typing import Any, ClassVar
 
 from msm.base import MarketsBase
 from msm.models import AssetTable
+from msm.settings import ASSET_IDENTIFIER_DIMENSION
 from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..binance_raw_locations import normalize_frequency_id
-from ..metatables import BinanceMarketsTimeIndexMetaTableMixin
+from ..metatables import BinanceMarketsTimeIndexMetaTableMixin, ProjectStorageNameMixin
 
 
 def _time_index_column() -> Mapped[dt.datetime]:
@@ -37,13 +38,13 @@ def _time_index_column() -> Mapped[dt.datetime]:
     )
 
 
-def _unique_identifier_column() -> Mapped[str]:
-    """Asset ``unique_identifier`` column with the canonical FK to ``AssetTable.unique_identifier``.
+def _asset_identifier_column() -> Mapped[str]:
+    """ms-markets ``asset_identifier`` dimension column (holds the asset ``unique_identifier`` value).
 
-    Uses a plain (auto-named) ``sqlalchemy.ForeignKey`` to ``AssetTable.__table__.fullname`` — the
-    current ms-markets idiom in the installed ``msm/data_nodes/storage.py`` (the ``MetaTableForeignKey``
-    helper is no longer exported from ``mainsequence.meta_tables``). The constraint name is left to
-    SQLAlchemy/Postgres so per-frequency tables that share this column shape do not collide.
+    Matches the platform ``AssetIndexedDataNode`` contract (``asset_identity_dimension`` ==
+    ``ASSET_IDENTIFIER_DIMENSION``) so these bar tables are read like every other ms-markets
+    asset-indexed time series. The value is still the asset ``unique_identifier``, kept as a plain
+    (auto-named) ``sqlalchemy.ForeignKey`` to ``AssetTable.unique_identifier``.
     """
 
     return mapped_column(
@@ -54,7 +55,7 @@ def _unique_identifier_column() -> Mapped[str]:
         ),
         nullable=False,
         info={
-            "label": "Unique Identifier",
+            "label": "Asset Identifier",
             "description": "Binance asset unique identifier, for example BTC/USDT__BINANCE.",
         },
     )
@@ -69,11 +70,12 @@ class _BinanceKlineBarsColumns:
     factory combines this mixin with the Markets bases and supplies the identifier.
     """
 
+    __project_storage_concept__: ClassVar[str] = "barskl"
     __time_index_name__: ClassVar[str] = "time_index"
-    __index_names__: ClassVar[list[str]] = ["time_index", "unique_identifier"]
+    __index_names__: ClassVar[list[str]] = ["time_index", ASSET_IDENTIFIER_DIMENSION]
 
     time_index: Mapped[dt.datetime] = _time_index_column()
-    unique_identifier: Mapped[str] = _unique_identifier_column()
+    asset_identifier: Mapped[str] = _asset_identifier_column()
     open: Mapped[float] = mapped_column(Float, info={"label": "Open", "description": "Bar open price."})
     high: Mapped[float] = mapped_column(Float, info={"label": "High", "description": "Bar high price."})
     low: Mapped[float] = mapped_column(Float, info={"label": "Low", "description": "Bar low price."})
@@ -115,11 +117,12 @@ class _BinanceTradeTimeBarsColumns:
     Markets bases. The per-frequency factory combines it with the Markets bases and the identifier.
     """
 
+    __project_storage_concept__: ClassVar[str] = "barstrd"
     __time_index_name__: ClassVar[str] = "time_index"
-    __index_names__: ClassVar[list[str]] = ["time_index", "unique_identifier"]
+    __index_names__: ClassVar[list[str]] = ["time_index", ASSET_IDENTIFIER_DIMENSION]
 
     time_index: Mapped[dt.datetime] = _time_index_column()
-    unique_identifier: Mapped[str] = _unique_identifier_column()
+    asset_identifier: Mapped[str] = _asset_identifier_column()
     open: Mapped[float] = mapped_column(Float, info={"label": "Open", "description": "Bar open price."})
     high: Mapped[float] = mapped_column(Float, info={"label": "High", "description": "Bar high price."})
     low: Mapped[float] = mapped_column(Float, info={"label": "Low", "description": "Bar low price."})
@@ -141,18 +144,21 @@ class _BinanceTradeTimeBarsColumns:
     )
 
 
-class BinanceTradeImbalanceBarsStorage(BinanceMarketsTimeIndexMetaTableMixin, MarketsBase):
+class BinanceTradeImbalanceBarsStorage(
+    ProjectStorageNameMixin, BinanceMarketsTimeIndexMetaTableMixin, MarketsBase
+):
     """Binance information-driven (tick-rule imbalance) bars keyed by asset unique identifier."""
 
+    __project_storage_concept__: ClassVar[str] = "barsimb"
     __metatable_identifier__: ClassVar[str] = "binance_trade_imbalance_bars"
     __metatable_extra_hash_components__: ClassVar[dict[str, Any]] = {
         "storage_name": "binance_trade_imbalance_bars",
     }
     __time_index_name__: ClassVar[str] = "time_index"
-    __index_names__: ClassVar[list[str]] = ["time_index", "unique_identifier"]
+    __index_names__: ClassVar[list[str]] = ["time_index", ASSET_IDENTIFIER_DIMENSION]
 
     time_index: Mapped[dt.datetime] = _time_index_column()
-    unique_identifier: Mapped[str] = _unique_identifier_column()
+    asset_identifier: Mapped[str] = _asset_identifier_column()
     open: Mapped[float] = mapped_column(Float, info={"label": "Open", "description": "Bar open price."})
     high: Mapped[float] = mapped_column(Float, info={"label": "High", "description": "Bar high price."})
     low: Mapped[float] = mapped_column(Float, info={"label": "Low", "description": "Bar low price."})
@@ -186,7 +192,7 @@ def _build_kline_bars_storage(normalized: str) -> type:
     identifier = f"binance_{normalized}_kline_bars"
     return type(
         f"BinanceKlineBarsStorage_{normalized}",
-        (_BinanceKlineBarsColumns, BinanceMarketsTimeIndexMetaTableMixin, MarketsBase),
+        (_BinanceKlineBarsColumns, ProjectStorageNameMixin, BinanceMarketsTimeIndexMetaTableMixin, MarketsBase),
         {
             "__metatable_identifier__": identifier,
             "__cadence__": normalized,
@@ -211,7 +217,7 @@ def _build_trade_time_bars_storage(normalized: str) -> type:
     identifier = f"binance_{normalized}_trade_bars"
     return type(
         f"BinanceTradeTimeBarsStorage_{normalized}",
-        (_BinanceTradeTimeBarsColumns, BinanceMarketsTimeIndexMetaTableMixin, MarketsBase),
+        (_BinanceTradeTimeBarsColumns, ProjectStorageNameMixin, BinanceMarketsTimeIndexMetaTableMixin, MarketsBase),
         {
             "__metatable_identifier__": identifier,
             "__cadence__": normalized,

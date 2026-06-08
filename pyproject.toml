@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "binance-connectors"
-version = "0.1.14"
+version = "0.1.15"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -22,6 +22,7 @@ s3 = [
 [project.scripts]
 binance-connectors = "src.cli.main:main"
 account = "src.cli.account_entry:main"
+portfolio = "src.cli.portfolio_entry:main"
 create-asset-category = "src.cli.create_asset_category_entry:main"
 register-asset = "src.cli.register_asset_entry:main"
 register-top-market-cap-assets = "src.cli.register_top_market_cap_assets_entry:main"

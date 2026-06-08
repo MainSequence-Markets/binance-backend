@@ -861,8 +861,8 @@ class BinanceKlineBarsNode(BaseBinanceBarsNode):
             return pd.DataFrame()
 
         asset_frame = pd.concat(all_frames, axis=0)
-        asset_frame["unique_identifier"] = unique_identifier
-        return asset_frame.set_index("unique_identifier", append=True)
+        asset_frame["asset_identifier"] = unique_identifier
+        return asset_frame.set_index("asset_identifier", append=True)
 
 
 class BinanceTradeTimeBarsNode(BaseBinanceBarsNode):
@@ -944,8 +944,8 @@ class BinanceTradeTimeBarsNode(BaseBinanceBarsNode):
         )
         if asset_frame.empty:
             return pd.DataFrame()
-        asset_frame["unique_identifier"] = unique_identifier
-        return asset_frame.set_index("unique_identifier", append=True)
+        asset_frame["asset_identifier"] = unique_identifier
+        return asset_frame.set_index("asset_identifier", append=True)
 
 
 class BinanceTradeImbalanceBarsNode(BaseBinanceBarsNode):
@@ -1028,8 +1028,8 @@ class BinanceTradeImbalanceBarsNode(BaseBinanceBarsNode):
             return pd.DataFrame()
 
         asset_frame = pd.concat(all_frames, axis=0)
-        asset_frame["unique_identifier"] = unique_identifier
-        return asset_frame.set_index("unique_identifier", append=True)
+        asset_frame["asset_identifier"] = unique_identifier
+        return asset_frame.set_index("asset_identifier", append=True)
 
 
 __all__ = [
