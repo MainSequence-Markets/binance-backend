@@ -120,10 +120,10 @@ def build_s3_client():
     try:
         import boto3
         from botocore.config import Config
-    except ModuleNotFoundError as exc:  # pragma: no cover - depends on optional extra.
+    except ModuleNotFoundError as exc:  # pragma: no cover - environment packaging issue.
         raise RuntimeError(
-            "S3 raw-file mirrors require the optional 's3' extra. "
-            "Install it with `uv sync --extra s3`."
+            "S3 raw-file mirrors require boto3, which is a core binance-connectors dependency. "
+            "Run `uv sync` to repair the environment."
         ) from exc
 
     timeout_seconds = _env_int(BINANCE_RAW_FILE_TIMEOUT_SECONDS_ENV, 600)

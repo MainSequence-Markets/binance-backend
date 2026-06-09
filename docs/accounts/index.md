@@ -3,7 +3,7 @@
 The `src/account/` package registers Binance accounts into ms-markets and records their holdings,
 mirroring the asset pattern (one-to-one `AccountTable` detail tables, like
 `BinanceAssetCharacteristics` for assets). See
-[ADR 0007](adr/0007-binance-account-registration-and-holdings.md).
+[ADR 0007](../adr/0007-binance-account-registration-and-holdings.md).
 
 ## Components
 
@@ -16,7 +16,8 @@ mirroring the asset pattern (one-to-one `AccountTable` detail tables, like
   key and the foreign key to `AccountTable.uid`). Current Binance account metadata only; point-in-time
   balances are holdings, not columns here.
 - `src/account/services.py` — the signed Binance client (`read_binance_account`) and the registration
-  service (`register_binance_account`).
+  service (`register_binance_account`). Both default to the `BINANCE_API_KEY` platform secret when
+  `api_key` is omitted.
 - CLI: `account register --api-key <KEY>` (repeatable; defaults to the `BINANCE_API_KEY` MainSequence
   platform secret when omitted).
 
@@ -36,7 +37,7 @@ append-only timestamped history).
 
 ## Prerequisite: migrate the MetaTables first
 
-Per [ADR 0006](adr/0006-adopt-sdk-managed-metatable-migration-provider.md), the project MetaTables —
+Per [ADR 0006](../adr/0006-adopt-sdk-managed-metatable-migration-provider.md), the project MetaTables —
 including the two account detail tables — are registered by the **SDK migration engine**, not at
 runtime. Runtime only *attaches*. Before any `account register` run, migrate:
 
@@ -56,7 +57,8 @@ other connector uses (`alpaca`, `fmp`, …), resolved by name via the authentica
 - `BINANCE_API_SECRET` — the API secret.
 
 **API key** resolution order:
-1. `--api-key <KEY>` on the CLI (repeatable; pass several to register multiple accounts), else
+1. the explicit `api_key` argument in Python or `--api-key <KEY>` on the CLI (repeatable in the CLI;
+   pass several to register multiple accounts), else
 2. the `BINANCE_API_KEY` MainSequence secret.
 
 **API secret** resolution order (secret **names** in the platform store — never an environment
@@ -73,6 +75,9 @@ mainsequence secrets create --name BINANCE_API_KEY    --value "<key>"
 mainsequence secrets create --name BINANCE_API_SECRET --value "<secret>"
 # then register (key + secret both resolved from the store):
 account register --account-family spot
+
+# The Python service has the same default:
+python -c 'from src.account.services import register_binance_account; register_binance_account(account_family="spot")'
 
 # Or pass the key explicitly (the secret is still resolved from the store):
 account register --api-key "<key>" --account-family spot

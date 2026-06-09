@@ -1,10 +1,9 @@
-"""Resolve the price source the ms-markets portfolio engine reads (ADR 0008 §2).
+"""Resolve the Binance bars table used as the portfolio price source.
 
-``PricesConfiguration.source_time_index_meta_table_uid`` must be the registered MetaTable uid of a
-price table the engine can interpolate (``msm_portfolios`` wraps it with
-``APIDataNode.build_from_table_uid``). We point it at our Binance bar storage, which keys on the
-ms-markets ``asset_identifier`` dimension (ADR 0005 / ``binance_bars_storage.py``) — so the portfolio
-engine reads it directly, no bridge/re-key needed.
+The current ms-markets portfolio contract takes an explicit price DataNode instance. The portfolio
+builder uses this UID to attach the registered Binance trade-time bars table, derive the dynamic
+``InterpolatedPrices`` output storage, and construct that interpolation node before handing it to
+``PortfolioBuildConfiguration.price_source_instance``.
 """
 
 from __future__ import annotations

@@ -13,6 +13,7 @@ from .config import (
     PORTFOLIO_CALENDAR_IDENTIFIER,
     build_portfolio_unique_identifier,
 )
+from .calendar import ensure_crypto_24_7_calendar
 from .flow import create_market_cap_portfolio_full
 from .market_cap_series import BinanceMarketCap, BinanceMarketCapStorage
 
@@ -23,4 +24,5 @@ __all__ = [
     "PORTFOLIO_CALENDAR_IDENTIFIER",
     "build_portfolio_unique_identifier",
     "create_market_cap_portfolio_full",
+    "ensure_crypto_24_7_calendar",
 ]

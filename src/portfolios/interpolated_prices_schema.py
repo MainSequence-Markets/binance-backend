@@ -1,0 +1,235 @@
+"""Schema helpers for the dynamic ``InterpolatedPrices`` storage used by portfolios."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Mapping
+from typing import Any
+
+from .config import DEFAULT_PORTFOLIO_FREQUENCY_ID
+
+PRICE_INTERPOLATION_RULE = "ffill"
+DYNAMIC_SOURCE_TIME_INDEX_META_TABLE_UID_ENV = (
+    "BINANCE_PORTFOLIO_SOURCE_TIME_INDEX_META_TABLE_UID"
+)
+DYNAMIC_SOURCE_CADENCE_ENV = "BINANCE_PORTFOLIO_SOURCE_CADENCE"
+DYNAMIC_UPSAMPLE_FREQUENCY_ENV = "BINANCE_PORTFOLIO_UPSAMPLE_FREQUENCY"
+DYNAMIC_INTERPOLATION_RULE_ENV = "BINANCE_PORTFOLIO_INTERPOLATION_RULE"
+DYNAMIC_MIGRATION_PROVIDER = "src.portfolios.interpolated_prices_migration:migration"
+
+
+def configured_binance_interpolated_prices_storage(
+    *,
+    source_time_index_meta_table_uid: str,
+    source_cadence: str,
+    upsample_frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID,
+    intraday_bar_interpolation_rule: str = PRICE_INTERPOLATION_RULE,
+) -> type[Any]:
+    """Return the dynamic ``msm_portfolios`` interpolation storage for this source."""
+
+    from msm_portfolios.data_nodes.prices.storage import (
+        configured_interpolated_prices_storage,
+    )
+
+    return configured_interpolated_prices_storage(
+        source_time_index_meta_table_uid=str(source_time_index_meta_table_uid),
+        source_cadence=str(source_cadence),
+        upsample_frequency_id=str(upsample_frequency_id),
+        intraday_bar_interpolation_rule=str(intraday_bar_interpolation_rule),
+    )
+
+
+def source_time_index_meta_table_uid(source_meta_table: Any) -> str:
+    """Return the registered source ``TimeIndexMetaTable`` UID."""
+
+    uid = getattr(source_meta_table, "uid", None)
+    if uid in (None, ""):
+        raise RuntimeError("Source price TimeIndexMetaTable is missing uid.")
+    return str(uid)
+
+
+def source_cadence_from_meta_table(source_meta_table: Any) -> str:
+    """Return the source table cadence recorded in backend metadata."""
+
+    profile = getattr(source_meta_table, "time_indexed_profile", None)
+    cadence: Any = None
+    if isinstance(profile, Mapping):
+        cadence = profile.get("cadence")
+    elif profile is not None:
+        cadence = getattr(profile, "cadence", None)
+
+    if cadence not in (None, ""):
+        return str(cadence).strip().lower()
+
+    cadence = getattr(source_meta_table, "cadence", None)
+    if cadence not in (None, ""):
+        return str(cadence).strip().lower()
+
+    contract = getattr(source_meta_table, "table_contract", None)
+    if isinstance(contract, Mapping):
+        authoring = contract.get("authoring")
+        if isinstance(authoring, Mapping):
+            time_indexed = authoring.get("time_indexed")
+            if isinstance(time_indexed, Mapping):
+                cadence = time_indexed.get("cadence")
+                if cadence not in (None, ""):
+                    return str(cadence).strip().lower()
+
+    raise RuntimeError(
+        "Registered source price storage is missing backend cadence metadata; "
+        "cannot derive the configured interpolated price storage table. "
+        f"meta_table_uid={getattr(source_meta_table, 'uid', None)}, "
+        f"physical_table_name={getattr(source_meta_table, 'physical_table_name', None)}."
+    )
+
+
+def repair_source_cadence_metadata(
+    source_meta_table: Any,
+    *,
+    expected_cadence: str,
+) -> tuple[Any, str, bool]:
+    """Ensure the source ``TimeIndexMetaTable`` exposes cadence metadata."""
+
+    try:
+        return source_meta_table, source_cadence_from_meta_table(source_meta_table), False
+    except RuntimeError as missing_error:
+        patch = getattr(source_meta_table, "patch", None)
+        if not callable(patch):
+            raise missing_error
+
+    patched = patch(cadence=expected_cadence)
+    try:
+        return patched, source_cadence_from_meta_table(patched), True
+    except RuntimeError as patched_error:
+        raise RuntimeError(
+            "Registered source price storage cadence repair was attempted, but "
+            "the backend response still does not expose cadence metadata."
+        ) from patched_error
+
+
+def dynamic_provider_env(
+    *,
+    source_time_index_meta_table_uid: str,
+    source_cadence: str,
+    upsample_frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID,
+    intraday_bar_interpolation_rule: str = PRICE_INTERPOLATION_RULE,
+) -> dict[str, str]:
+    """Return the environment used by the dynamic migration provider."""
+
+    return {
+        DYNAMIC_SOURCE_TIME_INDEX_META_TABLE_UID_ENV: str(
+            source_time_index_meta_table_uid
+        ),
+        DYNAMIC_SOURCE_CADENCE_ENV: str(source_cadence),
+        DYNAMIC_UPSAMPLE_FREQUENCY_ENV: str(upsample_frequency_id),
+        DYNAMIC_INTERPOLATION_RULE_ENV: str(intraday_bar_interpolation_rule),
+    }
+
+
+def dynamic_storage_from_env() -> type[Any]:
+    """Build the dynamic interpolation storage class for Alembic autogenerate."""
+
+    source_time_index_meta_table_uid = os.environ.get(
+        DYNAMIC_SOURCE_TIME_INDEX_META_TABLE_UID_ENV
+    )
+    source_cadence = os.environ.get(DYNAMIC_SOURCE_CADENCE_ENV)
+    if source_time_index_meta_table_uid in (None, "") or source_cadence in (None, ""):
+        raise RuntimeError(
+            "Dynamic portfolio interpolation migration provider requires "
+            f"{DYNAMIC_SOURCE_TIME_INDEX_META_TABLE_UID_ENV} and "
+            f"{DYNAMIC_SOURCE_CADENCE_ENV}. Run "
+            "examples/full_account_portfolio_workflow.py without --skip-setup, or "
+            "run its setup step before invoking the provider directly."
+        )
+
+    return configured_binance_interpolated_prices_storage(
+        source_time_index_meta_table_uid=str(source_time_index_meta_table_uid),
+        source_cadence=str(source_cadence),
+        upsample_frequency_id=os.environ.get(
+            DYNAMIC_UPSAMPLE_FREQUENCY_ENV,
+            DEFAULT_PORTFOLIO_FREQUENCY_ID,
+        ),
+        intraday_bar_interpolation_rule=os.environ.get(
+            DYNAMIC_INTERPOLATION_RULE_ENV,
+            PRICE_INTERPOLATION_RULE,
+        ),
+    )
+
+
+def find_time_index_meta_table_by_physical_name(table_name: str) -> Any | None:
+    """Return a registered ``TimeIndexMetaTable`` matching ``table_name``."""
+
+    from mainsequence.client.metatables import TimeIndexMetaTable
+
+    matches = TimeIndexMetaTable.filter_by_body(
+        physical_table_name__in=[str(table_name)],
+        limit=1,
+        offset=0,
+    )
+    return matches[0] if matches else None
+
+
+def find_interpolated_prices_storage_for_source(
+    *,
+    source_time_index_meta_table_uid: str,
+    source_cadence: str,
+    upsample_frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID,
+) -> tuple[type[Any], Any | None]:
+    """Return the configured storage class and any registered backend row."""
+
+    storage_table = configured_binance_interpolated_prices_storage(
+        source_time_index_meta_table_uid=source_time_index_meta_table_uid,
+        source_cadence=source_cadence,
+        upsample_frequency_id=upsample_frequency_id,
+    )
+    return (
+        storage_table,
+        find_time_index_meta_table_by_physical_name(storage_table.__table__.name),
+    )
+
+
+def assert_interpolated_prices_storage_registered(
+    *,
+    source_time_index_meta_table_uid: str,
+    source_cadence: str,
+    upsample_frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID,
+) -> tuple[type[Any], Any]:
+    """Fail clearly if the dynamic interpolation storage was not migrated."""
+
+    storage_table, meta_table = find_interpolated_prices_storage_for_source(
+        source_time_index_meta_table_uid=source_time_index_meta_table_uid,
+        source_cadence=source_cadence,
+        upsample_frequency_id=upsample_frequency_id,
+    )
+    if meta_table is None:
+        raise RuntimeError(
+            "Configured interpolated price storage is missing: "
+            f"{storage_table.__table__.name}. Run "
+            "python examples/full_account_portfolio_workflow.py without --skip-setup "
+            "before running the portfolio workflow, or apply the dynamic migration provider "
+            f"{DYNAMIC_MIGRATION_PROVIDER} with the source table environment variables."
+        )
+
+    bind = getattr(storage_table, "_bind_meta_table", None)
+    if callable(bind):
+        bind(meta_table)
+    return storage_table, meta_table
+
+
+__all__ = [
+    "DYNAMIC_INTERPOLATION_RULE_ENV",
+    "DYNAMIC_MIGRATION_PROVIDER",
+    "DYNAMIC_SOURCE_CADENCE_ENV",
+    "DYNAMIC_SOURCE_TIME_INDEX_META_TABLE_UID_ENV",
+    "DYNAMIC_UPSAMPLE_FREQUENCY_ENV",
+    "PRICE_INTERPOLATION_RULE",
+    "assert_interpolated_prices_storage_registered",
+    "configured_binance_interpolated_prices_storage",
+    "dynamic_provider_env",
+    "dynamic_storage_from_env",
+    "find_interpolated_prices_storage_for_source",
+    "find_time_index_meta_table_by_physical_name",
+    "repair_source_cadence_metadata",
+    "source_cadence_from_meta_table",
+    "source_time_index_meta_table_uid",
+]

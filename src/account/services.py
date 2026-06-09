@@ -6,9 +6,10 @@ This is the only layer that performs authenticated Binance access. It:
 - registers/updates the ms-markets ``Account`` and the project detail row,
 - writes a timestamped holdings snapshot through the ``AccountHoldings`` DataNode.
 
-Security: the API **secret** is read from the environment (never a function argument that gets
-logged, never stored in a MetaTable, never placed in ``raw_account_payload``). The public API key is
-only fingerprinted (``sha256[:16]``) for identity.
+Security: credentials are read from the MainSequence platform ``Secret`` store by default, never from
+environment variables. The API secret is never a function argument that gets logged, never stored in a
+MetaTable, and never placed in ``raw_account_payload``. The public API key is only fingerprinted
+(``sha256[:16]``) for identity.
 
 Runtime: per ADR 0006 the project MetaTables are registered by the SDK migration engine; this module
 only *attaches* the runtime (``msm.start_engine`` via the existing runtime helpers). If the account
@@ -97,6 +98,17 @@ def resolve_api_keys(
     )
 
 
+def resolve_api_key(
+    api_key: str | None = None,
+    *,
+    secret_lookup: Callable[[str], str | None] | None = None,
+) -> str:
+    """Return one Binance API key, defaulting to the ``BINANCE_API_KEY`` platform secret."""
+
+    api_keys = None if api_key is None else [api_key]
+    return resolve_api_keys(api_keys, secret_lookup=secret_lookup)[0]
+
+
 def resolve_api_secret(
     api_key: str,
     *,
@@ -183,17 +195,18 @@ def _strip_balances(payload: Mapping[str, Any]) -> dict[str, Any]:
 def read_binance_account(
     *,
     account_family: str,
-    api_key: str,
+    api_key: str | None = None,
     secret_lookup: Callable[[str], str | None] | None = None,
     now_ms: int | None = None,
 ) -> BinanceAccountSnapshot:
     """Sign and read a Binance account; return parsed balances + raw payload (no secret kept)."""
 
     family = normalize_account_family(account_family)
-    api_secret = resolve_api_secret(api_key, secret_lookup=secret_lookup)
+    resolved_api_key = resolve_api_key(api_key, secret_lookup=secret_lookup)
+    api_secret = resolve_api_secret(resolved_api_key, secret_lookup=secret_lookup)
     root_url, path = _ACCOUNT_ENDPOINT[family]
     payload = _signed_get(
-        root_url=root_url, path=path, api_key=api_key, api_secret=api_secret, now_ms=now_ms
+        root_url=root_url, path=path, api_key=resolved_api_key, api_secret=api_secret, now_ms=now_ms
     )
     balances = (
         _spot_balances(payload)
@@ -202,7 +215,7 @@ def read_binance_account(
     )
     return BinanceAccountSnapshot(
         account_family=family,
-        api_key_fingerprint=api_key_fingerprint(api_key),
+        api_key_fingerprint=api_key_fingerprint(resolved_api_key),
         balances=balances,
         raw_payload=_strip_balances(payload),
     )
@@ -250,6 +263,18 @@ def _detail_table_and_values(snapshot: BinanceAccountSnapshot, *, account_unique
     return BinanceFuturesAccountDetail, common
 
 
+def _markets_operation_context(runtime: Any) -> Any:
+    context = getattr(runtime, "context", None)
+    if context is not None:
+        return context
+    if callable(getattr(runtime, "scope_table", None)):
+        return runtime
+    raise TypeError(
+        "Expected an ms-markets runtime with a repository context, got "
+        f"{type(runtime).__name__}."
+    )
+
+
 def _ms_to_utc(value: Any) -> dt.datetime | None:
     if value in (None, ""):
         return None
@@ -268,7 +293,7 @@ class AccountRegistrationResult:
 def register_binance_account(
     *,
     account_family: str,
-    api_key: str,
+    api_key: str | None = None,
     account_name: str | None = None,
     is_paper: bool = False,
     secret_lookup: Callable[[str], str | None] | None = None,
@@ -292,19 +317,27 @@ def register_binance_account(
     from ..assets.msm_runtime import create_futures_markets_runtime, create_spot_markets_runtime
 
     family = normalize_account_family(account_family)
+    resolved_api_key = resolve_api_key(api_key, secret_lookup=secret_lookup)
     snapshot = read_binance_account(
-        account_family=family, api_key=api_key, secret_lookup=secret_lookup, now_ms=now_ms
+        account_family=family, api_key=resolved_api_key, secret_lookup=secret_lookup, now_ms=now_ms
     )
-    unique_identifier = build_account_unique_identifier(account_family=family, api_key=api_key)
+    unique_identifier = build_account_unique_identifier(
+        account_family=family, api_key=resolved_api_key
+    )
     when = snapshot_time or dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    detail_model, values = _detail_table_and_values(
+        snapshot, account_unique_identifier=unique_identifier
+    )
 
     # Attach the runtime (attach-only; tables must be migrated). Spot/futures runtime both attach
-    # Account*/Asset tables needed below.
+    # Account*/Asset tables needed below, plus the Binance detail sidecar this function upserts.
+    account_models = [detail_model, "AccountHoldingsStorage"]
     runtime_ctx = (
-        create_spot_markets_runtime(include_categories=False)
+        create_spot_markets_runtime(include_categories=False, models=account_models)
         if family == BINANCE_SPOT_ACCOUNT_FAMILY
-        else create_futures_markets_runtime(include_categories=False)
+        else create_futures_markets_runtime(include_categories=False, models=account_models)
     )
+    operation_context = _markets_operation_context(runtime_ctx)
 
     # (1) get-or-create the account, then upsert the detail row.
     account = Account.upsert(
@@ -313,11 +346,8 @@ def register_binance_account(
         is_paper=is_paper,
         account_is_active=True,
     )
-    detail_model, values = _detail_table_and_values(
-        snapshot, account_unique_identifier=unique_identifier
-    )
     upsert_model(
-        runtime_ctx,
+        operation_context,
         model=detail_model,
         values={"account_uid": account.uid, **values},
         conflict_columns=("account_uid",),
@@ -508,6 +538,7 @@ __all__ = [
     "binance_asset_to_currency_identifier",
     "read_binance_account",
     "register_binance_account",
+    "resolve_api_key",
     "resolve_api_keys",
     "resolve_api_secret",
 ]

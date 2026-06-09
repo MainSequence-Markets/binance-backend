@@ -37,15 +37,16 @@ is to **reuse this 100%, not reimplement weighting/backtesting**:
 - **Rebalance strategies** — `msm_portfolios.rebalance_strategy.ImmediateSignal` / `TimeWeighted`.
 - **Portfolio engine** — `msm_portfolios.data_nodes.PortfoliosDataNode` consumes signal weights +
   prices and writes `PortfolioWeightsTS` (executed weights) and `PortfoliosTS` (NAV/return).
-- **Price contract** — `PricesConfiguration.source_time_index_meta_table_uid` points at a registered
-  price MetaTable; `PortfoliosDataNode` wraps it with `InterpolatedPrices`. Expected price schema is
-  `ExternalPricesStorage` — `(time_index, asset_identifier, open/high/low/close/volume, …)`.
+- **Price contract** — the portfolio build receives an explicit
+  `PortfolioBuildConfiguration.price_source_instance`. For this project that instance is
+  `msm_portfolios.contrib.prices.InterpolatedPrices`, configured with the registered Binance
+  trade-time bars table as its source and `ffill` interpolation.
 - **Identity** — `msm.api.portfolios.Portfolio.upsert(unique_identifier, calendar_uid,
   portfolio_index_uid, signal_weights_data_node_uid=…, portfolio_weights_data_node_uid=…,
   portfolio_data_node_uid=…)`.
-- **Config classes** — `msm_portfolios.configuration`: `AssetsConfiguration`, `PricesConfiguration`,
-  `PortfolioConfiguration`, `PortfolioBuildConfiguration`, `PortfolioExecutionConfiguration`,
-  `BacktestingWeightsConfig`, `PortfolioMarketsConfig`.
+- **Config classes** — `msm_portfolios.configuration`: `PortfolioConfiguration`,
+  `PortfolioBuildConfiguration`, `PortfolioExecutionConfiguration`, `BacktestingWeightsConfig`,
+  `PortfolioMarketsConfig`.
 
 So the portfolio "brain" (weights, rebalance, NAV) is all in ms-markets. The project only needs an
 **orchestration + adapter layer** that points ms-markets at our universe and our prices.
@@ -56,10 +57,8 @@ Add a new `src/portfolios/` package that builds **market-cap-weighted portfolios
 market-cap `AssetCategory`** by configuring and running the ms-markets portfolio machinery. The project
 supplies three project-specific things; ms-markets does the rest:
 
-1. **Universe** = our existing market-cap `AssetCategory`
-   (`AssetsConfiguration.assets_category_unique_id`).
-2. **Prices** = our Binance bar DataNodes, exposed via the ms-markets price contract
-   (`PricesConfiguration.source_time_index_meta_table_uid`).
+1. **Universe** = our existing market-cap `AssetCategory` resolved to an explicit asset list.
+2. **Prices** = an explicit `InterpolatedPrices` node sourced from our Binance trade-time bars.
 3. **Market-cap series** = `bar close × circulating_supply`, published as the `market_cap_time_series`
    the `MarketCap` signal consumes — this is how "prices from our data nodes" feed the weighting.
 
@@ -94,7 +93,7 @@ Legend:   [E] existing code        [N] new (src/portfolios)        [M] ms-market
 [M] ImmediateSignal (rebalance)                         │
         │ executed weights                              │
         ▼                                               ▼
-[M] PortfoliosDataNode ── interpolates the price table to value the book
+[M] PortfoliosDataNode ── consumes explicit InterpolatedPrices to value the book
         ├──▶ PortfolioWeightsTS   (executed weights, per asset)
         └──▶ PortfoliosTS         (portfolio NAV / return)
         │
@@ -139,15 +138,15 @@ path.
 ## Components
 
 ### 1. Universe adapter (reuse existing)
-Pass the market-cap `AssetCategory` `unique_identifier` to
-`AssetsConfiguration(assets_category_unique_id=…)`. No new universe code — reuse
-`src/market_universe.py` + `binance_spot_scope.resolve_spot_assets_from_category_unique_identifier`.
+Resolve the market-cap `AssetCategory` `unique_identifier` to an explicit asset list. No new
+universe code — reuse `src/market_universe.py` +
+`binance_spot_scope.resolve_spot_assets_from_category_unique_identifier`.
 
 ### 2. `src/portfolios/prices.py` — resolve the price source
 The Binance bar storage keys on the ms-markets **`asset_identifier`** dimension (ADR 0005 /
 `binance_bars_storage.py`, conformed to the `AssetIndexedDataNode` contract), so `PortfoliosDataNode`
-reads it **directly — no bridge/re-key**. This module just resolves the bar storage's registered
-`source_time_index_meta_table_uid` for the requested frequency.
+reads it **directly — no bridge/re-key**. This module resolves the registered trade-time bars
+storage UID used to configure the explicit `InterpolatedPrices` node.
 
 ### 3. `src/portfolios/market_cap_series.py` — market-cap time series DataNode
 Publishes the `MarketCap` signal's `market_cap`/`price`/`volume` series using the **return-anchored
@@ -161,10 +160,11 @@ supply per asset (`MarketCapEntry.circulating_supply`, `src/extractors/market_ca
 
 ### 4. `src/portfolios/builder.py` — orchestration (the only "new logic")
 Assembles the ms-markets config and runs it:
-- `AssetsConfiguration(assets_category_unique_id=…, price_type="close", prices_configuration=PricesConfiguration(source_time_index_meta_table_uid=<bars/ExternalPrices uid>, upsample_frequency_id=…))`
-- `MarketCapConfig(signal_assets_configuration=…, market_cap_time_series=MarketsTimeSeries(unique_identifier=<our market-cap series>), …)` → `MarketCap.from_signal_configuration(...)`
+- `InterpolatedPricesConfig(source_time_index_meta_table_uid=<bars uid>, upsample_frequency_id=…, intraday_bar_interpolation_rule="ffill", asset_list=…)`
+- `PortfolioBuildConfiguration(price_source_instance=<InterpolatedPrices>, price_column="close", …)`
+- `MarketCapConfig(asset_list=…, market_cap_time_series=MarketsTimeSeries(unique_identifier=<our market-cap series>), …)` → `MarketCap.from_signal_configuration(...)`
 - `ImmediateSignal(calendar_key="24/7")` (crypto trades 24/7)
-- `PortfolioConfiguration(PortfolioBuildConfiguration(assets_configuration, execution_configuration=PortfolioExecutionConfiguration(commission_fee=…), backtesting_weights_configuration=BacktestingWeightsConfig(signal_weights_instance=signal, rebalance_strategy_instance=rebalancer)), PortfolioMarketsConfig(portfolio_name=…))`
+- `PortfolioConfiguration(PortfolioBuildConfiguration(...), PortfolioMarketsConfig(portfolio_name=…))`
 - `PortfoliosDataNode(...).set_portfolio_configuration(...).run(...)` → writes `SignalWeightsTS`, `PortfolioWeightsTS`, `PortfoliosTS`
 - `Portfolio.upsert(unique_identifier=<…__PORTFOLIO>, …, *_data_node_uid=…)` to persist + link.
 
@@ -175,9 +175,12 @@ conventions (`PROJECT_NAMESPACE`, `PROJECT_TABLE_APP`).
 
 ### 6. Migrations
 - Portfolio/signal/price **library** tables (`PortfoliosTS`, `PortfolioWeightsTS`, `SignalWeightsTS`,
-  `PortfolioMetadata`, `RebalanceStrategyMetadata`, `SignalMetadata`, `ExternalPricesTS`,
-  `InterpolatedPricesTS`) are **ms-markets-owned** — they must exist in the active namespace but are
+  `PortfolioMetadata`, `RebalanceStrategyMetadata`, `SignalMetadata`, `ExternalPricesTS`) are
+  **ms-markets-owned** — they must exist in the active namespace but are
   **not** added to this project's migration registry (ADR 0006).
+- The `InterpolatedPricesTS.<hash>` storage table is dynamic and depends on the source bars table UID,
+  cadence, upsample frequency, and interpolation rule. The example prepares this derived table with a
+  project-local dynamic migration provider before the portfolio graph runs.
 - §3's project-owned `BinanceMarketCapStorage` (the market-cap series storage) is added to
   `src/migrations/registry.py` and migrated via `mainsequence migrations upgrade head`.
 
@@ -218,7 +221,7 @@ New `portfolio` subcommand in `src/cli/main.py` (+ `src/cli/portfolio_entry.py`)
 src/portfolios/
   __init__.py
   config.py             # identifiers, defaults (frequency, commission, calendar, rebalance)
-  prices.py             # bar series -> ms-markets price contract (source_time_index_meta_table_uid)
+  prices.py             # resolve registered Binance bars storage for explicit price dependencies
   market_cap_series.py  # market_cap = close × S_last (return-anchored) -> MarketCap signal series
   builder.py            # orchestrate ms-markets MarketCap + rebalance + PortfoliosDataNode -> Portfolio.upsert
 src/cli/portfolio_entry.py   # `portfolio` CLI entry (+ wire into src/cli/main.py)
@@ -232,8 +235,8 @@ src/cli/portfolio_entry.py   # `portfolio` CLI entry (+ wire into src/cli/main.p
 | Static weighting (v0) | `FixedWeights`, `FixedWeightsConfig` | `msm_portfolios/contrib/signals/fixed_weights.py` |
 | Rebalance | `ImmediateSignal` / `TimeWeighted` | `msm_portfolios/rebalance_strategy/` |
 | Portfolio engine | `PortfoliosDataNode` | `msm_portfolios/data_nodes/portfolios/` |
-| Prices | `PricesConfiguration`, `InterpolatedPrices`, `ExternalPricesStorage` | `msm_portfolios/configuration.py`, `…/contrib/prices/data_nodes.py`, `…/data_nodes/prices/storage.py` |
-| Config | `AssetsConfiguration`, `PortfolioConfiguration`, … | `msm_portfolios/configuration.py` |
+| Prices | `InterpolatedPrices`, `ExternalPricesStorage` | `…/contrib/prices/data_nodes.py`, `…/data_nodes/prices/storage.py` |
+| Config | `PortfolioBuildConfiguration`, `PortfolioConfiguration`, … | `msm_portfolios/configuration.py` |
 | Identity | `Portfolio.upsert` | `msm.api.portfolios` / `msm/models/portfolios/core.py` |
 
 ## Implementation Tasks
@@ -250,8 +253,9 @@ src/cli/portfolio_entry.py   # `portfolio` CLI entry (+ wire into src/cli/main.p
   dimension/column renamed `unique_identifier → asset_identifier` (value + FK unchanged) to match the
   `AssetIndexedDataNode` contract, so the portfolio reads our bars directly. Migrating the existing bar
   tables is the operator step — see *Remaining*.
-- [x] **T4 — Price source** (done). `src/portfolios/prices.py`: resolves the bar storage's registered
-  `source_time_index_meta_table_uid` for a frequency (no bridge — bars key on `asset_identifier`).
+- [x] **T4 — Price source** (done). `src/portfolios/prices.py`: resolves the registered bar storage
+  UID used to configure explicit `InterpolatedPrices` dependencies (no bridge — bars key on
+  `asset_identifier`).
 - [x] **T5 — Orchestration builder** (done; live run auth-gated). `src/portfolios/builder.py`:
   `build_market_cap_portfolio(...)` — resolve the category universe + per-asset supply anchor, publish
   the market-cap series, configure the ms-markets `MarketCap` signal + `ImmediateSignal` +
@@ -265,9 +269,10 @@ src/cli/portfolio_entry.py   # `portfolio` CLI entry (+ wire into src/cli/main.p
 
 ### Remaining (not code-complete)
 
-- **Migrate** the renamed bar columns + the new `BinanceMarketCapStorage`: `mainsequence migrations
-  revision --provider src.migrations:migration` then `upgrade head …` (auth + data source); backfill /
-  re-run bars so existing data carries the `asset_identifier` column.
+- **Migrate** the renamed bar columns + the new `BinanceMarketCapStorage` and dynamic
+  `InterpolatedPrices` storage: the full example setup now generates/applies the static project
+  migration and then the dynamic interpolation migration. Backfill / re-run bars so existing data
+  carries the `asset_identifier` column.
 - **Live run** (auth-gated): `mainsequence login` → run bars for the category → `portfolio market-cap …`,
   verifying `SignalWeightsTS` / `PortfolioWeightsTS` / `PortfoliosTS` and the `Portfolio` identity, then
   an idempotent re-run.

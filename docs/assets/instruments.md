@@ -9,7 +9,7 @@ This project persists connector metadata in two different places:
 2. `asset.current_pricing_detail`
    This is stored separately when `add_instrument_pricing_details(...)` is called.
 
-See [Asset Registration](asset_registration.md) for the exact asset fields that are stored in `snapshot.venue_specific_properties`.
+See [Asset Registration](registration.md) for the exact asset fields that are stored in `snapshot.venue_specific_properties`.
 
 This page focuses on the second layer: the connector-owned pricing-details payload.
 

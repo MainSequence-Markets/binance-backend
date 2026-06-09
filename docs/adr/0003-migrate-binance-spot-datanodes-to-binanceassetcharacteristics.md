@@ -33,7 +33,7 @@ The stable `unique_identifier` contract is necessary because the spot DataNodes 
 asset `unique_identifier`.
 
 The current spot DataNode implementation still depends on legacy custom-asset snapshot metadata.
-In [src/data_nodes/binance_bars.py](/Users/jose/mainsequence/main-sequence-workbench/projects/binance-connectors-142/src/data_nodes/binance_bars.py),
+In `src/data_nodes/binance_bars.py`,
 the spot asset binding logic reads `asset.current_snapshot.venue_specific_properties` to obtain:
 
 - `venue`
@@ -74,7 +74,7 @@ and it does not widen generic ms-markets asset tables with Binance-specific fiel
 ## Pre-Work: ms-markets Asset-Indexed Foundation
 
 Before changing the Binance metadata lookup, migrate the spot path in
-[src/data_nodes/binance_bars.py](/Users/jose/mainsequence/main-sequence-workbench/projects/binance-connectors-142/src/data_nodes/binance_bars.py)
+`src/data_nodes/binance_bars.py`
 to the ms-markets-supported asset-indexed DataNode foundation.
 
 The pre-work requirements are:

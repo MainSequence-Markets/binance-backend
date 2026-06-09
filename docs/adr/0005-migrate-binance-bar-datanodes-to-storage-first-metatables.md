@@ -6,8 +6,7 @@ Date: 2026-06-01
 
 ## Context
 
-The Binance bar DataNodes in
-[src/data_nodes/binance_bars.py](/Users/jose/mainsequence/main-sequence-workbench/projects/binance-connectors-142/src/data_nodes/binance_bars.py)
+The Binance bar DataNodes in `src/data_nodes/binance_bars.py`
 (`BinanceKlineBarsNode`, `BinanceTradeTimeBarsNode`, `BinanceTradeImbalanceBarsNode`) were written
 against the old `mainsequence.tdag` DataNode shape, where each node declared its own table schema
 inline:
@@ -40,8 +39,7 @@ not cover.
 Declare one storage-first StorageTable per bar dataset and reduce each DataNode to update logic
 bound to its StorageTable.
 
-- Add
-  [src/data_nodes/binance_bars_storage.py](/Users/jose/mainsequence/main-sequence-workbench/projects/binance-connectors-142/src/data_nodes/binance_bars_storage.py)
+- Add `src/data_nodes/binance_bars_storage.py`
   with three `MarketsTimeIndexMetaTableMixin, MarketsBase` storage classes (the same `msm.base`
   bases the repo already uses for `BinanceAssetCharacteristicsTable`):
   - `BinanceTradeImbalanceBarsStorage` — fixed identifier `binance_trade_imbalance_bars`.
@@ -62,7 +60,7 @@ bound to its StorageTable.
 Registration is explicit and happens before node construction. A
 `register_bars_storage_runtime(storage_tables)` helper in `src/assets/msm_runtime.py` registers the
 StorageTables through `msm.start_engine(models=[...])`, and the CLI runner
-([src/cli/bars_datanode.py](/Users/jose/mainsequence/main-sequence-workbench/projects/binance-connectors-142/src/cli/bars_datanode.py))
+(`src/cli/bars_datanode.py`)
 calls it before building the node.
 
 ## Why these specific choices

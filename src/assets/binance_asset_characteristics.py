@@ -11,8 +11,6 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON
 from sqlalchemy.types import Uuid
 
-from mainsequence.client.exceptions import ConflictError
-from mainsequence.client import MetaTable
 from msm.api.base import operation_result_rows
 from msm.base import (
     MarketsBase,
@@ -163,6 +161,16 @@ class BinanceSpotAssetCharacteristicsLookup(BaseModel):
     )
 
 
+class BinanceAssetCharacteristicsLookup(BaseModel):
+    """Lookup maps for Binance sidecar rows by registered asset identity."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True, frozen=True)
+
+    by_asset_unique_identifier: dict[str, BinanceAssetCharacteristics] = Field(
+        default_factory=dict
+    )
+
+
 def _normalize_timestamp(value: dt.datetime | None) -> dt.datetime:
     resolved = value or dt.datetime.now(dt.timezone.utc)
     if resolved.tzinfo is None:
@@ -176,46 +184,6 @@ def _coerce_uuid(value: uuid.UUID | str) -> uuid.UUID:
     return uuid.UUID(str(value))
 
 
-def _clean_filters(filters: Mapping[str, Any]) -> dict[str, Any]:
-    return {key: value for key, value in filters.items() if value not in (None, "")}
-
-
-def _registered_meta_table_filter_candidates() -> list[dict[str, Any]]:
-    base_filters: dict[str, Any] = {
-        "identifier": getattr(
-            BinanceAssetCharacteristicsTable,
-            "__metatable_identifier__",
-            BinanceAssetCharacteristicsTable.__name__,
-        ),
-        "namespace": getattr(BinanceAssetCharacteristicsTable, "__metatable_namespace__", None),
-        "management_mode": "platform_managed",
-    }
-    table_name = BinanceAssetCharacteristicsTable.__table__.name
-    return [
-        _clean_filters({**base_filters, "physical_table_name": table_name}),
-        _clean_filters({**base_filters, "storage_hash": table_name}),
-    ]
-
-
-def _resolve_registered_meta_table(
-    *,
-    timeout: int | float | tuple[float, float] | None = None,
-) -> MetaTable | None:
-    matched_meta_table: MetaTable | None = None
-    for filters in _registered_meta_table_filter_candidates():
-        matches = MetaTable.filter(timeout=timeout, **filters)
-        if not matches:
-            continue
-        if len(matches) > 1:
-            raise LookupError(
-                "Multiple registered BinanceAssetCharacteristics MetaTables matched "
-                f"filters {filters!r}."
-            )
-        matched_meta_table = matches[0]
-        break
-    return matched_meta_table
-
-
 def ensure_binance_asset_characteristics_context(
     *,
     spot_runtime: Any | None = None,
@@ -223,47 +191,38 @@ def ensure_binance_asset_characteristics_context(
     markets_runtime: Any | None = None,
     timeout: int | float | tuple[float, float] | None = None,
 ) -> MarketsRepositoryContext:
-    runtime = (
-        markets_runtime
-        or spot_runtime
-        or futures_runtime
-        or create_spot_markets_runtime(timeout=timeout)
-    )
-    target_mapping = {
-        str(fullname): str(meta_table_uid)
-        for fullname, meta_table_uid in getattr(
-            runtime,
-            "target_meta_table_uid_by_fullname",
-            {},
-        ).items()
-    }
-    if not target_mapping:
+    """Return a markets repository context that can read/write the ``BinanceAssetCharacteristics`` table.
+
+    ms-markets >= 0.0.44 resolves a model's MetaTable from the **bound class**
+    (``get_meta_table_uid`` / ``get_meta_table``), which ``start_engine`` sets when the model is
+    attached — the old ``runtime.target_meta_table_uid_by_fullname`` mapping no longer exists. The
+    spot/futures runtime model sets attach ``BinanceAssetCharacteristicsTable``
+    (see :func:`assets.msm_runtime._spot_markets_models`), so the table is bound and its CRUD resolves
+    through the runtime's own context — we just return that context.
+    """
+
+    runtime = markets_runtime or spot_runtime or futures_runtime
+    if runtime is None:
+        try:
+            from msm.bootstrap import get_runtime
+
+            runtime = get_runtime()
+        except RuntimeError:
+            runtime = create_spot_markets_runtime(timeout=timeout)
+    context = getattr(runtime, "context", None)
+    if context is None:
         raise RuntimeError(
-            "Spot markets runtime did not expose registered MetaTable mappings for "
-            "BinanceAssetCharacteristics bootstrap."
+            "Markets runtime did not expose a repository context for BinanceAssetCharacteristics."
         )
-
-    table_fullname = str(BinanceAssetCharacteristicsTable.__table__.fullname)
-    if table_fullname not in target_mapping:
-        meta_table = _resolve_registered_meta_table(timeout=timeout)
-        if meta_table is None:
-            try:
-                meta_table = BinanceAssetCharacteristicsTable.register(
-                    target_meta_table_uid_by_fullname=target_mapping,
-                    introspect=False,
-                    timeout=timeout,
-                )
-            except ConflictError:
-                meta_table = _resolve_registered_meta_table(timeout=timeout)
-                if meta_table is None:
-                    raise
-        target_mapping[table_fullname] = str(meta_table.uid)
-
-    return MarketsRepositoryContext(
-        target_meta_table_uid_by_fullname=target_mapping,
-        timeout=timeout,
-        namespace=getattr(runtime, "namespace", None),
-    )
+    if BinanceAssetCharacteristicsTable.get_meta_table_uid() in (None, ""):
+        raise RuntimeError(
+            "BinanceAssetCharacteristics MetaTable is not registered/attached — migrate the project "
+            "tables first, e.g.\n"
+            "  binance-connectors migrations revision --table BinanceAssetCharacteristics "
+            '--name "asset characteristics"\n'
+            "  mainsequence migrations upgrade head --provider src.migrations:migration"
+        )
+    return context
 
 
 def _load_msm_query_helpers() -> tuple[Any, Any]:
@@ -352,6 +311,72 @@ def _build_spot_characteristics_lookup(
         by_asset_uid=by_asset_uid,
         by_asset_unique_identifier=by_asset_unique_identifier,
     )
+
+
+def _build_characteristics_lookup(
+    rows: list[BinanceAssetCharacteristics],
+) -> BinanceAssetCharacteristicsLookup:
+    by_asset_unique_identifier: dict[str, BinanceAssetCharacteristics] = {}
+    duplicate_unique_identifiers: set[str] = set()
+
+    for row in rows:
+        existing = by_asset_unique_identifier.get(row.asset_unique_identifier)
+        if existing is not None and _coerce_uuid(existing.asset_uid) != _coerce_uuid(row.asset_uid):
+            duplicate_unique_identifiers.add(row.asset_unique_identifier)
+        else:
+            by_asset_unique_identifier[row.asset_unique_identifier] = row
+
+    if duplicate_unique_identifiers:
+        raise LookupError(
+            "Multiple BinanceAssetCharacteristics rows matched asset_unique_identifier values: "
+            f"{sorted(duplicate_unique_identifiers)!r}."
+        )
+
+    return BinanceAssetCharacteristicsLookup(
+        by_asset_unique_identifier=by_asset_unique_identifier
+    )
+
+
+def load_binance_asset_characteristics_lookup(
+    *,
+    asset_unique_identifiers: list[str] | None = None,
+    markets_runtime: Any | None = None,
+    timeout: int | float | tuple[float, float] | None = None,
+) -> BinanceAssetCharacteristicsLookup:
+    """Load Binance sidecar rows for any Binance asset family.
+
+    This intentionally does not filter to spot assets. Portfolio construction may receive spot
+    pairs, USD-M futures, or other tradable Binance assets, but all of them expose the same
+    base/quote asset properties in ``BinanceAssetCharacteristics``.
+    """
+
+    normalized_unique_identifiers = sorted(
+        {
+            str(asset_unique_identifier)
+            for asset_unique_identifier in asset_unique_identifiers or []
+            if str(asset_unique_identifier)
+        }
+    )
+    if not normalized_unique_identifiers:
+        return BinanceAssetCharacteristicsLookup()
+
+    context = ensure_binance_asset_characteristics_context(
+        markets_runtime=markets_runtime,
+        timeout=timeout,
+    )
+    operation_result_rows, search_model = _load_msm_query_helpers()
+    result = search_model(
+        context,
+        model=BinanceAssetCharacteristicsTable,
+        filters={},
+        in_filters={"asset_unique_identifier": normalized_unique_identifiers},
+        limit=max(500, len(normalized_unique_identifiers)),
+    )
+    rows = [
+        BinanceAssetCharacteristics.model_validate(row)
+        for row in operation_result_rows(result)
+    ]
+    return _build_characteristics_lookup(rows)
 
 
 def load_binance_spot_asset_characteristics_lookup(
@@ -709,9 +734,11 @@ __all__ = [
     "BINANCE_COINM_FUTURES_ASSET_FAMILY",
     "BINANCE_USDM_FUTURES_ASSET_FAMILY",
     "BinanceAssetCharacteristics",
+    "BinanceAssetCharacteristicsLookup",
     "BinanceSpotAssetCharacteristicsLookup",
     "BinanceAssetCharacteristicsTable",
     "ensure_binance_asset_characteristics_context",
+    "load_binance_asset_characteristics_lookup",
     "load_binance_spot_asset_characteristics_lookup",
     "resolve_binance_spot_asset_characteristics_by_identity",
     "write_binance_futures_asset_characteristics",

@@ -15,29 +15,27 @@ This repository is a MainSequence project for modeling Binance market identities
 - Binance account registration with holdings snapshots
 - Market-cap portfolios built from asset categories (ms-markets portfolio engine)
 - A command-line interface for all of the above (see CLI Reference)
-- A minimal dashboard scaffold
 
 ## What Does Not Exist Yet
 
 - A live-validated DataNode run in this repository
 - Options, USD-M delivery, and COIN-M DataNodes
 - Shared scheduled jobs in `scheduled_jobs.yaml`
-- Binance-specific dashboards beyond the scaffold app
 - A verified SDK-native instrument layer for crypto spot, options, or futures
 
 ## Documentation Guide
 
-- [Agents](agents.md)
-- [Project Structure](project_structure.md)
-- [Settings](settings.md)
-- [Asset Registration](asset_registration.md)
-- [CLI Reference](cli.md)
-- [Markets](markets.md)
-- [Instruments](instruments.md)
-- [DataNodes](data_nodes.md)
+- [Project Structure](project/structure.md)
+- [Settings](project/settings.md)
+- [Asset Registration](assets/registration.md)
+- [Markets](assets/markets.md)
+- [Instruments](assets/instruments.md)
+- [Accounts](accounts/index.md)
+- [DataNodes](data_nodes/index.md)
+- [Portfolios](portfolios/index.md)
+- [CLI Reference](operations/cli.md)
+- [Operations](operations/index.md)
 - [Architecture Decisions](adr/index.md)
-- [Dashboards](dashboards.md)
-- [Operations](operations.md)
 
 ## Current Working Model
 
@@ -55,4 +53,4 @@ Examples:
 
 Pricing metadata is connector-owned and kept specific to the Binance asset family being registered.
 
-See [Asset Registration](asset_registration.md) for the exact registration workflow and the asset metadata that is persisted in MainSequence.
+See [Asset Registration](assets/registration.md) for the exact registration workflow and the asset metadata that is persisted in MainSequence.

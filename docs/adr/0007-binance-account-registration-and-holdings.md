@@ -58,10 +58,11 @@ Add a `src/account/` package that mirrors the asset pattern for Binance accounts
    - a signed Binance client helper (HMAC-SHA256, `X-MBX-APIKEY`) to read the spot account
      (`GET /api/v3/account`) and the USD-M futures account (`GET /fapi/v2/account` /
      `/fapi/v2/balance`), isolated so the API secret never leaves this layer.
-   - `register_binance_account(*, api_key, api_secret, account_family, ...)` that performs the
-     registration contract below.
+   - `register_binance_account(*, account_family, api_key=None, ...)` that performs the registration
+     contract below. When `api_key` is omitted, it resolves `BINANCE_API_KEY` from the MainSequence
+     platform `Secret` store.
    - `snapshot_binance_account_holdings(account, balances, ...)` that maps Binance balances to
-     `positions=[{ "unique_identifier": <Asset.unique_identifier>, "quantity": ..., ... }]`, builds a
+     `positions=[{ "asset_identifier": <Asset.unique_identifier>, "quantity": ..., ... }]`, builds a
      frame with `build_account_holdings_frame(...)`, attaches it to `AccountHoldings`, and runs it.
 
 3. **CLI endpoint** `account register --api-key <KEY>` (repeatable) — `src/cli/account_entry.py` +
@@ -97,8 +98,8 @@ platform convention before coding; do not hash the secret.
   `metadata_json`. It is resolved only inside `services.py` from the MainSequence platform `Secret`
   store, by name — never from an environment variable: the per-key `BINANCE_API_SECRET__<fingerprint>`
   secret first, then the shared `BINANCE_API_SECRET` secret.
-- `--api-key` values are acceptable on the CLI; when omitted the key is read from the `BINANCE_API_KEY`
-  platform secret (also not an environment variable).
+- An explicit Python `api_key` argument or CLI `--api-key` value wins; when omitted, the key is read
+  from the `BINANCE_API_KEY` platform secret (also not an environment variable).
 - Signed requests follow Binance spec: `signature = HMAC_SHA256(query_string, secret)`, header
   `X-MBX-APIKEY: <key>`, with `timestamp` and `recvWindow`.
 
@@ -209,9 +210,9 @@ holdings path / `raw_account_payload`, not as current-metadata columns.
 - [x] **T7 — Tests** (done, offline). `tests/test_account_identity.py`: identity scheme, detail-table
   PK/FK/columns/distinctness, signing determinism, balance parsing, secret resolution, and the
   balance→asset mapping (currency-identifier builder + registered-only filtering + sign/direction)
-  (24 tests). The auth-gated `register_binance_account` end-to-end path is not unit-tested (needs a
+  (31 tests). The auth-gated `register_binance_account` end-to-end path is not unit-tested (needs a
   live backend).
-- [x] **T8 — Docs** (done). `docs/account.md` (contract, migrate-first prerequisite, secret handling,
+- [x] **T8 — Docs** (done). `docs/accounts/index.md` (contract, migrate-first prerequisite, secret handling,
   balance→asset mapping); this ADR linked from `docs/adr/index.md`.
 
 ### Remaining (not code-complete)

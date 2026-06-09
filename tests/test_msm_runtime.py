@@ -47,7 +47,10 @@ class _FakeMsm:
 class MsmRuntimeBootstrapTests(unittest.TestCase):
     def test_spot_runtime_bootstraps_via_start_engine_with_currency_spot_models(self) -> None:
         fake = _FakeMsm()
-        with patch.dict("sys.modules", {"msm": fake}):
+        with (
+            patch.dict("sys.modules", {"msm": fake}),
+            patch("msm.bootstrap.get_runtime", side_effect=fake.get_runtime),
+        ):
             runtime = create_spot_markets_runtime(namespace="binance-test")
 
         self.assertIs(runtime, fake.running_runtime)
@@ -58,7 +61,10 @@ class MsmRuntimeBootstrapTests(unittest.TestCase):
 
     def test_spot_runtime_includes_category_models_when_requested(self) -> None:
         fake = _FakeMsm()
-        with patch.dict("sys.modules", {"msm": fake}):
+        with (
+            patch.dict("sys.modules", {"msm": fake}),
+            patch("msm.bootstrap.get_runtime", side_effect=fake.get_runtime),
+        ):
             create_spot_markets_runtime(include_categories=True)
 
         models = _model_names(fake.start_engine_calls[0]["models"])
@@ -68,7 +74,10 @@ class MsmRuntimeBootstrapTests(unittest.TestCase):
 
     def test_futures_runtime_bootstraps_via_start_engine_with_future_models(self) -> None:
         fake = _FakeMsm()
-        with patch.dict("sys.modules", {"msm": fake}):
+        with (
+            patch.dict("sys.modules", {"msm": fake}),
+            patch("msm.bootstrap.get_runtime", side_effect=fake.get_runtime),
+        ):
             create_futures_markets_runtime()
 
         models = _model_names(fake.start_engine_calls[0]["models"])
@@ -83,6 +92,7 @@ class MsmRuntimeBootstrapTests(unittest.TestCase):
                 clear=False,
             ),
             patch.dict("sys.modules", {"msm": fake}),
+            patch("msm.bootstrap.get_runtime", side_effect=fake.get_runtime),
         ):
             create_spot_markets_runtime(timeout=15)
 
@@ -93,7 +103,10 @@ class MsmRuntimeBootstrapTests(unittest.TestCase):
     def test_existing_runtime_is_reused_without_a_second_start_engine(self) -> None:
         existing = object()
         fake = _FakeMsm(running_runtime=existing)
-        with patch.dict("sys.modules", {"msm": fake}):
+        with (
+            patch.dict("sys.modules", {"msm": fake}),
+            patch("msm.bootstrap.get_runtime", side_effect=fake.get_runtime),
+        ):
             runtime = create_spot_markets_runtime()
 
         # An already-initialized runtime must be reused, never re-bootstrapped with a
@@ -108,7 +121,10 @@ class RegisterBarsStorageRuntimeTests(unittest.TestCase):
 
         storage = trade_time_bars_storage("1d")
         fake = _FakeMsm()
-        with patch.dict("sys.modules", {"msm": fake}):
+        with (
+            patch.dict("sys.modules", {"msm": fake}),
+            patch("msm.bootstrap.get_runtime", side_effect=fake.get_runtime),
+        ):
             register_bars_storage_runtime([storage])
 
         self.assertEqual(len(fake.start_engine_calls), 1)

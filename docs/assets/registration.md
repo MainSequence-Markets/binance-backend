@@ -158,6 +158,10 @@ Top-N spot registration:
 ./.venv/bin/binance-connectors register-top-market-cap-assets --asset-class spot --top-n 100
 ```
 
+Top-N market-cap registration excludes stablecoin base symbols by default. The static exclusion list
+includes USDT, USDC, USDS, USD1, and USDE. Pass `--include-stablecoins` only when stablecoin bases
+should be part of the category.
+
 Single spot-pair registration:
 
 ```bash

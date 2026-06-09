@@ -10,7 +10,7 @@ The repository now has a split market-asset model:
   table.
 - Options still use legacy custom Main Sequence assets.
 
-For the full registration workflow, see [Asset Registration](asset_registration.md).
+For the full registration workflow, see [Asset Registration](registration.md).
 
 ## Spot Assets
 

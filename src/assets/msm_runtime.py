@@ -34,6 +34,7 @@ def _ensure_markets_engine(models: Sequence[Any], **schema_kwargs: Any) -> Any:
     """
 
     import msm
+    from msm.bootstrap import get_runtime
 
     requested_models = list(models)
     if not requested_models:
@@ -42,7 +43,9 @@ def _ensure_markets_engine(models: Sequence[Any], **schema_kwargs: Any) -> Any:
     try:
         # Reuse an already-attached runtime instead of re-running start_engine with a
         # different schema config (which would raise "already initialized ...").
-        return msm.get_runtime()
+        # `get_runtime` lives in `msm.bootstrap`; it is no longer re-exported as
+        # `msm.get_runtime` in ms-markets >= 0.0.44, so import it from there.
+        return get_runtime()
     except RuntimeError:
         pass
 
@@ -53,9 +56,16 @@ def _ensure_markets_engine(models: Sequence[Any], **schema_kwargs: Any) -> Any:
 def _spot_markets_models(*, include_categories: bool) -> list[Any]:
     from msm.api.assets import AssetCategoryMembership, CurrencySpot
 
+    # Deferred import avoids a cycle (binance_asset_characteristics imports this module at top).
+    from .binance_asset_characteristics import BinanceAssetCharacteristicsTable
+
     models: list[Any] = list(CurrencySpot.__required_tables__)
     if include_categories:
         models.extend(AssetCategoryMembership.__required_tables__)
+    # Attach the Binance asset-characteristics sidecar (ADR 0001). Spot registration writes it, and
+    # ms-markets >= 0.0.44 resolves a model's MetaTable from the *bound class* (set on attach), so the
+    # table must be attached here for its CRUD to resolve through the runtime context.
+    models.append(BinanceAssetCharacteristicsTable)
     return models
 
 
@@ -63,9 +73,12 @@ def _futures_markets_models(*, include_categories: bool) -> list[Any]:
     from msm.api.assets import AssetCategoryMembership
     from msm.api.derivatives import Future
 
+    from .binance_asset_characteristics import BinanceAssetCharacteristicsTable
+
     models: list[Any] = list(Future.__required_tables__)
     if include_categories:
         models.extend(AssetCategoryMembership.__required_tables__)
+    models.append(BinanceAssetCharacteristicsTable)
     return models
 
 

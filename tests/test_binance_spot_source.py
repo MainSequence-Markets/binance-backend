@@ -120,6 +120,44 @@ class BinanceSpotSourceTests(unittest.TestCase):
 
         self.assertEqual([symbol.symbol for symbol in selected], ["BTCUSDT", "ETHUSDT"])
 
+    def test_select_top_market_cap_spot_symbols_excludes_stablecoins_by_default(self) -> None:
+        symbols = load_binance_spot_symbols(
+            {
+                "symbols": [
+                    _raw_spot_symbol(
+                        "USDCUSDT",
+                        base_asset="USDC",
+                        quote_asset="USDT",
+                        permissions=["SPOT"],
+                    ),
+                    _raw_spot_symbol(
+                        "BTCUSDT",
+                        base_asset="BTC",
+                        quote_asset="USDT",
+                        permissions=["SPOT"],
+                    ),
+                ]
+            }
+        )
+
+        selected = select_top_market_cap_spot_symbols(
+            symbols,
+            quote_asset="USDT",
+            market_cap_rank_by_symbol={"USDC": 1, "BTC": 2},
+        )
+        selected_with_stables = select_top_market_cap_spot_symbols(
+            symbols,
+            quote_asset="USDT",
+            market_cap_rank_by_symbol={"USDC": 1, "BTC": 2},
+            exclude_stablecoins=False,
+        )
+
+        self.assertEqual([symbol.symbol for symbol in selected], ["BTCUSDT"])
+        self.assertEqual(
+            [symbol.symbol for symbol in selected_with_stables],
+            ["USDCUSDT", "BTCUSDT"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -36,7 +36,7 @@ class MarketCapCategoryTests(unittest.TestCase):
         with patch(
             "src.market_universe.resolve_top_market_cap_usdm_universe",
             return_value=universe,
-        ), patch(
+        ) as resolve_mock, patch(
             "src.market_universe.sync_top_market_cap_futures_asset_category",
         ) as sync_mock, patch(
             "src.categories.market_cap.resolve_registered_futures_assets_by_unique_identifier",
@@ -56,6 +56,12 @@ class MarketCapCategoryTests(unittest.TestCase):
                     )
                 )
 
+        resolve_mock.assert_called_once_with(
+            top_n=10,
+            quote_asset="USDT",
+            exclude_stablecoins=True,
+            force_refresh_market_cap_state=False,
+        )
         sync_mock.assert_not_called()
 
     def test_create_market_cap_category_replaces_category_with_registered_assets(self) -> None:
@@ -101,7 +107,7 @@ class MarketCapCategoryTests(unittest.TestCase):
         with patch(
             "src.market_universe.resolve_top_market_cap_usdm_universe",
             return_value=universe,
-        ), patch(
+        ) as resolve_mock, patch(
             "src.market_universe.sync_top_market_cap_futures_asset_category",
             return_value=category,
         ) as sync_mock, patch(
@@ -117,6 +123,12 @@ class MarketCapCategoryTests(unittest.TestCase):
                 emit=emitted_lines.append,
             )
 
+        resolve_mock.assert_called_once_with(
+            top_n=10,
+            quote_asset="USDT",
+            exclude_stablecoins=True,
+            force_refresh_market_cap_state=False,
+        )
         sync_mock.assert_called_once_with(
             top_n=10,
             asset_type="usdm-future",

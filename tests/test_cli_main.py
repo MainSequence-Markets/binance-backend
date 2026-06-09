@@ -27,6 +27,7 @@ class CliMainTests(unittest.TestCase):
         self.assertEqual(args.asset_class, SPOT_ASSET_CLASS)
         self.assertEqual(args.top_n, 100)
         self.assertEqual(args.quote_asset, "USDT")
+        self.assertTrue(args.exclude_stablecoins)
         self.assertFalse(args.attach_pricing_details)
         self.assertFalse(args.force_refresh_top_n_market_cap_state)
 
@@ -41,6 +42,7 @@ class CliMainTests(unittest.TestCase):
                     "100",
                     "--quote-asset",
                     "USDC",
+                    "--include-stablecoins",
                     "--attach-pricing-details",
                     "--force-refresh-top-n-market-cap-state",
                 ]
@@ -52,6 +54,7 @@ class CliMainTests(unittest.TestCase):
         self.assertEqual(request.asset_class, USDM_FUTURE_ASSET_CLASS)
         self.assertEqual(request.top_n, 100)
         self.assertEqual(request.quote_asset, "USDC")
+        self.assertFalse(request.exclude_stablecoins)
         self.assertTrue(request.attach_pricing_details)
         self.assertTrue(request.force_refresh_top_n_market_cap_state)
 
@@ -155,6 +158,7 @@ class CliMainTests(unittest.TestCase):
         self.assertEqual(args.asset_class, CATEGORY_USDM_FUTURE_ASSET_CLASS)
         self.assertEqual(args.top_n, 10)
         self.assertEqual(args.quote_asset, "USDT")
+        self.assertTrue(args.exclude_stablecoins)
         self.assertFalse(args.force_refresh_top_n_market_cap_state)
 
         with patch("src.cli.main.create_top_market_cap_asset_category") as run_mock:
@@ -168,6 +172,7 @@ class CliMainTests(unittest.TestCase):
                     "25",
                     "--quote-asset",
                     "USDC",
+                    "--include-stablecoins",
                     "--force-refresh-top-n-market-cap-state",
                 ]
             )
@@ -178,6 +183,7 @@ class CliMainTests(unittest.TestCase):
         self.assertEqual(request.asset_class, CATEGORY_USDM_FUTURE_ASSET_CLASS)
         self.assertEqual(request.top_n, 25)
         self.assertEqual(request.quote_asset, "USDC")
+        self.assertFalse(request.exclude_stablecoins)
         self.assertTrue(request.force_refresh_top_n_market_cap_state)
 
     def test_register_asset_entry_prepends_subcommand(self) -> None:

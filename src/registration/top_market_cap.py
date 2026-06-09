@@ -15,6 +15,7 @@ class TopMarketCapRegistrationRequest:
     asset_class: str = SPOT_ASSET_CLASS
     top_n: int = 100
     quote_asset: str = "USDT"
+    exclude_stablecoins: bool = True
     attach_pricing_details: bool = False
     force_refresh_top_n_market_cap_state: bool = False
 
@@ -43,6 +44,7 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
     selection = resolve_top_market_cap_spot_universe(
         top_n=request.top_n,
         quote_asset=request.quote_asset,
+        exclude_stablecoins=request.exclude_stablecoins,
         force_refresh_market_cap_state=request.force_refresh_top_n_market_cap_state,
     )
     selection = selection.selection
@@ -60,6 +62,7 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
             {
                 "asset_class": SPOT_ASSET_CLASS,
                 "requested_top_n": request.top_n,
+                "exclude_stablecoins": request.exclude_stablecoins,
                 "market_cap_source_refreshed": request.force_refresh_top_n_market_cap_state,
                 "asset_category_unique_identifier": category.unique_identifier,
                 "asset_category_uid": category.category_uid,
@@ -109,6 +112,7 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
         "Market-cap source refreshed: "
         f"{request.force_refresh_top_n_market_cap_state}"
     )
+    emit(f"Stablecoin base assets excluded: {request.exclude_stablecoins}")
     emit(f"Target asset category: {category_unique_identifier}")
     emit(
         f"Matched {request.quote_asset.upper()} spot pairs: "
@@ -135,6 +139,7 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
         {
             "asset_class": SPOT_ASSET_CLASS,
             "requested_top_n": request.top_n,
+            "exclude_stablecoins": request.exclude_stablecoins,
             "market_cap_source_refreshed": request.force_refresh_top_n_market_cap_state,
             "asset_category_unique_identifier": category_unique_identifier,
             "matched_base_assets": matched_base_assets,
@@ -166,7 +171,26 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
             ],
         },
     )
-    emit("Executing registration against MainSequence...")
+    emit(
+        "MainSequence SPOT sync to execute: "
+        f"create {len(registration_resolution.missing_currencies)} currencies, "
+        f"create {len(registration_resolution.missing_spot_pairs)} spot pairs, "
+        "refresh Binance asset characteristics, and replace "
+        f"{category_unique_identifier} memberships for {len(plan.spot_pairs)} "
+        "resolved spot pairs."
+    )
+    if (
+        not registration_resolution.missing_currencies
+        and not registration_resolution.missing_spot_pairs
+    ):
+        emit(
+            "No new SPOT assets are planned; continuing because Binance "
+            "sidecar metadata and AssetCategory membership are still synchronized."
+        )
+    emit(
+        "Syncing Binance SPOT assets, sidecar metadata, and AssetCategory "
+        "membership in MainSequence..."
+    )
     results = register_binance_spot_assets(
         plan=plan,
         attach_pricing_details=request.attach_pricing_details,
@@ -185,6 +209,7 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
         {
             "asset_class": SPOT_ASSET_CLASS,
             "requested_top_n": request.top_n,
+            "exclude_stablecoins": request.exclude_stablecoins,
             "market_cap_source_refreshed": request.force_refresh_top_n_market_cap_state,
             "asset_category_unique_identifier": category.unique_identifier,
             "asset_category_uid": category.category_uid,
@@ -242,6 +267,7 @@ def _run_usdm_future_registration(
     universe = resolve_top_market_cap_usdm_universe(
         top_n=request.top_n,
         quote_asset=request.quote_asset,
+        exclude_stablecoins=request.exclude_stablecoins,
         force_refresh_market_cap_state=request.force_refresh_top_n_market_cap_state,
     )
     selection = universe.selection
@@ -267,6 +293,7 @@ def _run_usdm_future_registration(
             {
                 "asset_class": USDM_FUTURE_ASSET_CLASS,
                 "requested_top_n": request.top_n,
+                "exclude_stablecoins": request.exclude_stablecoins,
                 "market_cap_source_refreshed": request.force_refresh_top_n_market_cap_state,
                 "asset_category_unique_identifier": category.unique_identifier,
                 "asset_category_uid": category.category_uid,
@@ -333,6 +360,7 @@ def _run_usdm_future_registration(
         "Market-cap source refreshed: "
         f"{request.force_refresh_top_n_market_cap_state}"
     )
+    emit(f"Stablecoin base assets excluded: {request.exclude_stablecoins}")
     emit(f"Target asset category: {category_unique_identifier}")
     emit(
         f"Matched {request.quote_asset.upper()} top-market-cap spot pairs: "
@@ -368,6 +396,7 @@ def _run_usdm_future_registration(
         {
             "asset_class": USDM_FUTURE_ASSET_CLASS,
             "requested_top_n": request.top_n,
+            "exclude_stablecoins": request.exclude_stablecoins,
             "market_cap_source_refreshed": request.force_refresh_top_n_market_cap_state,
             "asset_category_unique_identifier": category_unique_identifier,
             "matched_top_market_cap_spot_pairs": matched_spot_pairs,
@@ -416,7 +445,30 @@ def _run_usdm_future_registration(
             ],
         },
     )
-    emit("Executing registration against MainSequence...")
+    emit(
+        "MainSequence USDM futures sync to execute: "
+        "create "
+        f"{len(registration_resolution.missing_currency_unique_identifiers)} "
+        "currency references, "
+        f"create {len(registration_resolution.missing_indexes)} underlying indexes, "
+        f"create {len(registration_resolution.missing_futures)} perpetuals, "
+        "and replace "
+        f"{category_unique_identifier} memberships for {len(plan.perpetuals)} "
+        "resolved perpetuals."
+    )
+    if (
+        not registration_resolution.missing_currency_unique_identifiers
+        and not registration_resolution.missing_indexes
+        and not registration_resolution.missing_futures
+    ):
+        emit(
+            "No new USDM futures assets are planned; continuing because "
+            "AssetCategory membership is still synchronized."
+        )
+    emit(
+        "Syncing Binance USDM futures assets, indexes, and AssetCategory "
+        "membership in MainSequence..."
+    )
     results = register_binance_futures_assets(
         plan,
         attach_pricing_details=request.attach_pricing_details,
@@ -436,6 +488,7 @@ def _run_usdm_future_registration(
         {
             "asset_class": USDM_FUTURE_ASSET_CLASS,
             "requested_top_n": request.top_n,
+            "exclude_stablecoins": request.exclude_stablecoins,
             "market_cap_source_refreshed": request.force_refresh_top_n_market_cap_state,
             "asset_category_unique_identifier": category.unique_identifier,
             "asset_category_uid": category.category_uid,

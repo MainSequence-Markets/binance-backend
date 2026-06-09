@@ -19,6 +19,7 @@ class TopMarketCapAssetCategoryRequest:
     asset_class: str = USDM_FUTURE_ASSET_CLASS
     top_n: int = 100
     quote_asset: str = "USDT"
+    exclude_stablecoins: bool = True
     force_refresh_top_n_market_cap_state: bool = False
 
 
@@ -65,6 +66,7 @@ def _run_usdm_future_market_cap_category_creation(
     universe = resolve_top_market_cap_usdm_universe(
         top_n=request.top_n,
         quote_asset=request.quote_asset,
+        exclude_stablecoins=request.exclude_stablecoins,
         force_refresh_market_cap_state=request.force_refresh_top_n_market_cap_state,
     )
     selection = universe.selection
@@ -87,6 +89,7 @@ def _run_usdm_future_market_cap_category_creation(
                 "asset_class": USDM_FUTURE_ASSET_CLASS,
                 "requested_top_n": request.top_n,
                 "quote_asset": request.quote_asset.upper(),
+                "exclude_stablecoins": request.exclude_stablecoins,
                 "market_cap_source_refreshed": request.force_refresh_top_n_market_cap_state,
                 "asset_category_unique_identifier": category.unique_identifier,
                 "asset_category_uid": category.category_uid,
@@ -126,6 +129,7 @@ def _run_usdm_future_market_cap_category_creation(
             "asset_class": USDM_FUTURE_ASSET_CLASS,
             "requested_top_n": request.top_n,
             "quote_asset": request.quote_asset.upper(),
+            "exclude_stablecoins": request.exclude_stablecoins,
             "market_cap_source_refreshed": request.force_refresh_top_n_market_cap_state,
             "asset_category_unique_identifier": category.unique_identifier,
             "asset_category_uid": category.category_uid,

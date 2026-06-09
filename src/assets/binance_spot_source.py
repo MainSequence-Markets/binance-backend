@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ..http_utils import fetch_json
 from ..settings import BINANCE_SPOT_EXCHANGE_INFO_URL
+from ..stablecoins import is_stablecoin_symbol
 
 
 class BinanceSpotSymbol(BaseModel):
@@ -82,6 +83,7 @@ def select_top_market_cap_spot_symbols(
     *,
     quote_asset: str,
     market_cap_rank_by_symbol: Mapping[str, int],
+    exclude_stablecoins: bool = True,
 ) -> list[BinanceSpotSymbol]:
     target_quote_asset = quote_asset.upper()
     normalized_rank = {
@@ -92,6 +94,10 @@ def select_top_market_cap_spot_symbols(
         for symbol in spot_symbols
         if symbol.quote_asset.upper() == target_quote_asset
         and symbol.base_asset.upper() in normalized_rank
+        and (
+            not exclude_stablecoins
+            or not is_stablecoin_symbol(symbol.base_asset)
+        )
     ]
     selected_symbols.sort(key=lambda symbol: normalized_rank[symbol.base_asset.upper()])
     return selected_symbols

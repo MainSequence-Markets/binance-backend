@@ -12,13 +12,7 @@ mainsequence project build_local_venv --path .
 uv sync
 ```
 
-The repository root now includes a commit-safe `.env.example`. Fill the local `.env` with your MainSequence tokens and any optional raw-file mirror or runtime overrides needed for your environment.
-
-If the Binance raw-file mirror uses MinIO or S3, sync the optional S3 client as well:
-
-```bash
-uv sync --extra s3
-```
+The repository root now includes a commit-safe `.env.example`. Fill the local `.env` with your MainSequence tokens and any optional raw-file mirror or runtime overrides needed for your environment. Native MinIO/S3 raw-file mirror support is part of the core package, so the standard `uv sync` install is sufficient.
 
 ## Before Any Live Validation
 
@@ -82,10 +76,12 @@ To refresh the market-cap state artifact from Binance before registration:
 - `binance-connectors register-top-market-cap-assets` reads the top-N market-cap universe from the persisted MainSequence Artifact when it exists; if it is missing, the helper rebuilds and persists it automatically. `--force-refresh-top-n-market-cap-state` still forces a fresh rebuild from Binance.
 - `binance-connectors register-top-market-cap-assets` queries MainSequence for the candidate asset `unique_identifier`s before registration and previews which assets already exist versus which ones will be created.
 - `binance-connectors register-top-market-cap-assets` refreshes the current top-N `AssetCategory` after each spot or USDM run. The maintained category names are quote-specific, for example `BINANCE__TOP_<N>_MCAP_SPOT__USDT` and `BINANCE__TOP_<N>_MCAP_USDM_FUTURE__USDT`.
+- Market-cap registration and market-cap category creation exclude stablecoin base symbols by default. The static exclusion list includes USDT, USDC, USDS, USD1, and USDE; pass `--include-stablecoins` to opt into stablecoin bases.
+- With the default stablecoin exclusion enabled, the resolver reads a wider market-cap snapshot before filtering so `--top-n 20` still targets the top 20 eligible non-stable symbols.
 - In `--asset-class usdm-future` mode, the script only registers trading Binance USDM perpetuals whose pairs are also present in the selected top-market-cap spot universe.
 - If the filtered top-N spot or futures universe is empty, `binance-connectors register-top-market-cap-assets` prints the empty preview and exits without attempting registration.
 - `binance-connectors create-asset-category market-cap --asset-class usdm-future` never registers assets. It resolves the trading Binance futures universe for the selected `top_n` and `quote_asset`, verifies that every expected MainSequence futures asset is already registered, and then replaces the category membership with that exact resolved set.
-- The category-only market-cap flow excludes the quote asset itself from the candidate top-N base universe. For example, `USDT` is removed before any `USDT`-quoted futures category is built.
+- The market-cap flows also exclude the quote asset itself from the candidate top-N base universe. For example, `USDT` is removed before any `USDT`-quoted category is built.
 - If even one expected futures asset is missing from MainSequence, `create-asset-category market-cap` fails before writing the category.
 - `binance-connectors register-asset` only builds a registration plan when the requested symbol is present in the relevant Binance exchange endpoint, so unavailable spot pairs or contracts fail before any MainSequence write call.
 - `binance-connectors register-asset` queries existing MainSequence assets by `unique_identifier`, compares the full planned payload fields against the persisted asset snapshot, and only creates payloads that are truly missing.
@@ -114,7 +110,7 @@ To refresh the market-cap state artifact from Binance before registration:
 - The sync script now defaults to `--asset-class both`, `--top-n 100`, `--start-date 2018-01-01`, and `--end-date <yesterday UTC>`. Use `--asset-class spot` or `--asset-class usdm-future` to limit the sync to one market family.
 - In no-symbol mode, the sync script uses the same `quote_asset`, market-cap artifact, and Binance exchange-info filtering rules as the shared top-N registration paths.
 - The Binance bar DataNodes read raw Binance Vision zip files and can be pointed at a local or remote raw-file mirror through `BINANCE_RAW_FILE_MIRROR_ROOT` so large files do not have to be re-downloaded from Binance for every workflow.
-- Native `s3://...` mirrors are supported through the optional `s3` extra and `BINANCE_RAW_FILE_S3_ENDPOINT_URL` for MinIO-style endpoint overrides.
+- Native `s3://...` mirrors are supported by the core package and `BINANCE_RAW_FILE_S3_ENDPOINT_URL` for MinIO-style endpoint overrides.
 - `BINANCE_RAW_FILE_SPOT_DATA_PATH` and `BINANCE_RAW_FILE_USDM_DATA_PATH` let the mirror use deployment-specific prefixes while the node logic keeps the same symbol/date conventions.
 - Those prefix overrides do not change the upstream Binance Vision download URL, which always stays on the canonical `data/spot/...` or `data/futures/um/...` path.
 - Set `BINANCE_RAW_FILE_PRINT_PROGRESS=true` to print raw-download progress directly to the terminal on `stderr`; the final JSON summary still stays on `stdout`.

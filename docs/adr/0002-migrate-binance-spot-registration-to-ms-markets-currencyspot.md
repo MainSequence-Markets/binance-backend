@@ -231,7 +231,7 @@ it.
   and the `BinanceAssetCharacteristics` 1:1 writer behavior.
 
 - [x] Update user-facing documentation after implementation.
-  Scope: update `docs/asset_registration.md`, `docs/markets.md`, and `README.md` so they describe
+  Scope: update `docs/assets/registration.md`, `docs/assets/markets.md`, and `README.md` so they describe
   the ms-markets spot path, the remaining legacy non-spot paths, and the
   `BinanceAssetCharacteristics` sidecar direction.
 

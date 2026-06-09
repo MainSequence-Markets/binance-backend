@@ -45,17 +45,6 @@ When a raw-file mirror is configured, the runtime mirror layout is now the canon
 
 The separate `scripts/sync_binance_raw_files.py` workflow uses the same relative-path planning so bulk raw-file ingestion can happen before any DataNode run. Set `BINANCE_RAW_FILE_ALLOW_PRIMARY_DOWNLOAD_ON_MISS=false` when you want DataNodes to fail fast on mirror misses instead of downloading from Binance Vision themselves.
 
-## Optional S3 Extra
+## S3 Support
 
-The project now exposes an optional `s3` extra in `pyproject.toml` that installs `boto3`.
-
-That extra exists so:
-
-- MinIO or S3-backed raw-file mirrors can be read through native `s3://...` roots
-- the base project install does not need to carry an S3 client when plain Binance Vision, local paths, or HTTP mirrors are sufficient
-
-Typical enablement:
-
-```bash
-uv sync --extra s3
-```
+S3 support is part of the core package. The standard `uv sync` install includes `boto3`, so MinIO or S3-backed raw-file mirrors can be read through native `s3://...` roots without enabling an extra.

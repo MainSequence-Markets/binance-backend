@@ -4,20 +4,20 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "binance-connectors"
-version = "0.1.15"
+version = "0.1.16"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "boto3>=1.42.78",
     "mainsequence",
-    "ms-markets>=0.0.39",
+    "ms-markets[portfolios]>=0.0.39",
     "pip>=26.0.1",
     "setuptools>=82.0.1",
 ]
 
 [project.optional-dependencies]
-s3 = [
-    "boto3>=1.42.78",
-]
+# Backward-compatible no-op: S3 support is part of the core package now.
+s3 = []
 
 [project.scripts]
 binance-connectors = "src.cli.main:main"

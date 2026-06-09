@@ -34,6 +34,9 @@ Register the top-N assets by market cap (also creates/syncs the market-cap categ
 ```
 register-top-market-cap-assets --asset-class spot --top-n 100 --quote-asset USDT
 ```
+Stablecoin base assets are excluded by default when resolving the market-cap universe. Pass
+`--include-stablecoins` only when the category should include symbols such as USDT, USDC, USDS,
+USD1, or USDE.
 
 ## Asset categories
 
@@ -43,6 +46,8 @@ The top-market-cap `AssetCategory` (`BINANCE__TOP_<N>_MCAP_<TYPE>__<QUOTE>`) is 
 ```
 create-asset-category market-cap --asset-class usdm-future --top-n 100 --quote-asset USDT
 ```
+The standalone category command uses the same stablecoin exclusion policy and also accepts
+`--include-stablecoins`.
 
 ## Bars (price DataNodes)
 

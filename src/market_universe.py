@@ -13,6 +13,7 @@ from .assets.binance_spot_source import (
     load_binance_spot_symbols,
 )
 from .extractors import MarketCapEntry, get_market_cap_entries
+from .stablecoins import STABLE_COINS_SYMBOLS, STABLECOIN_SYMBOLS, is_stablecoin_symbol
 
 TOP_MARKET_CAP_ASSET_CATEGORY_PREFIX = "BINANCE__TOP"
 
@@ -246,19 +247,51 @@ def market_cap_rank_by_symbol(market_cap_entries: list[MarketCapEntry]) -> dict[
     return {entry.symbol.upper(): entry.rank for entry in market_cap_entries}
 
 
+def _market_cap_source_limit(top_n: int, *, exclude_stablecoins: bool) -> int:
+    if top_n <= 0:
+        raise ValueError("top_n must be greater than 0")
+    if not exclude_stablecoins:
+        return top_n
+    return top_n + len(STABLE_COINS_SYMBOLS)
+
+
+def _eligible_market_cap_entries(
+    *,
+    market_cap_entries: list[MarketCapEntry],
+    quote_asset: str,
+    top_n: int | None,
+    exclude_stablecoins: bool,
+) -> list[MarketCapEntry]:
+    target_quote_asset = quote_asset.upper()
+    eligible: list[MarketCapEntry] = []
+    for entry in sorted(market_cap_entries, key=lambda item: item.rank):
+        symbol = entry.symbol.upper()
+        if symbol == target_quote_asset:
+            continue
+        if exclude_stablecoins and is_stablecoin_symbol(symbol):
+            continue
+        eligible.append(entry)
+        if top_n is not None and len(eligible) >= top_n:
+            break
+    return eligible
+
+
 def select_top_market_cap_spot_symbols(
     *,
     market_cap_entries: list[MarketCapEntry],
     quote_asset: str,
     spot_exchange_info: dict,
+    top_n: int | None = None,
+    exclude_stablecoins: bool = True,
 ) -> TopMarketCapSpotSelection:
     target_quote_asset = quote_asset.upper()
-    market_cap_rank = market_cap_rank_by_symbol(market_cap_entries)
-    eligible_market_cap_entries = [
-        entry
-        for entry in market_cap_entries
-        if entry.symbol.upper() != target_quote_asset
-    ]
+    eligible_market_cap_entries = _eligible_market_cap_entries(
+        market_cap_entries=market_cap_entries,
+        quote_asset=quote_asset,
+        top_n=top_n,
+        exclude_stablecoins=exclude_stablecoins,
+    )
+    market_cap_rank = market_cap_rank_by_symbol(eligible_market_cap_entries)
     spot_symbols = load_binance_spot_symbols(spot_exchange_info)
     selected_symbols = [
         symbol
@@ -287,13 +320,24 @@ def select_top_market_cap_usdm_perpetual_symbols(
     quote_asset: str,
     spot_exchange_info: dict,
     futures_exchange_info: dict,
+    top_n: int | None = None,
+    exclude_stablecoins: bool = True,
 ) -> TopMarketCapUsdmSelection:
     spot_selection = select_top_market_cap_spot_symbols(
         market_cap_entries=market_cap_entries,
         quote_asset=quote_asset,
         spot_exchange_info=spot_exchange_info,
+        top_n=top_n,
+        exclude_stablecoins=exclude_stablecoins,
     )
-    market_cap_rank = market_cap_rank_by_symbol(market_cap_entries)
+    market_cap_rank = market_cap_rank_by_symbol(
+        _eligible_market_cap_entries(
+            market_cap_entries=market_cap_entries,
+            quote_asset=quote_asset,
+            top_n=top_n,
+            exclude_stablecoins=exclude_stablecoins,
+        )
+    )
     target_quote_asset = quote_asset.upper()
 
     top_spot_pair_keys = {
@@ -332,9 +376,13 @@ def resolve_top_market_cap_spot_universe(
     top_n: int,
     quote_asset: str,
     force_refresh_market_cap_state: bool = False,
+    exclude_stablecoins: bool = True,
 ) -> ResolvedTopMarketCapSpotUniverse:
     market_cap_entries = get_market_cap_entries(
-        top_n=top_n,
+        top_n=_market_cap_source_limit(
+            top_n,
+            exclude_stablecoins=exclude_stablecoins,
+        ),
         force_refresh=force_refresh_market_cap_state,
     )
     spot_exchange_info = fetch_binance_spot_exchange_info()
@@ -342,6 +390,8 @@ def resolve_top_market_cap_spot_universe(
         market_cap_entries=market_cap_entries,
         quote_asset=quote_asset,
         spot_exchange_info=spot_exchange_info,
+        top_n=top_n,
+        exclude_stablecoins=exclude_stablecoins,
     )
     return ResolvedTopMarketCapSpotUniverse(
         market_cap_entries=market_cap_entries,
@@ -355,9 +405,13 @@ def resolve_top_market_cap_usdm_universe(
     top_n: int,
     quote_asset: str,
     force_refresh_market_cap_state: bool = False,
+    exclude_stablecoins: bool = True,
 ) -> ResolvedTopMarketCapUsdmUniverse:
     market_cap_entries = get_market_cap_entries(
-        top_n=top_n,
+        top_n=_market_cap_source_limit(
+            top_n,
+            exclude_stablecoins=exclude_stablecoins,
+        ),
         force_refresh=force_refresh_market_cap_state,
     )
     spot_exchange_info = fetch_binance_spot_exchange_info()
@@ -367,6 +421,8 @@ def resolve_top_market_cap_usdm_universe(
         quote_asset=quote_asset,
         spot_exchange_info=spot_exchange_info,
         futures_exchange_info=futures_exchange_info,
+        top_n=top_n,
+        exclude_stablecoins=exclude_stablecoins,
     )
     return ResolvedTopMarketCapUsdmUniverse(
         market_cap_entries=market_cap_entries,
@@ -381,10 +437,13 @@ __all__ = [
     "MarketsAssetCategorySyncResult",
     "ResolvedTopMarketCapSpotUniverse",
     "ResolvedTopMarketCapUsdmUniverse",
+    "STABLE_COINS_SYMBOLS",
+    "STABLECOIN_SYMBOLS",
     "TopMarketCapSpotSelection",
     "TopMarketCapUsdmSelection",
     "TOP_MARKET_CAP_ASSET_CATEGORY_PREFIX",
     "build_top_market_cap_asset_category_unique_identifier",
+    "is_stablecoin_symbol",
     "market_cap_rank_by_symbol",
     "resolve_top_market_cap_spot_universe",
     "resolve_top_market_cap_usdm_universe",

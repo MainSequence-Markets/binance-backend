@@ -6,7 +6,7 @@ The repository now contains a first-pass Binance bar DataNode module at `src/dat
 
 The node-support logic lives separately in `src/data_nodes/binance_bars_support.py` so the DataNode module stays focused on config models and `DataNode` classes.
 
-The table schema for each dataset is declared storage-first in `src/data_nodes/binance_bars_storage.py` (one `MarketsTimeIndexMetaTableMixin, MarketsBase` StorageTable per dataset), not inline on the node. See [ADR 0005](adr/0005-migrate-binance-bar-datanodes-to-storage-first-metatables.md) and the [DataNode migration plan](datanode_migration_plan.md).
+The table schema for each dataset is declared storage-first in `src/data_nodes/binance_bars_storage.py` (one `MarketsTimeIndexMetaTableMixin, MarketsBase` StorageTable per dataset), not inline on the node. See [ADR 0005](../adr/0005-migrate-binance-bar-datanodes-to-storage-first-metatables.md).
 
 Raw-file path planning and raw-file storage concerns now live separately in `src/binance_raw_locations.py` and `src/binance_raw_storage.py`. That split allows bulk Binance raw-file ingestion to run outside the DataNode path.
 
@@ -212,13 +212,7 @@ There is still one hard SDK boundary: `update()` must return a full DataFrame be
 
 The zip-boundary rule is intentional: raw Binance zip files are never processed partially. A run may end early with only a subset of assets or only a subset of completed zips for an asset, but every started zip is read fully before the node stops or raises.
 
-If the mirror root uses `s3://...`, enable the optional `s3` extra with:
-
-```bash
-uv sync --extra s3
-```
-
-That extra installs `boto3` only for deployments that actually need native S3 or MinIO access.
+Native `s3://...` mirrors are supported by the core package. The standard `uv sync` install includes the S3 client dependencies needed for S3 or MinIO access.
 
 ## Validation State
 

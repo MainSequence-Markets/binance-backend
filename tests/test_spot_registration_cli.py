@@ -262,7 +262,7 @@ class SpotRegistrationCliTests(unittest.TestCase):
                         missing_market_cap_symbols=[],
                     )
                 ),
-            ),
+            ) as resolve_mock,
             patch(
                 "src.assets.build_spot_registration_plan_for_symbols",
                 return_value=plan,
@@ -301,9 +301,16 @@ class SpotRegistrationCliTests(unittest.TestCase):
                 emit=emitted_lines.append,
             )
 
+        resolve_mock.assert_called_once_with(
+            top_n=1,
+            quote_asset="USDT",
+            exclude_stablecoins=True,
+            force_refresh_market_cap_state=False,
+        )
         json_payloads = [json.loads(line) for line in emitted_lines if line.startswith("{")]
         planned_payload = json_payloads[1]
         result_payload = json_payloads[2]
+        self.assertTrue(planned_payload["exclude_stablecoins"])
         self.assertEqual(
             planned_payload["spot_pairs_to_create"],
             [

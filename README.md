@@ -23,16 +23,17 @@ StorageTable (`src/data_nodes/binance_bars_storage.py`) rather than inline on th
 Project documentation lives under `docs/`:
 
 - `docs/index.md`: project overview and current scope
-- `docs/agents.md`: agent contract files and repo-local skill entrypoint
-- `docs/project_structure.md`: repository layout and major code paths
-- `docs/settings.md`: shared settings and constant conventions
-- `docs/asset_registration.md`: migrated spot/futures registration, remaining legacy paths, and persisted asset metadata
-- `docs/markets.md`: Binance asset identity rules and the current split between migrated ms-markets paths and legacy options
-- `docs/instruments.md`: pricing configuration details
-- `docs/data_nodes.md`: current DataNode implementation, supported asset metadata, and raw-file mirror workflow
+- `docs/project/structure.md`: repository layout and major code paths
+- `docs/project/settings.md`: shared settings and constant conventions
+- `docs/assets/registration.md`: migrated spot/futures registration, remaining legacy paths, and persisted asset metadata
+- `docs/assets/markets.md`: Binance asset identity rules and the current split between migrated ms-markets paths and legacy options
+- `docs/assets/instruments.md`: pricing configuration details
+- `docs/accounts/index.md`: Binance account registration and holdings snapshots
+- `docs/data_nodes/index.md`: current DataNode implementation, supported asset metadata, and raw-file mirror workflow
+- `docs/portfolios/index.md`: market-cap portfolio workflow and portfolio task notes
+- `docs/operations/index.md`: local setup and validation workflow
+- `docs/operations/cli.md`: CLI reference
 - `docs/adr/index.md`: architecture decision records
-- `docs/dashboards.md`: dashboard status and release expectations
-- `docs/operations.md`: local setup and validation workflow
 - `docs/SUMMARY.md`: docs table of contents
 
 ## Quickstart

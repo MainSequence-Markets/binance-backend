@@ -73,6 +73,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Quote asset used to restrict both spot pairs and USDM futures pairs.",
     )
     register_parser.add_argument(
+        "--include-stablecoins",
+        dest="exclude_stablecoins",
+        action="store_false",
+        default=True,
+        help="Include stablecoin base assets in the selected market-cap universe.",
+    )
+    register_parser.add_argument(
         "--attach-pricing-details",
         action="store_true",
         help="Attach the connector-owned pricing configuration after asset creation.",
@@ -153,6 +160,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Quote asset used to build the futures universe and category identity.",
     )
     market_cap_category_parser.add_argument(
+        "--include-stablecoins",
+        dest="exclude_stablecoins",
+        action="store_false",
+        default=True,
+        help="Include stablecoin base assets in the selected market-cap universe.",
+    )
+    market_cap_category_parser.add_argument(
         "--force-refresh-top-n-market-cap-state",
         action="store_true",
         help=(
@@ -160,7 +174,9 @@ def build_parser() -> argparse.ArgumentParser:
             "artifact before category creation."
         ),
     )
-    market_cap_category_parser.set_defaults(handler=_run_create_market_cap_asset_category)
+    market_cap_category_parser.set_defaults(
+        handler=_run_create_market_cap_asset_category
+    )
 
     bars_parser = subparsers.add_parser(
         "run-bars-datanode",
@@ -216,7 +232,9 @@ def build_parser() -> argparse.ArgumentParser:
         "account",
         help="Register Binance accounts and snapshot their holdings into ms-markets.",
     )
-    account_subparsers = account_parser.add_subparsers(dest="account_command", required=True)
+    account_subparsers = account_parser.add_subparsers(
+        dest="account_command", required=True
+    )
 
     account_register_parser = account_subparsers.add_parser(
         "register",
@@ -254,7 +272,9 @@ def build_parser() -> argparse.ArgumentParser:
         "portfolio",
         help="Build market-cap portfolios from Binance asset categories (ADR 0008).",
     )
-    portfolio_subparsers = portfolio_parser.add_subparsers(dest="portfolio_command", required=True)
+    portfolio_subparsers = portfolio_parser.add_subparsers(
+        dest="portfolio_command", required=True
+    )
 
     portfolio_market_cap_parser = portfolio_subparsers.add_parser(
         "market-cap",
@@ -305,6 +325,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Bar cadence for prices and the market-cap series (default: 1d).",
     )
     portfolio_mkcap_parser.add_argument(
+        "--include-stablecoins",
+        dest="exclude_stablecoins",
+        action="store_false",
+        default=True,
+        help="Include stablecoin base assets when creating the market-cap category.",
+    )
+    portfolio_mkcap_parser.add_argument(
         "--refresh",
         action="store_true",
         help="Force re-running top-N registration even if the category already exists.",
@@ -315,7 +342,9 @@ def build_parser() -> argparse.ArgumentParser:
         "migrations",
         help="Project migration helpers (scoped, named revisions).",
     )
-    migrations_subparsers = migrations_parser.add_subparsers(dest="migrations_command", required=True)
+    migrations_subparsers = migrations_parser.add_subparsers(
+        dest="migrations_command", required=True
+    )
 
     migrations_revision_parser = migrations_subparsers.add_parser(
         "revision",
@@ -354,6 +383,7 @@ def _run_register_top_market_cap_assets(args: argparse.Namespace) -> int:
         asset_class=args.asset_class,
         top_n=args.top_n,
         quote_asset=args.quote_asset,
+        exclude_stablecoins=args.exclude_stablecoins,
         attach_pricing_details=args.attach_pricing_details,
         force_refresh_top_n_market_cap_state=args.force_refresh_top_n_market_cap_state,
     )
@@ -382,6 +412,7 @@ def _run_create_market_cap_asset_category(args: argparse.Namespace) -> int:
         asset_class=args.asset_class,
         top_n=args.top_n,
         quote_asset=args.quote_asset,
+        exclude_stablecoins=args.exclude_stablecoins,
         force_refresh_top_n_market_cap_state=args.force_refresh_top_n_market_cap_state,
     )
     try:
@@ -444,8 +475,9 @@ def _run_create_market_cap_portfolio(args: argparse.Namespace) -> int:
             args.asset_category_unique_identifier,
             frequency_id=args.frequency_id,
             num_top_assets=args.num_top_assets,
+            emit=print,
         )
-    except ValueError as exc:
+    except (RuntimeError, ValueError) as exc:
         raise CliError(str(exc), exit_code=2) from exc
 
     print(
@@ -462,7 +494,9 @@ def _run_portfolio_mkcap(args: argparse.Namespace) -> int:
 
     match = re.fullmatch(r"top_?(\d+)", str(args.spec).strip().lower())
     if not match:
-        raise CliError(f"Invalid spec {args.spec!r}; expected top_<N>, e.g. top_50.", exit_code=2)
+        raise CliError(
+            f"Invalid spec {args.spec!r}; expected top_<N>, e.g. top_50.", exit_code=2
+        )
     top_n = int(match.group(1))
 
     try:
@@ -471,9 +505,11 @@ def _run_portfolio_mkcap(args: argparse.Namespace) -> int:
             top_n=top_n,
             quote_asset=args.quote_asset,
             frequency_id=args.frequency_id,
+            exclude_stablecoins=args.exclude_stablecoins,
             refresh=args.refresh,
+            emit=print,
         )
-    except ValueError as exc:
+    except (RuntimeError, ValueError) as exc:
         raise CliError(str(exc), exit_code=2) from exc
 
     print(

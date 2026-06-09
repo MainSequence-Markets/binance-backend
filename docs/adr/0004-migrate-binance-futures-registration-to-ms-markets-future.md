@@ -427,7 +427,7 @@ The local registration migration is complete except for authenticated platform v
   `BinanceAssetCharacteristics` futures writer behavior.
 
 - [x] Update user-facing documentation after implementation.
-  Scope: update `docs/asset_registration.md`, `docs/markets.md`, and `README.md` so they describe
+  Scope: update `docs/assets/registration.md`, `docs/assets/markets.md`, and `README.md` so they describe
   the ms-markets futures path, the new underlying index registration model, and the remaining
   legacy non-futures paths.
 

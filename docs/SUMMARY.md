@@ -1,18 +1,24 @@
 # Documentation Summary
 
 - [Home](index.md)
-- [Agents](agents.md)
-- [Project Structure](project_structure.md)
-- [Settings](settings.md)
-- [Asset Registration](asset_registration.md)
-- [CLI Reference](cli.md)
-- [Markets](markets.md)
-- [Instruments](instruments.md)
-- [DataNodes](data_nodes.md)
+- Project
+  - [Project Structure](project/structure.md)
+  - [Settings](project/settings.md)
+- Assets
+  - [Asset Registration](assets/registration.md)
+  - [Markets](assets/markets.md)
+  - [Instruments](assets/instruments.md)
+- [Accounts](accounts/index.md)
+- [DataNodes](data_nodes/index.md)
+- Portfolios
+  - [Overview](portfolios/index.md)
+  - [Account Valuation Resolver](portfolios/binance_account_valuation_resolver.md)
+  - [Market-Cap Interpolated Prices Graph](portfolios/market_cap_interpolated_prices_graph.md)
+- Operations
+  - [Operations](operations/index.md)
+  - [CLI Reference](operations/cli.md)
 - [Architecture Decisions](adr/index.md)
   - [ADR 0001: Binance Asset Characteristics SimpleTable](adr/0001-binance-asset-characteristics-simple-table.md)
   - [ADR 0002: Binance Spot Registration To ms-markets CurrencySpot](adr/0002-migrate-binance-spot-registration-to-ms-markets-currencyspot.md)
   - [ADR 0003: Binance Spot DataNodes To ms-markets Asset-Indexed DataNodes](adr/0003-migrate-binance-spot-datanodes-to-binanceassetcharacteristics.md)
   - [ADR 0004: Binance Futures Registration To ms-markets Future And Index](adr/0004-migrate-binance-futures-registration-to-ms-markets-future.md)
-- [Dashboards](dashboards.md)
-- [Operations](operations.md)

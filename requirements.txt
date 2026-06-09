@@ -13,6 +13,12 @@ annotated-types==0.7.0
     # via pydantic
 anyio==4.13.0
     # via starlette
+boto3==1.43.25
+    # via binance-connectors
+botocore==1.43.25
+    # via
+    #   boto3
+    #   s3transfer
 cachetools==7.1.4
     # via
     #   mainsequence
@@ -32,6 +38,8 @@ colorama==0.4.6 ; sys_platform == 'win32'
     #   typer
 concurrent-log-handler==0.9.29
     # via mainsequence
+exchange-calendars==4.13.2
+    # via pandas-market-calendars
 fastapi==0.136.3
     # via ms-markets
 googleapis-common-protos==1.75.0
@@ -48,7 +56,17 @@ idna==3.18
     # via
     #   anyio
     #   requests
-mainsequence==4.3.14
+jmespath==1.1.0
+    # via
+    #   boto3
+    #   botocore
+joblib==1.5.3
+    # via
+    #   ms-markets
+    #   scikit-learn
+korean-lunar-calendar==0.3.1
+    # via exchange-calendars
+mainsequence==4.3.18
     # via
     #   binance-connectors
     #   ms-markets
@@ -60,13 +78,18 @@ markupsafe==3.0.3
     # via mako
 mdurl==0.1.2
     # via markdown-it-py
-ms-markets==0.0.44
+ms-markets==0.0.48
     # via binance-connectors
+narwhals==2.22.1
+    # via scikit-learn
 numpy==2.4.6
     # via
+    #   exchange-calendars
     #   mainsequence
     #   ms-markets
     #   pandas
+    #   scikit-learn
+    #   scipy
 opentelemetry-api==1.42.1
     # via
     #   mainsequence
@@ -98,8 +121,12 @@ opentelemetry-semantic-conventions==0.63b1
     # via opentelemetry-sdk
 pandas==3.0.3
     # via
+    #   exchange-calendars
     #   mainsequence
     #   ms-markets
+    #   pandas-market-calendars
+pandas-market-calendars==5.4.0
+    # via ms-markets
 pip==26.1.2
     # via
     #   binance-connectors
@@ -125,8 +152,12 @@ pydantic-core==2.46.4
     # via pydantic
 pygments==2.20.0
     # via rich
+pyluach==2.3.0
+    # via exchange-calendars
 python-dateutil==2.9.0.post0
-    # via pandas
+    # via
+    #   botocore
+    #   pandas
 pytz==2026.2
     # via
     #   mainsequence
@@ -144,6 +175,12 @@ requests==2.34.2
     #   opentelemetry-exporter-otlp-proto-http
 rich==15.0.0
     # via typer
+s3transfer==0.18.0
+    # via boto3
+scikit-learn==1.9.0
+    # via ms-markets
+scipy==1.17.1
+    # via scikit-learn
 setuptools==82.0.1
     # via binance-connectors
 shellingham==1.5.4
@@ -159,8 +196,14 @@ starlette==1.2.1
     # via fastapi
 structlog==26.1.0
     # via mainsequence
+threadpoolctl==3.6.0
+    # via scikit-learn
+toolz==1.1.0
+    # via exchange-calendars
 tqdm==4.68.1
-    # via mainsequence
+    # via
+    #   mainsequence
+    #   ms-markets
 typer==0.26.7
     # via mainsequence
 typing-extensions==4.15.0
@@ -183,10 +226,13 @@ typing-inspection==0.4.2
     # via
     #   fastapi
     #   pydantic
-tzdata==2026.2 ; sys_platform == 'emscripten' or sys_platform == 'win32'
-    # via pandas
+tzdata==2026.2
+    # via
+    #   exchange-calendars
+    #   pandas
 urllib3==2.7.0
     # via
+    #   botocore
     #   mainsequence
     #   requests
 uvicorn==0.49.0

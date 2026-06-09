@@ -87,21 +87,95 @@ Example workflows should stay chainable. The reusable portfolio example exposes
 other examples can pass a superset model list and avoid starting a second
 incompatible runtime.
 
-Configured interpolation storage is dynamic and must stay out of static runtime
-model lists. For the equal-weight portfolio example, run:
+The equal-weight example uses contributed `InterpolatedPrices`, whose output
+storage is a dynamic `PlatformTimeIndexMetaTable` keyed from the source
+`TimeIndexMetaTable` UID and cadence. That schema preparation belongs to
+`msm_portfolios.contrib.prices`; it is not portfolio core registration and it
+does not mean `PortfoliosDataNode` may construct prices internally. For the
+example, prepare that interpolation storage before the normal run:
 
 ```bash
 python examples/msm_portfolios/portfolio_equal_weights_prepare_schema.py
 python examples/msm_portfolios/portfolio_equal_weights_run.py
 ```
 
-The preparation step derives the configured interpolation table from the
-registered source price storage hash and cadence, creates/applies the dynamic
-Alembic revision if needed, and verifies the `TimeIndexMetaTable`. If an older
-registered source storage row is missing cadence metadata, the preparation step
-may patch only that source metadata to the model-declared cadence before
-deriving the dynamic table. Normal runtime code then attaches only static models
-and fails clearly if the dynamic table has not been prepared.
+The preparation step derives only the contributed interpolation output table,
+creates/applies its dynamic Alembic revision if needed, and verifies the
+`TimeIndexMetaTable`. Normal runtime code still builds the graph explicitly as
+source price node -> interpolation node -> signal node -> portfolio node. If
+the backend dependency tree was created by an older graph, run the top-level
+portfolio node once with `refresh_dependency_tree=True`, or call
+`set_relation_tree(force_rebuild=True)` during setup, so stale backend edges are
+cleared before dependency execution.
+
+Portfolio construction must consume prices through an explicit dependency:
+
+```text
+source price DataNode -> InterpolatedPrices -> SignalWeights -> PortfoliosDataNode
+```
+
+`PortfoliosDataNode` must not construct `InterpolatedPrices` from
+`AssetsConfiguration`/`PricesConfiguration`. If persistent interpolation is
+needed, prepare or attach the interpolation node first and pass it as
+`PortfolioBuildConfiguration.price_source_instance`. Keep any local price
+alignment inside portfolio calculation as a temporary calculation step only.
+
+Current portfolio build contract:
+
+```text
+PortfolioBuildConfiguration
+  price_source_instance     DataNode | APIDataNode
+  price_column              close | open | vwap | ...
+  price_alignment_policy    PriceAlignmentPolicy
+  portfolio_prices_frequency
+  execution_configuration
+  backtesting_weights_configuration
+```
+
+Rules:
+
+- `PortfolioBuildConfiguration` must not contain `assets_configuration`.
+- `price_source_instance` is the recoverable upstream price dependency. It may
+  be `InterpolatedPrices`, another compatible DataNode, or an `APIDataNode`
+  built from a registered TimeIndexMetaTable UID.
+- `InterpolatedPricesConfig` accepts either `source_price_instance` or
+  `source_time_index_meta_table_uid`. Use the instance path when the raw/source
+  price node is already in the graph; use the UID path only to attach an
+  already registered compatible source table through `APIDataNode`.
+- `InterpolatedPrices.dependencies()` must expose the resolved source price
+  object in both cases.
+- Persistent interpolation belongs to `msm_portfolios.contrib.prices`, not to
+  `PortfoliosDataNode`.
+- `PortfoliosDataNode.dependencies()` must expose both `signal_weights` and
+  `price_source`.
+- The authoritative portfolio universe is the signal output frame. A signal
+  `get_asset_list()` is preflight/context only.
+- Required priced assets are derived from signal output, previous portfolio
+  weights that still need valuation or liquidation, and any explicit portfolio
+  value override asset.
+- Price sources may contain extra assets; portfolio calculation filters to the
+  required signal universe.
+- Missing required price assets must be logged with the price source, date
+  range, price column, and policy. Strict policy fails; permissive policy logs
+  and continues when the downstream calculation can still produce a usable
+  frame.
+- Local reindex/forward-fill inside `PortfoliosDataNode` is only calculation
+  alignment. It must not create persistent storage or hide a price DataNode.
+
+Contributed signal rules:
+
+- `FixedWeightsConfig` must not require asset/price configuration for portfolio
+  core behavior.
+- External weights and market-cap signals must receive their asset universe or
+  market-data dependencies explicitly.
+- ETF replication must expose both basket and ETF price sources explicitly.
+- Intraday trend must receive its price source explicitly.
+- Contributed signals must not call `get_interpolated_prices_timeseries(...)`
+  internally.
+
+The legacy `get_interpolated_prices_timeseries(...)` helper may remain as a
+non-core transition/helper path in the contributed price package. Do not use it
+from portfolio core or contributed signals.
 
 ## Write Pattern
 
@@ -153,6 +227,14 @@ portfolio composition source and valuation time instead of hiding that policy in
 the account target-position table.
 
 ## Validation
+
+For explicit portfolio price-source changes, run:
+
+```bash
+uv run --extra portfolios --extra dev ruff check src/msm_portfolios/configuration.py src/msm_portfolios/data_nodes/portfolios src/msm_portfolios/contrib/signals examples/msm_portfolios tests/msm_portfolios/data_nodes/test_portfolio_contracts.py
+uv run --extra portfolios --extra dev pytest tests/msm_portfolios/data_nodes/test_portfolio_contracts.py tests/msm_portfolios/examples/test_equal_weight_portfolio_schema.py tests/msm_portfolios/configuration/test_prices_configuration.py
+uv run --extra portfolios --extra dev mkdocs build --strict --site-dir /private/tmp/msmarkets-docs-site
+```
 
 For portfolio target-position changes, run:
 

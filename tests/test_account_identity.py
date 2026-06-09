@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sys
+import types
 import unittest
 
 from src.account import (
@@ -169,6 +171,37 @@ class SignedClientAndParsingTests(unittest.TestCase):
         )
         self.assertEqual(stripped, {"canTrade": True})
 
+    def test_read_account_defaults_key_and_secret_from_platform_secrets(self) -> None:
+        from unittest.mock import patch
+
+        from src.account import api_key_fingerprint, services
+        from src.settings import BINANCE_API_KEY_SECRET_NAME, BINANCE_API_SECRET_SECRET_NAME
+
+        calls: dict[str, object] = {}
+        store = {
+            BINANCE_API_KEY_SECRET_NAME: "KEY123",
+            BINANCE_API_SECRET_SECRET_NAME: "SECRET123",
+        }
+
+        def _signed_get(**kwargs):
+            calls.update(kwargs)
+            return {
+                "canTrade": True,
+                "balances": [{"asset": "USDT", "free": "1.0", "locked": "2.0"}],
+            }
+
+        with patch.object(services, "_signed_get", side_effect=_signed_get):
+            snapshot = services.read_binance_account(
+                account_family="spot",
+                secret_lookup=store.get,
+                now_ms=123,
+            )
+
+        self.assertEqual(calls["api_key"], "KEY123")
+        self.assertEqual(calls["api_secret"], "SECRET123")
+        self.assertEqual(snapshot.api_key_fingerprint, api_key_fingerprint("KEY123"))
+        self.assertEqual(snapshot.balances, [{"asset": "USDT", "quantity": 3.0}])
+
     def test_secret_resolves_per_fingerprint_then_shared_then_errors(self) -> None:
         from src.account import api_key_fingerprint, services
         from src.settings import BINANCE_API_SECRET_SECRET_NAME
@@ -220,7 +253,7 @@ class ApiKeyResolutionTests(unittest.TestCase):
         self.assertEqual(resolve_api_keys(["A", "B"], secret_lookup=_boom), ["A", "B"])
 
     def test_falls_back_to_platform_secret_when_no_keys_given(self) -> None:
-        from src.account.services import resolve_api_keys
+        from src.account.services import resolve_api_key, resolve_api_keys
         from src.settings import BINANCE_API_KEY_SECRET_NAME
 
         seen: dict[str, str] = {}
@@ -231,6 +264,7 @@ class ApiKeyResolutionTests(unittest.TestCase):
 
         self.assertEqual(resolve_api_keys(None, secret_lookup=_lookup), ["SECRETKEY"])
         self.assertEqual(resolve_api_keys([], secret_lookup=_lookup), ["SECRETKEY"])
+        self.assertEqual(resolve_api_key(secret_lookup=_lookup), "SECRETKEY")
         # resolved by the canonical secret name, not an env var
         self.assertEqual(seen["name"], BINANCE_API_KEY_SECRET_NAME)
 
@@ -250,6 +284,141 @@ class ApiKeyResolutionTests(unittest.TestCase):
         # whitespace-only flag is dropped, then the secret store is empty -> error
         with self.assertRaises(ValueError):
             resolve_api_keys(["   "], secret_lookup=lambda n: None)
+
+
+class AccountRegistrationServiceTests(unittest.TestCase):
+    def test_detail_upsert_uses_runtime_repository_context(self) -> None:
+        from unittest.mock import patch
+
+        from src.account import services
+        from src.settings import BINANCE_API_KEY_SECRET_NAME, BINANCE_API_SECRET_SECRET_NAME
+
+        calls: dict[str, object] = {}
+        runtime_context = object()
+        runtime = types.SimpleNamespace(context=runtime_context)
+
+        msm_module = types.ModuleType("msm")
+        msm_module.__path__ = []
+        msm_api_module = types.ModuleType("msm.api")
+        msm_api_module.__path__ = []
+        msm_accounts_module = types.ModuleType("msm.api.accounts")
+
+        class FakeAccount:
+            @staticmethod
+            def upsert(**kwargs):
+                calls["account_upsert"] = kwargs
+                return types.SimpleNamespace(uid="account-uid")
+
+        class FakeAccountHoldingsSet:
+            @staticmethod
+            def upsert(**kwargs):
+                calls["holdings_set_upsert"] = kwargs
+                return types.SimpleNamespace(uid="holdings-set-uid")
+
+        msm_accounts_module.Account = FakeAccount
+        msm_accounts_module.AccountHoldingsSet = FakeAccountHoldingsSet
+
+        msm_api_base_module = types.ModuleType("msm.api.base")
+        msm_api_base_module.operation_result_rows = lambda result: result.get("rows", [])
+
+        msm_data_nodes_module = types.ModuleType("msm.data_nodes")
+        msm_data_nodes_module.__path__ = []
+        msm_data_nodes_accounts_module = types.ModuleType("msm.data_nodes.accounts")
+
+        class FakeAccountHoldings:
+            @staticmethod
+            def default_config():
+                return {}
+
+        msm_data_nodes_accounts_module.AccountHoldings = FakeAccountHoldings
+
+        msm_repositories_module = types.ModuleType("msm.repositories")
+        msm_repositories_module.__path__ = []
+        msm_repositories_crud_module = types.ModuleType("msm.repositories.crud")
+
+        def fake_upsert_model(context, *, model, values, conflict_columns):
+            calls["upsert_context"] = context
+            calls["upsert_model"] = model
+            calls["upsert_values"] = values
+            calls["upsert_conflict_columns"] = conflict_columns
+            return {"rows": []}
+
+        msm_repositories_crud_module.upsert_model = fake_upsert_model
+
+        msm_services_module = types.ModuleType("msm.services")
+        msm_services_module.build_account_holdings_frame = lambda **kwargs: kwargs
+
+        src_assets_module = types.ModuleType("src.assets")
+        src_assets_module.__path__ = []
+        src_assets_runtime_module = types.ModuleType("src.assets.msm_runtime")
+
+        def fake_create_spot_markets_runtime(**kwargs):
+            calls["spot_runtime_kwargs"] = kwargs
+            return runtime
+
+        def fake_create_futures_markets_runtime(**kwargs):
+            calls["futures_runtime_kwargs"] = kwargs
+            return runtime
+
+        src_assets_runtime_module.create_spot_markets_runtime = fake_create_spot_markets_runtime
+        src_assets_runtime_module.create_futures_markets_runtime = fake_create_futures_markets_runtime
+
+        fake_modules = {
+            "msm": msm_module,
+            "msm.api": msm_api_module,
+            "msm.api.accounts": msm_accounts_module,
+            "msm.api.base": msm_api_base_module,
+            "msm.data_nodes": msm_data_nodes_module,
+            "msm.data_nodes.accounts": msm_data_nodes_accounts_module,
+            "msm.repositories": msm_repositories_module,
+            "msm.repositories.crud": msm_repositories_crud_module,
+            "msm.services": msm_services_module,
+            "src.assets": src_assets_module,
+            "src.assets.msm_runtime": src_assets_runtime_module,
+        }
+        store = {
+            BINANCE_API_KEY_SECRET_NAME: "KEY123",
+            BINANCE_API_SECRET_SECRET_NAME: "SECRET123",
+        }
+        snapshot = services.BinanceAccountSnapshot(
+            account_family="spot",
+            api_key_fingerprint="fingerprint",
+            balances=[],
+            raw_payload={"canTrade": True},
+        )
+
+        class FakeDetailModel:
+            __metatable_identifier__ = "FakeDetailModel"
+
+        fake_detail_model = FakeDetailModel
+
+        with (
+            patch.dict(sys.modules, fake_modules),
+            patch.object(services, "read_binance_account", return_value=snapshot),
+            patch.object(
+                services,
+                "_detail_table_and_values",
+                return_value=(fake_detail_model, {"account_unique_identifier": "uid"}),
+            ),
+            patch.object(services, "_ensure_currency_assets_registered", return_value=set()),
+            patch.object(services, "_holdings_positions", return_value=[]),
+        ):
+            result = services.register_binance_account(
+                account_family="spot",
+                secret_lookup=store.get,
+                now_ms=123,
+            )
+
+        self.assertIs(calls["upsert_context"], runtime_context)
+        self.assertIs(calls["upsert_model"], fake_detail_model)
+        self.assertEqual(
+            calls["spot_runtime_kwargs"]["models"],
+            [fake_detail_model, "AccountHoldingsStorage"],
+        )
+        self.assertNotIn("futures_runtime_kwargs", calls)
+        self.assertEqual(calls["upsert_values"]["account_uid"], "account-uid")
+        self.assertEqual(calls["upsert_conflict_columns"], ("account_uid",))
+        self.assertEqual(result.account_uid, "account-uid")
 
 
 class HoldingsAssetMappingTests(unittest.TestCase):

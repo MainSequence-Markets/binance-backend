@@ -169,8 +169,8 @@ engine; runtime attaches only. (`SUPPORTED_BAR_FREQUENCIES` = `1m,5m,15m,30m,1h,
   rejects unsupported frequencies up front; translates `CatalogBootstrapError` into migrate-first
   guidance.
 - [~] **T6 — Tests/docs.** Provider/model-set + pinned-frequency tests added (commit `ac0561b`).
-  Still pending: refresh `docs/data_nodes.md` + `docs/datanode_migration_plan.md` and supersede the
-  ADR 0005 runtime-registration sections.
+  Still pending: refresh `docs/data_nodes/index.md` and supersede the ADR 0005
+  runtime-registration sections.
 
 ## Consequences
 

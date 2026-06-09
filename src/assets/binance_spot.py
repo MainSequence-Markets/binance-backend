@@ -19,6 +19,7 @@ from ..settings import (
     DEFAULT_CRYPTO_SECURITY_TYPE,
     DEFAULT_CRYPTO_SECURITY_TYPE_2,
 )
+from ..stablecoins import STABLE_COINS_SYMBOLS
 from .msm_runtime import create_spot_markets_runtime
 from .binance_asset_characteristics import write_binance_spot_asset_characteristics
 from .binance_spot_source import (
@@ -325,11 +326,17 @@ def build_top_market_cap_spot_registration_plan(
     top_n: int = 100,
     quote_asset: str = "USDT",
     exchange_info: dict[str, Any] | None = None,
+    exclude_stablecoins: bool = True,
 ) -> BinanceSpotRegistrationPlan:
     target_quote_asset = quote_asset.upper()
-    market_cap_entries = extract_market_cap_symbols(top_n=top_n)
+    market_cap_source_limit = top_n
+    if exclude_stablecoins:
+        market_cap_source_limit = top_n + len(STABLE_COINS_SYMBOLS)
+    market_cap_entries = extract_market_cap_symbols(top_n=market_cap_source_limit)
     market_cap_rank_by_symbol = {
-        entry.symbol.upper(): entry.rank for entry in market_cap_entries
+        entry.symbol.upper(): entry.rank
+        for entry in market_cap_entries
+        if not exclude_stablecoins or entry.symbol.upper() not in STABLE_COINS_SYMBOLS
     }
 
     exchange_info = exchange_info or fetch_binance_spot_exchange_info()
@@ -338,7 +345,9 @@ def build_top_market_cap_spot_registration_plan(
         spot_symbols,
         quote_asset=target_quote_asset,
         market_cap_rank_by_symbol=market_cap_rank_by_symbol,
+        exclude_stablecoins=exclude_stablecoins,
     )
+    selected_symbols = selected_symbols[:top_n]
 
     if not selected_symbols:
         raise ValueError(

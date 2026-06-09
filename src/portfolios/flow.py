@@ -2,8 +2,8 @@
 
 `portfolio mkcap top_50` enters here. It only does the **registry** work the DataNode graph can't do
 for us — ensure the market-cap `AssetCategory` + its top-N assets exist (create only if missing) — then
-calls `build_market_cap_portfolio`, whose `PortfoliosDataNode.run(update_tree=True)` executes the whole
-upstream DAG (bars → market-cap series → MarketCap signal → weights → NAV). No manual bars step.
+calls `build_market_cap_portfolio`, which explicitly updates the source bars before the market-cap
+series and ms-markets signal/NAV graph run.
 
 Heavy ms-markets imports are deferred so this module imports offline.
 """
@@ -11,12 +11,15 @@ Heavy ms-markets imports are deferred so this module imports offline.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import Callable
 
 from .builder import PortfolioBuildResult, build_market_cap_portfolio
 from .config import DEFAULT_NUM_TOP_ASSETS, DEFAULT_PORTFOLIO_FREQUENCY_ID
 
+EmitFn = Callable[[str], None]
 
-def _resolve_category_asset_identifiers(
+
+def resolve_category_asset_identifiers(
     category_unique_identifier: str,
     *,
     asset_class: str,
@@ -47,7 +50,9 @@ def _resolve_category_asset_identifiers(
     category = AssetCategory.get_by_unique_identifier(category_unique_identifier)
     if category is None:
         return None
-    memberships = AssetCategoryMembership.filter(category_uid=category.uid, limit=10_000)
+    memberships = AssetCategoryMembership.filter(
+        category_uid=category.uid, limit=10_000
+    )
     asset_uids = [str(m.asset_uid) for m in memberships]
     if not asset_uids:
         return []
@@ -57,7 +62,10 @@ def _resolve_category_asset_identifiers(
         in_filters={"uid": asset_uids},
         limit=max(500, len(asset_uids)),
     )
-    return [str(Asset.model_validate(row).unique_identifier) for row in operation_result_rows(result)]
+    return [
+        str(Asset.model_validate(row).unique_identifier)
+        for row in operation_result_rows(result)
+    ]
 
 
 def create_market_cap_portfolio_full(
@@ -66,13 +74,15 @@ def create_market_cap_portfolio_full(
     top_n: int,
     quote_asset: str = "USDT",
     frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID,
+    exclude_stablecoins: bool = True,
     refresh: bool = False,
+    emit: EmitFn | None = None,
 ) -> PortfolioBuildResult:
     """Full flow: ensure the market-cap category + assets exist (create if missing), then build.
 
     The category + assets are registry entities (not DataNodes), so they're created here via the existing
-    top-market-cap registration. Everything downstream (bars, market-cap series, signal, weights, NAV) is
-    a DataNode and is executed by the portfolio's ``update_tree`` run inside ``build_market_cap_portfolio``.
+    top-market-cap registration. The builder then explicitly updates source bars before running the
+    market-cap series, signal, weights, and NAV DataNodes.
     """
 
     from ..market_universe import build_top_market_cap_asset_category_unique_identifier
@@ -87,7 +97,7 @@ def create_market_cap_portfolio_full(
         quote_asset=quote_asset,
     )
 
-    members: Sequence[str] | None = _resolve_category_asset_identifiers(
+    members: Sequence[str] | None = resolve_category_asset_identifiers(
         category_unique_identifier, asset_class=asset_class
     )
 
@@ -98,9 +108,10 @@ def create_market_cap_portfolio_full(
                 asset_class=asset_class,
                 top_n=top_n,
                 quote_asset=quote_asset,
+                exclude_stablecoins=exclude_stablecoins,
             )
         )
-        members = _resolve_category_asset_identifiers(
+        members = resolve_category_asset_identifiers(
             category_unique_identifier, asset_class=asset_class
         )
 
@@ -115,7 +126,12 @@ def create_market_cap_portfolio_full(
         frequency_id=frequency_id,
         num_top_assets=top_n,
         asset_identifiers=list(members),
+        emit=emit,
     )
 
 
-__all__ = ["create_market_cap_portfolio_full"]
+# Back-compat private alias (the resolver was module-private before it was promoted for examples).
+_resolve_category_asset_identifiers = resolve_category_asset_identifiers
+
+
+__all__ = ["create_market_cap_portfolio_full", "resolve_category_asset_identifiers"]
