@@ -17,8 +17,16 @@
 - Operations
   - [Operations](operations/index.md)
   - [CLI Reference](operations/cli.md)
+- Implementation Tasks
+  - [Overview](implementation_tasks/index.md)
+  - [ADR 0009: Portfolio Quote Valuation Asset Configuration](implementation_tasks/adr-0009-portfolio-quote-valuation-asset-configuration.md)
 - [Architecture Decisions](adr/index.md)
   - [ADR 0001: Binance Asset Characteristics SimpleTable](adr/0001-binance-asset-characteristics-simple-table.md)
   - [ADR 0002: Binance Spot Registration To ms-markets CurrencySpot](adr/0002-migrate-binance-spot-registration-to-ms-markets-currencyspot.md)
   - [ADR 0003: Binance Spot DataNodes To ms-markets Asset-Indexed DataNodes](adr/0003-migrate-binance-spot-datanodes-to-binanceassetcharacteristics.md)
   - [ADR 0004: Binance Futures Registration To ms-markets Future And Index](adr/0004-migrate-binance-futures-registration-to-ms-markets-future.md)
+  - [ADR 0005: Binance Bar DataNodes To Storage-First ms-markets MetaTables](adr/0005-migrate-binance-bar-datanodes-to-storage-first-metatables.md)
+  - [ADR 0006: SDK-Managed MetaTable Migration Provider](adr/0006-adopt-sdk-managed-metatable-migration-provider.md)
+  - [ADR 0007: Binance Account Registration And Holdings Snapshots](adr/0007-binance-account-registration-and-holdings.md)
+  - [ADR 0008: Market-Cap Portfolios From Binance Asset Categories](adr/0008-market-cap-portfolios-from-asset-categories.md)
+  - [ADR 0009: Portfolio Quote Valuation Asset Configuration](adr/0009-portfolio-quote-valuation-asset-configuration.md)

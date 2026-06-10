@@ -36,7 +36,9 @@ class PortfolioCalendarTests(unittest.TestCase):
         valid_from: dt.date = dt.date(2026, 1, 1),
         valid_to: dt.date = dt.date(2026, 1, 3),
     ):
-        from src.portfolios.calendar import ensure_crypto_24_7_calendar
+        from src.portfolios import calendar as calendar_module
+
+        ensure_crypto_24_7_calendar = calendar_module.ensure_crypto_24_7_calendar
 
         calls: dict[str, object] = {}
         runtime = types.SimpleNamespace(context="runtime-context")
@@ -105,6 +107,27 @@ class PortfolioCalendarTests(unittest.TestCase):
         )
         services_module.materialize_calendar_rows = materialize_calendar_rows
 
+        def coverage_bounds(rows: list[dict]) -> object:
+            dates = [calendar_module._coerce_local_date(row["local_date"]) for row in rows]
+            if not dates:
+                return calendar_module._CoverageBounds(
+                    min_date=None,
+                    max_date=None,
+                    row_count=0,
+                )
+            return calendar_module._CoverageBounds(
+                min_date=min(dates),
+                max_date=max(dates),
+                row_count=len(dates),
+            )
+
+        def existing_calendar_coverage_bounds(context, **kwargs):
+            calls["coverage_bounds"] = (context, kwargs)
+            return calendar_module._CalendarCoverageBounds(
+                date_bounds=coverage_bounds(existing_dates),
+                session_bounds=coverage_bounds(existing_sessions),
+            )
+
         with patch.dict(
             sys.modules,
             {
@@ -112,6 +135,10 @@ class PortfolioCalendarTests(unittest.TestCase):
                 "msm.api.calendars": calendars_module,
                 "msm.services.calendars": services_module,
             },
+        ), patch.object(
+            calendar_module,
+            "_existing_calendar_coverage_bounds",
+            side_effect=existing_calendar_coverage_bounds,
         ):
             result = ensure_crypto_24_7_calendar(
                 valid_from=valid_from,
@@ -194,6 +221,9 @@ class PortfolioCalendarTests(unittest.TestCase):
 
         self.assertIs(result, calendar)
         self.assertNotIn("upserts", calls)
+        self.assertIn("coverage_bounds", calls)
+        self.assertNotIn("list_dates", calls)
+        self.assertNotIn("list_sessions", calls)
         self.assertNotIn("build_rows", calls)
         self.assertNotIn("materialize", calls)
 

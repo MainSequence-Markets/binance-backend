@@ -163,9 +163,15 @@ def find_time_index_meta_table_by_physical_name(table_name: str) -> Any | None:
 
     matches = TimeIndexMetaTable.filter_by_body(
         physical_table_name__in=[str(table_name)],
-        limit=1,
+        limit=100,
         offset=0,
     )
+    if len(matches) > 1:
+        raise RuntimeError(
+            "Ambiguous TimeIndexMetaTable physical table lookup for "
+            f"{table_name!r}: {[getattr(match, 'uid', None) for match in matches]!r}. "
+            "The catalog must contain exactly one active MetaTable row per physical table."
+        )
     return matches[0] if matches else None
 
 

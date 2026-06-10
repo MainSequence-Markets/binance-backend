@@ -55,6 +55,7 @@ def _ensure_markets_engine(models: Sequence[Any], **schema_kwargs: Any) -> Any:
 
 def _spot_markets_models(*, include_categories: bool) -> list[Any]:
     from msm.api.assets import AssetCategoryMembership, CurrencySpot
+    from msm.data_nodes.assets.storage import AssetSnapshotsStorage
 
     # Deferred import avoids a cycle (binance_asset_characteristics imports this module at top).
     from .binance_asset_characteristics import BinanceAssetCharacteristicsTable
@@ -66,12 +67,14 @@ def _spot_markets_models(*, include_categories: bool) -> list[Any]:
     # ms-markets >= 0.0.44 resolves a model's MetaTable from the *bound class* (set on attach), so the
     # table must be attached here for its CRUD to resolve through the runtime context.
     models.append(BinanceAssetCharacteristicsTable)
+    models.append(AssetSnapshotsStorage)
     return models
 
 
 def _futures_markets_models(*, include_categories: bool) -> list[Any]:
     from msm.api.assets import AssetCategoryMembership
     from msm.api.derivatives import Future
+    from msm.data_nodes.assets.storage import AssetSnapshotsStorage
 
     from .binance_asset_characteristics import BinanceAssetCharacteristicsTable
 
@@ -79,6 +82,7 @@ def _futures_markets_models(*, include_categories: bool) -> list[Any]:
     if include_categories:
         models.extend(AssetCategoryMembership.__required_tables__)
     models.append(BinanceAssetCharacteristicsTable)
+    models.append(AssetSnapshotsStorage)
     return models
 
 

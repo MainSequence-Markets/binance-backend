@@ -21,10 +21,7 @@ from .binance_coinm_futures_source import (
     find_binance_coinm_symbol,
     load_binance_coinm_symbols,
 )
-from .binance_usdm_futures import (
-    _load_mainsequence_client,
-    _load_markets_constants,
-)
+from .binance_usdm_futures import _load_markets_constants
 
 
 class BinanceCoinmAssetKind(StrEnum):

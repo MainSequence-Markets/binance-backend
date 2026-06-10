@@ -33,13 +33,6 @@ class TopMarketCapUsdmSelection:
 
 
 @dataclass(frozen=True)
-class AssetCategorySyncResult:
-    unique_identifier: str
-    display_name: str
-    asset_ids: list[int]
-
-
-@dataclass(frozen=True)
 class MarketsAssetCategorySyncResult:
     unique_identifier: str
     display_name: str
@@ -93,61 +86,6 @@ def build_top_market_cap_asset_category_unique_identifier(
     if normalized_quote_asset is not None:
         return f"{unique_identifier}__{normalized_quote_asset}"
     return unique_identifier
-
-
-def _coerce_asset_id(asset_or_id: int | object) -> int:
-    if isinstance(asset_or_id, int):
-        return asset_or_id
-
-    asset_id = getattr(asset_or_id, "id", None)
-    if isinstance(asset_id, int):
-        return asset_id
-
-    raise ValueError(f"Could not coerce asset id from {asset_or_id!r}")
-
-
-def sync_top_market_cap_asset_category(
-    *,
-    top_n: int,
-    asset_type: str,
-    quote_asset: str | None = None,
-    asset_ids: list[int],
-) -> AssetCategorySyncResult:
-    import mainsequence.client as msc
-
-    unique_identifier = build_top_market_cap_asset_category_unique_identifier(
-        top_n=top_n,
-        asset_type=asset_type,
-        quote_asset=quote_asset,
-    )
-    normalized_asset_type = _normalize_asset_category_type(asset_type)
-    normalized_quote_asset = _normalize_quote_asset(quote_asset)
-    description = f"Current Binance top-{top_n} market-cap {normalized_asset_type} universe."
-    if normalized_quote_asset is not None:
-        description = (
-            f"Current Binance top-{top_n} market-cap {normalized_asset_type} universe "
-            f"for quote asset {normalized_quote_asset}."
-        )
-
-    ordered_asset_ids = list(dict.fromkeys(_coerce_asset_id(asset_id) for asset_id in asset_ids))
-    category = msc.AssetCategory.get_or_create(
-        display_name=unique_identifier,
-        unique_identifier=unique_identifier,
-        description=description,
-    )
-
-    current_asset_ids = [_coerce_asset_id(asset_id) for asset_id in category.assets]
-    if current_asset_ids:
-        category = category.remove_assets(current_asset_ids)
-    if ordered_asset_ids:
-        category.append_assets(asset_ids=ordered_asset_ids)
-
-    category = msc.AssetCategory.get(unique_identifier=unique_identifier)
-    return AssetCategorySyncResult(
-        unique_identifier=category.unique_identifier,
-        display_name=category.display_name,
-        asset_ids=[_coerce_asset_id(asset_id) for asset_id in category.assets],
-    )
 
 
 def sync_top_market_cap_spot_asset_category(
@@ -433,7 +371,6 @@ def resolve_top_market_cap_usdm_universe(
 
 
 __all__ = [
-    "AssetCategorySyncResult",
     "MarketsAssetCategorySyncResult",
     "ResolvedTopMarketCapSpotUniverse",
     "ResolvedTopMarketCapUsdmUniverse",
@@ -449,7 +386,6 @@ __all__ = [
     "resolve_top_market_cap_usdm_universe",
     "select_top_market_cap_spot_symbols",
     "select_top_market_cap_usdm_perpetual_symbols",
-    "sync_top_market_cap_asset_category",
     "sync_top_market_cap_futures_asset_category",
     "sync_top_market_cap_spot_asset_category",
 ]

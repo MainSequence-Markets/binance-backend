@@ -83,13 +83,16 @@ portfolio mkcap top_50 --refresh        # force re-registering the top-N even if
 
 ## Migrations
 
-Generate a **scoped, named** revision — only the tables you select, so you don't autogenerate all 21 at
-once. Scopes: `assets`, `accounts`, `portfolio`, `bars`, `bars:imbalance`, per-frequency `bars:<freq>`,
-`all`; or an explicit table identifier via `--table`. The `--name` becomes the Alembic message (revision
-filename); all scopes share one version table / history.
+Generate a **scoped, named** revision — only the tables you select. The default project provider is
+narrow and does not enumerate every Binance bar family/frequency. Scopes: `assets`, `accounts`,
+`portfolio`, `bars` (default `1d` trade-time bars), `bars:<freq>` / `bars:trade:<freq>` for one
+trade-time bar table, `bars:kline:<freq>` for one kline table, `bars:imbalance`, and `all` for the
+default provider scope; or an explicit table identifier via `--table`. The `--name` becomes the
+Alembic message (revision filename); all scopes share one version table / history.
 ```
 binance-connectors migrations revision --scope portfolio --name "add market cap table"
 binance-connectors migrations revision --scope bars:1d
+binance-connectors migrations revision --scope bars:kline:1d --name "add 1d kline bars"
 binance-connectors migrations revision --scope accounts,assets --name "account + asset tables"
 binance-connectors migrations revision --table BinanceMarketCapTS --name "market cap series"
 ```
@@ -103,6 +106,6 @@ mainsequence migrations upgrade head --provider src.migrations:migration
 ## Physical table names
 
 Project tables are named `binance_connectors__<concept>[_<frequency>]__<namespace>` — e.g.
-`binance_connectors__barskl_1m__mainsequence_examples` (kline 1m),
+`binance_connectors__barskl_1m__<namespace_slug>` (kline 1m),
 `…__barstrd_1d__…` (trade-time 1d), `…__barsimb__…` (imbalance), `…__acct_spot__…`, `…__acct_usdm__…`,
 `…__asset_char__…`, `…__mktcap_1d__…`. The logical identifier (`__metatable_identifier__`) is unchanged.

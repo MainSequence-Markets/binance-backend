@@ -20,9 +20,8 @@ Those modules build project-owned Pydantic definitions for:
 - COIN-M perpetual contracts
 - COIN-M delivery contracts
 
-The current write path converts those definitions into legacy custom Main Sequence `Asset`
-payloads and writes missing rows through
-`mainsequence.client.Asset.batch_get_or_register_custom_assets(...)`.
+The current write path uses ms-markets canonical assets, indexes, futures detail rows, and asset
+snapshots. The pre-migration custom-asset client path is no longer a valid project path.
 
 That model stores Binance-specific contract structure inside
 `asset.current_snapshot.venue_specific_properties`, including:
@@ -369,10 +368,9 @@ The local registration migration is complete except for authenticated platform v
 - [x] Remove futures currency custom-asset writes.
   Scope: remove the migrated futures write dependency on
   `Binance*CurrencyAssetDefinition.to_mainsequence_payload()` and stop registering Binance
-  futures-scoped currency products through
-  `mainsequence.client.Asset.batch_get_or_register_custom_assets(...)`. Futures registration should
-  resolve the settlement and margin currency UUIDs required by `Future.upsert(...)` from the shared
-  currency registration path, creating only a missing minimal `msm.api.assets.Asset` currency
+  futures-scoped currency products through the legacy custom-asset client path. Futures registration
+  should resolve the settlement and margin currency UUIDs required by `Future.upsert(...)` from the
+  shared currency registration path, creating only a missing minimal `msm.api.assets.Asset` currency
   reference row when required by the installed `Future` schema.
 
 - [x] Register or verify underlying indexes through `msm.api.indices.Index.upsert(...)`.
@@ -391,10 +389,9 @@ The local registration migration is complete except for authenticated platform v
   defaults for USD-M size or delivery semantics.
 
 - [x] Replace futures asset lookup with ms-markets row lookup.
-  Scope: replace legacy `mainsequence.client.Asset.query(...)` or `Asset.filter(...)` reads in the
-  migrated futures registration path with `AssetTable`, `IndexTable`, and `FutureDetailsTable`
-  reads. For large universes, use compiled MetaTable operations or repository helpers instead of
-  per-row lookup loops.
+  Scope: use `AssetTable`, `IndexTable`, and `FutureDetailsTable` reads in the migrated futures
+  registration path. For large universes, use compiled MetaTable operations or repository helpers
+  instead of per-row lookup loops.
 
 - [x] Preserve futures conflict detection.
   Scope: keep current CLI safety behavior by detecting at least these conflicts: same

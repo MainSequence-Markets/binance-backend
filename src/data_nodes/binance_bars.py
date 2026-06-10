@@ -11,7 +11,6 @@ from collections import OrderedDict, deque
 from collections.abc import Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 
-import mainsequence.client as msc
 import pandas as pd
 from msm.data_nodes import (
     AssetIndexedDataNode,
@@ -22,6 +21,8 @@ from pydantic import Field
 
 from ..assets.binance_asset_characteristics import (
     BinanceAssetCharacteristics,
+    attach_current_snapshot_from_binance_characteristics,
+    load_binance_asset_characteristics_lookup,
     load_binance_spot_asset_characteristics_lookup,
     resolve_binance_spot_asset_characteristics_by_identity,
 )
@@ -81,6 +82,12 @@ UTC = dt.timezone.utc
 MS_MARKETS_SPOT_ASSET_TYPE = "currency_spot"
 
 
+def _coerce_uuid(value: uuid.UUID | str) -> uuid.UUID:
+    if isinstance(value, uuid.UUID):
+        return value
+    return uuid.UUID(str(value))
+
+
 class BinanceBarsBaseConfig(AssetIndexedDataNodeConfiguration):
     asset_category_unique_identifier: str | None = Field(
         default=None,
@@ -133,6 +140,9 @@ class BaseBinanceBarsNode(AssetIndexedDataNode):
         self._spot_characteristics_by_unique_identifier: (
             dict[str, BinanceAssetCharacteristics] | None
         ) = None
+        self._characteristics_by_unique_identifier: (
+            dict[str, BinanceAssetCharacteristics] | None
+        ) = None
         super().__init__(config=config, *args, **kwargs)
 
     def dependencies(self) -> dict:
@@ -160,11 +170,9 @@ class BaseBinanceBarsNode(AssetIndexedDataNode):
                 "config.asset_category_unique_identifier."
             )
 
-        spot_assets = [asset for asset in assets if self._is_migrated_spot_asset(asset)]
-        if spot_assets:
-            self._spot_characteristics_by_unique_identifier = (
-                self._load_spot_characteristics_by_asset_identity(spot_assets)
-            )
+        self._characteristics_by_unique_identifier = (
+            self._load_characteristics_by_asset_identity(assets)
+        )
 
         bindings = {
             self._asset_unique_identifier(asset): self._build_asset_binding(asset)
@@ -183,6 +191,19 @@ class BaseBinanceBarsNode(AssetIndexedDataNode):
         return asset_type == MS_MARKETS_SPOT_ASSET_TYPE or (
             "/" in unique_identifier and unique_identifier.endswith("__BINANCE")
         )
+
+    def _load_characteristics_by_asset_identity(
+        self,
+        assets: list[MarketAssetScopeItem],
+    ) -> dict[str, BinanceAssetCharacteristics]:
+        if not assets:
+            return {}
+
+        unique_identifiers = [self._asset_unique_identifier(asset) for asset in assets]
+        lookup = load_binance_asset_characteristics_lookup(
+            asset_unique_identifiers=unique_identifiers,
+        )
+        return lookup.by_asset_unique_identifier
 
     @staticmethod
     def _asset_uid(
@@ -249,16 +270,18 @@ class BaseBinanceBarsNode(AssetIndexedDataNode):
             self._spot_characteristics_by_unique_identifier = cached
         return cached[unique_identifier]
 
-    @staticmethod
-    def _coerce_asset_id(asset_or_id: int | msc.AssetMixin) -> int:
-        if isinstance(asset_or_id, int):
-            return asset_or_id
-
-        asset_id = getattr(asset_or_id, "id", None)
-        if isinstance(asset_id, int):
-            return asset_id
-
-        raise ValueError(f"Could not coerce an asset id from {asset_or_id!r}")
+    def _get_binance_characteristics(
+        self,
+        unique_identifier: str,
+    ) -> BinanceAssetCharacteristics | None:
+        cached = self._characteristics_by_unique_identifier
+        if cached is None:
+            lookup = load_binance_asset_characteristics_lookup(
+                asset_unique_identifiers=[unique_identifier],
+            )
+            cached = lookup.by_asset_unique_identifier
+            self._characteristics_by_unique_identifier = cached
+        return cached.get(unique_identifier)
 
     def _load_assets_from_category_unique_identifier(
         self,
@@ -272,34 +295,63 @@ class BaseBinanceBarsNode(AssetIndexedDataNode):
             )
             return self.validate_asset_list(spot_assets, allow_empty=True) or []
 
-        asset_category = msc.AssetCategory.get_or_none(
-            unique_identifier=asset_category_unique_identifier
+        from msm.api.assets import Asset, AssetCategory, AssetCategoryMembership
+        from msm.api.base import operation_result_rows
+        from msm.repositories.crud import search_model
+
+        asset_category = AssetCategory.get_by_unique_identifier(
+            asset_category_unique_identifier
         )
         if asset_category is None:
             raise ValueError(
-                "Missing Binance asset category for DataNode config: "
+                "Missing ms-markets Binance asset category for DataNode config: "
                 f"{asset_category_unique_identifier!r}"
             )
 
-        category_asset_ids = [
-            self._coerce_asset_id(asset_or_id) for asset_or_id in asset_category.assets
-        ]
-        if not category_asset_ids:
+        memberships = AssetCategoryMembership.filter(
+            category_uid=asset_category.uid,
+            limit=10_000,
+        )
+        asset_uids = [membership.asset_uid for membership in memberships]
+        if not asset_uids:
             return []
 
-        assets = msc.Asset.filter(id__in=category_asset_ids)
-        assets_by_id = {asset.id: asset for asset in assets}
+        normalized_asset_uids = sorted({_coerce_uuid(asset_uid) for asset_uid in asset_uids}, key=str)
+        result = search_model(
+            Asset._active_context(),
+            model=Asset.__table__,
+            in_filters={"uid": normalized_asset_uids},
+            limit=max(500, len(normalized_asset_uids)),
+        )
+        assets_by_uid = {
+            _coerce_uuid(asset.uid): asset
+            for asset in (
+                Asset.model_validate(row) for row in operation_result_rows(result)
+            )
+        }
         missing = [
-            asset_id for asset_id in category_asset_ids if asset_id not in assets_by_id
+            str(asset_uid)
+            for asset_uid in asset_uids
+            if _coerce_uuid(asset_uid) not in assets_by_uid
         ]
         if missing:
             raise ValueError(
-                "Binance asset category contains asset ids that could not be loaded: "
+                "Binance asset category contains asset UUIDs that could not be loaded "
+                "from ms-markets AssetTable: "
                 f"{missing!r}"
             )
-        return [assets_by_id[asset_id] for asset_id in category_asset_ids]
+        return [assets_by_uid[_coerce_uuid(asset_uid)] for asset_uid in asset_uids]
 
     def _build_asset_binding(self, asset: MarketAssetScopeItem) -> BinanceAssetBinding:
+        unique_identifier = self._asset_unique_identifier(asset)
+        characteristics = self._get_binance_characteristics(unique_identifier)
+        if characteristics is not None:
+            return self._build_asset_binding_from_characteristics(
+                asset,
+                unique_identifier,
+                characteristics,
+            )
+
         if self._is_migrated_spot_asset(asset):
             return self._build_ms_markets_spot_asset_binding(asset)
 
@@ -354,6 +406,60 @@ class BaseBinanceBarsNode(AssetIndexedDataNode):
         raise ValueError(
             f"Unsupported Binance bars asset {asset.unique_identifier!r}. "
             "Only Binance spot pairs and Binance USD-M perpetuals are currently supported."
+        )
+
+    def _build_asset_binding_from_characteristics(
+        self,
+        asset: MarketAssetScopeItem,
+        unique_identifier: str,
+        characteristics: BinanceAssetCharacteristics,
+    ) -> BinanceAssetBinding:
+        attach_current_snapshot_from_binance_characteristics(asset, characteristics)
+        binance_symbol = str(characteristics.binance_symbol or "").upper()
+        if characteristics.venue == BINANCE_VENUE and characteristics.asset_kind == "spot":
+            if not binance_symbol:
+                raise ValueError(
+                    "Migrated Binance spot asset is missing binance_symbol in "
+                    f"BinanceAssetCharacteristics: {unique_identifier!r}."
+                )
+            return BinanceAssetBinding(
+                asset=asset,
+                unique_identifier=unique_identifier,
+                binance_symbol=binance_symbol,
+                source_kind=SPOT_SOURCE_KIND,
+                venue=characteristics.venue,
+                market_type=characteristics.market_type,
+                asset_kind=characteristics.asset_kind,
+            )
+
+        if (
+            characteristics.venue == BINANCE_FUTURES_VENUE
+            and characteristics.asset_kind == "usdm_future"
+        ):
+            if characteristics.contract_type != PERPETUAL_CONTRACT_TYPE:
+                raise ValueError(
+                    "USDM futures bars only support perpetual contracts; got "
+                    f"{characteristics.contract_type!r} for {unique_identifier!r}."
+                )
+            if not binance_symbol:
+                raise ValueError(
+                    "Migrated USDM perpetual asset is missing binance_symbol in "
+                    f"BinanceAssetCharacteristics: {unique_identifier!r}."
+                )
+            return BinanceAssetBinding(
+                asset=asset,
+                unique_identifier=unique_identifier,
+                binance_symbol=binance_symbol,
+                source_kind=USDM_PERPETUAL_SOURCE_KIND,
+                venue=characteristics.venue,
+                market_type=characteristics.market_type,
+                asset_kind=characteristics.asset_kind,
+            )
+
+        raise ValueError(
+            f"Unsupported Binance bars asset {unique_identifier!r} from "
+            "BinanceAssetCharacteristics. Only Binance spot pairs and Binance USD-M "
+            "perpetuals are currently supported."
         )
 
     def _build_ms_markets_spot_asset_binding(

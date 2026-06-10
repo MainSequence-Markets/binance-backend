@@ -24,16 +24,22 @@ Prerequisites (all real, all required — the script will fail fast with guidanc
   * Authenticate:                       `mainsequence login`
   * Migrate the tables, in two parts (they have two different owners):
       - PROJECT tables — the spot account detail, the asset-characteristics sidecar, the market-cap
-        series, the trade-time bars, and the dynamic `InterpolatedPrices` table derived from those
-        bars. These are made + applied automatically by default (idempotent — runs pending upgrades
-        first and only creates provider-scoped revisions when catalog verification is still missing
-        project-owned tables; pass `--skip-setup` to skip), or do it by hand:
+        series, and the trade-time bars. These are made + applied automatically by default
+        (idempotent — runs pending upgrades first and only creates provider-scoped revisions when
+        catalog verification is still missing project physical tables; pass `--skip-setup` to skip), or do it by
+        hand:
             `binance-connectors migrations revision \
                  --table BinanceSpotAccountDetails --table BinanceAssetCharacteristics \
                  --table BinanceMarketCapTS --table binance_1d_trade_bars \
                  --name "full account portfolio example"`
             `mainsequence migrations upgrade head --provider src.migrations:migration`
-            Then apply the dynamic interpolation provider shown by setup output.
+      - DYNAMIC interpolation table — the project-owned `InterpolatedPrices` storage derived from
+        the runtime-bound trade-time bars MetaTable UID. Default setup applies this provider after
+        the project tables are migrated and the runtime has attached the bars storage:
+            `mainsequence migrations upgrade \
+                 --provider src.portfolios.interpolated_prices_migration:migration head`
+        If the source UID-specific interpolation table is still missing, setup creates exactly that
+        provider-scoped revision and upgrades it.
       - ms-markets tables (Account, AccountTargetAllocation, PositionSet, TargetPositionsStorage,
         Portfolio, AssetCategory, CurrencySpot, …): prerequisites, not part of this example. If they
         are missing, runtime attachment fails before any workflow rows are published.
@@ -69,16 +75,17 @@ if __package__ in {None, ""}:
     if str(_PROJECT_ROOT) not in sys.path:
         sys.path.insert(0, str(_PROJECT_ROOT))
 
-# Keep this example in the same namespace as the ms-markets examples unless the caller already chose
-# a namespace explicitly. This must happen before importing project/msm modules that build providers.
+# Do not force a namespace from the example. Project models use the project namespace by default;
+# callers may explicitly override it with MSM_AUTO_REGISTER_NAMESPACE before running the script.
 EXAMPLE_NAMESPACE_ENV = "MSM_AUTO_REGISTER_NAMESPACE"
-EXAMPLE_METATABLE_NAMESPACE = "mainsequence.examples"
-os.environ.setdefault(EXAMPLE_NAMESPACE_ENV, EXAMPLE_METATABLE_NAMESPACE)
 
 from src.account import BINANCE_SPOT_ACCOUNT_FAMILY
 from src.account.services import register_binance_account
 from src.market_universe import build_top_market_cap_asset_category_unique_identifier
-from src.portfolios.builder import build_market_cap_portfolio
+from src.portfolios.builder import (
+    build_market_cap_portfolio,
+    normalize_market_cap_portfolio_frequency,
+)
 from src.portfolios.config import DEFAULT_PORTFOLIO_FREQUENCY_ID
 from src.portfolios.flow import resolve_category_asset_identifiers
 from src.registration.top_market_cap import (
@@ -105,7 +112,6 @@ def _print_kv(label: str, value: Any) -> None:
 
 def _command_env() -> dict[str, str]:
     env = os.environ.copy()
-    env.setdefault(EXAMPLE_NAMESPACE_ENV, EXAMPLE_METATABLE_NAMESPACE)
     paths = [str(_PROJECT_ROOT), str(_PROJECT_ROOT / "src")]
     existing_pythonpath = env.get("PYTHONPATH")
     if existing_pythonpath:
@@ -130,9 +136,22 @@ def _run_command(
         env=command_env,
         check=False,
         text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
     )
+    if result.stdout:
+        print(result.stdout, end="" if result.stdout.endswith("\n") else "\n")
     if result.returncode != 0:
-        raise subprocess.CalledProcessError(result.returncode, command)
+        output = result.stdout or "<no output captured>"
+        if len(output) > 12_000:
+            output = "... output truncated to last 12000 characters ...\n" + output[-12_000:]
+        raise RuntimeError(
+            "Subprocess failed while running setup command.\n"
+            f"Exit code: {result.returncode}\n"
+            f"Command: {' '.join(command)}\n"
+            "Captured output:\n"
+            f"{output}"
+        )
     return result
 
 
@@ -146,17 +165,36 @@ def _model_table_name(model: type[Any]) -> str:
     raise RuntimeError(f"Cannot resolve SQL table name for {model!r}.")
 
 
-def _registered_project_tables(models: list[type[Any]]) -> set[str]:
+def _registered_physical_tables(
+    table_names: list[str],
+    *,
+    lookup_label: str,
+) -> set[str]:
     from mainsequence.client import MetaTable
 
     registered: set[str] = set()
-    for model in models:
-        table_name = _model_table_name(model)
-        if MetaTable.filter(
-            physical_table_name=table_name, management_mode="platform_managed"
-        ):
+    for table_name in table_names:
+        matches = MetaTable.filter_by_body(
+            physical_table_name__in=[table_name],
+            management_mode="platform_managed",
+            limit=100,
+            offset=0,
+        )
+        if len(matches) > 1:
+            raise RuntimeError(
+                f"Ambiguous {lookup_label} MetaTable lookup for "
+                f"{table_name!r}: {[getattr(match, 'uid', None) for match in matches]!r}."
+            )
+        if matches:
             registered.add(table_name)
     return registered
+
+
+def _registered_project_tables(models: list[type[Any]]) -> set[str]:
+    return _registered_physical_tables(
+        [_model_table_name(model) for model in models],
+        lookup_label="project",
+    )
 
 
 def _assert_project_tables_registered(models: list[type[Any]]) -> None:
@@ -173,6 +211,41 @@ def _assert_project_tables_registered(models: list[type[Any]]) -> None:
         )
 
 
+def _required_ms_markets_fk_target_tables(models: list[type[Any]]) -> list[str]:
+    """Return ms-markets physical tables referenced by project-model foreign keys."""
+
+    target_tables: set[str] = set()
+    for model in models:
+        table = getattr(model, "__table__", None)
+        for foreign_key in getattr(table, "foreign_keys", ()):
+            target_table = getattr(getattr(foreign_key, "column", None), "table", None)
+            target_name = getattr(target_table, "name", None)
+            if isinstance(target_name, str) and target_name.startswith("ms_markets__"):
+                target_tables.add(target_name)
+    return sorted(target_tables)
+
+
+def _assert_ms_markets_fk_targets_registered(models: list[type[Any]]) -> None:
+    required_tables = _required_ms_markets_fk_target_tables(models)
+    if not required_tables:
+        return
+
+    registered = _registered_physical_tables(
+        required_tables,
+        lookup_label="ms-markets dependency",
+    )
+    missing = [table_name for table_name in required_tables if table_name not in registered]
+    if missing:
+        raise RuntimeError(
+            "Project-table migration cannot run yet because the active data source is missing "
+            "ms-markets MetaTables required by Binance project-table foreign keys: "
+            f"{', '.join(missing)}.\n"
+            "Run the ms-markets migration path first for the same namespace and data source, then "
+            "rerun this example. Typical command:\n"
+            "  mainsequence migrations upgrade --provider msm.migrations:migration head"
+        )
+
+
 def _prepare_interpolated_prices_schema(
     *,
     frequency_id: str,
@@ -181,25 +254,30 @@ def _prepare_interpolated_prices_schema(
     """Create + apply the dynamic ``InterpolatedPrices`` storage for the bar source."""
 
     from src.data_nodes.binance_bars_storage import trade_time_bars_storage
+    from src.portfolios.prices import resolve_bars_table_uid
     from src.portfolios.interpolated_prices_schema import (
         DYNAMIC_MIGRATION_PROVIDER,
         dynamic_provider_env,
         find_interpolated_prices_storage_for_source,
-        find_time_index_meta_table_by_physical_name,
         repair_source_cadence_metadata,
         source_time_index_meta_table_uid,
     )
+    from mainsequence.client.metatables import TimeIndexMetaTable
 
-    _print_section("Step 0a.1 — Make + apply the interpolated-prices migration")
+    frequency_id = normalize_market_cap_portfolio_frequency(frequency_id)
+    _print_section("Step 0c — Make + apply the interpolated-prices migration")
 
     source_storage = trade_time_bars_storage(frequency_id)
     source_table_name = _model_table_name(source_storage)
-    source_meta_table = find_time_index_meta_table_by_physical_name(source_table_name)
-    if source_meta_table is None:
+    source_uid = resolve_bars_table_uid(frequency_id)
+    try:
+        source_meta_table = TimeIndexMetaTable.get_by_uid(source_uid)
+    except Exception as exc:
         raise RuntimeError(
-            "Trade-time bars table is not registered after project-table setup: "
-            f"{source_table_name}. Cannot derive the dynamic InterpolatedPrices storage."
-        )
+            "Trade-time bars MetaTable UID was resolved from the attached runtime, but "
+            f"the backend row could not be loaded by uid={source_uid!r}. Cannot derive "
+            "the dynamic InterpolatedPrices storage."
+        ) from exc
 
     expected_cadence = str(getattr(source_storage, "__cadence__", frequency_id))
     source_meta_table, source_cadence, source_cadence_repaired = (
@@ -226,7 +304,6 @@ def _prepare_interpolated_prices_schema(
     _print_kv("source cadence repaired", source_cadence_repaired)
     _print_kv("dynamic provider", DYNAMIC_MIGRATION_PROVIDER)
     _print_kv("interpolated table", storage_table.__table__.name)
-    _print_kv("interpolated identifier", storage_table.metatable_identifier())
 
     upgrade_args = [
         "-m",
@@ -317,12 +394,12 @@ def setup_example_schema(
     from src.data_nodes.binance_bars_storage import trade_time_bars_storage
     from src.portfolios.market_cap_series import BinanceMarketCapStorage
 
+    frequency_id = normalize_market_cap_portfolio_frequency(frequency_id)
     _print_section("Step 0a — Make + apply the project-table migration revision")
 
     # Exactly the project tables this SPOT example writes — trade-time bars ONLY (no klines), spot
-    # account ONLY (no futures). We build the model list directly instead of pulling scope *groups*:
-    # the `bars:<freq>` group would also create the unused kline table, and `accounts` the unused
-    # futures-account table.
+    # account ONLY (no futures). Keep this list direct so setup cannot drift into unrelated account
+    # or bar table families.
     models = [
         BinanceSpotAccountDetails,  # step 1 — spot account detail (acct_spot)
         BinanceAssetCharacteristicsTable,  # step 2 — spot registration writes characteristics (asset_char)
@@ -333,6 +410,7 @@ def setup_example_schema(
     ]
     _print_kv("project tables", ", ".join(_model_table_name(m) for m in models))
     _print_kv("namespace", os.environ.get(EXAMPLE_NAMESPACE_ENV, ""))
+    _assert_ms_markets_fk_targets_registered(models)
     upgrade_args = [
         "-m",
         "mainsequence",
@@ -381,10 +459,6 @@ def setup_example_schema(
         )
     _assert_project_tables_registered(models)
     _print_kv("upgraded to", "head")
-    _prepare_interpolated_prices_schema(
-        frequency_id=frequency_id,
-        revision_message=revision_message,
-    )
     print(
         "   NOTE: ms-markets account/portfolio tables are not migrated by this example. "
         "They are assumed to exist and runtime attachment fails if they are missing."
@@ -486,6 +560,7 @@ def run_full_account_portfolio_workflow(
 ) -> dict[str, Any]:
     """Run the full account → portfolio → target-position workflow and return its key outputs."""
 
+    frequency_id = normalize_market_cap_portfolio_frequency(frequency_id)
     _print_section("Binance full account + portfolio workflow")
     _print_kv("asset class", f"{SPOT_ASSET_CLASS} (Binance spot)")
     _print_kv("top-N market cap", top_n)
@@ -506,6 +581,14 @@ def run_full_account_portfolio_workflow(
     runtime = start_example_runtime(frequency_id=frequency_id)
     _print_kv("runtime attached", "yes")
     _print_kv("meta tables attached", len(runtime.meta_tables))
+
+    if setup:
+        # Dynamic interpolation depends on the canonical source bars MetaTable UID, which exists only
+        # after the runtime has attached the migrated bars storage class.
+        _prepare_interpolated_prices_schema(
+            frequency_id=frequency_id,
+            revision_message=revision_message,
+        )
 
     # ── Step 1: snapshot the spot account ────────────────────────────────────────────────────────
     # Omitting api_key makes register_binance_account read BINANCE_API_KEY from the platform Secret

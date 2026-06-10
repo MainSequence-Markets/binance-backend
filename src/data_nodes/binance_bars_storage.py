@@ -10,10 +10,9 @@ table from the declaration on build/run.
 
 These mirror the ms-markets storage pattern (``msm/data_nodes/storage.py``): subclass the
 ``MarketsTimeIndexMetaTableMixin, MarketsBase`` time-indexed bases, declare ``time_index`` +
-``unique_identifier`` + the payload columns. The per-frequency kline/trade tables set ``__cadence__``
-to the bar interval (``1m``, ``1h``, ``1d`` …); the SDK folds ``__cadence__`` into the storage hash
-(and records it on the catalog row), so same-shape tables get distinct physical storage by cadence —
-replacing the old ``__metatable_extra_hash_components__`` frequency tag.
+``asset_identifier`` + the payload columns. Project-owned tables declare
+``__markets_base_identifier__``; ms-markets derives the active namespaced logical identifier. The
+per-frequency kline/trade tables set ``__cadence__`` to the bar interval (``1m``, ``1h``, ``1d`` …).
 """
 
 import datetime as dt
@@ -66,7 +65,7 @@ class _BinanceKlineBarsColumns:
 
     Plain (non-MetaTable) mixin: it must NOT inherit ``MarketsTimeIndexMetaTableMixin``/``MarketsBase``,
     because ms-markets 0.0.32 runs ``__init_subclass__`` on every such subclass and requires each to
-    declare its own ``__metatable_identifier__`` — an abstract shared base cannot. The per-frequency
+    declare its own authored identity — an abstract shared base cannot. The per-frequency
     factory combines this mixin with the Markets bases and supplies the identifier.
     """
 
@@ -150,7 +149,7 @@ class BinanceTradeImbalanceBarsStorage(
     """Binance information-driven (tick-rule imbalance) bars keyed by asset unique identifier."""
 
     __project_storage_concept__: ClassVar[str] = "barsimb"
-    __metatable_identifier__: ClassVar[str] = "binance_trade_imbalance_bars"
+    __markets_base_identifier__: ClassVar[str] = "binance_trade_imbalance_bars"
     __metatable_extra_hash_components__: ClassVar[dict[str, Any]] = {
         "storage_name": "binance_trade_imbalance_bars",
     }
@@ -194,7 +193,7 @@ def _build_kline_bars_storage(normalized: str) -> type:
         f"BinanceKlineBarsStorage_{normalized}",
         (_BinanceKlineBarsColumns, ProjectStorageNameMixin, BinanceMarketsTimeIndexMetaTableMixin, MarketsBase),
         {
-            "__metatable_identifier__": identifier,
+            "__markets_base_identifier__": identifier,
             "__cadence__": normalized,
         },
     )
@@ -219,7 +218,7 @@ def _build_trade_time_bars_storage(normalized: str) -> type:
         f"BinanceTradeTimeBarsStorage_{normalized}",
         (_BinanceTradeTimeBarsColumns, ProjectStorageNameMixin, BinanceMarketsTimeIndexMetaTableMixin, MarketsBase),
         {
-            "__metatable_identifier__": identifier,
+            "__markets_base_identifier__": identifier,
             "__cadence__": normalized,
         },
     )
@@ -249,7 +248,7 @@ def is_supported_bar_frequency(frequency_id: str) -> bool:
 
 
 def kline_bars_storage_models() -> list[type[_BinanceKlineBarsColumns]]:
-    """Concrete kline StorageTable classes for every supported frequency (for the migration provider)."""
+    """Concrete kline StorageTable classes for every supported frequency."""
 
     return [kline_bars_storage(freq) for freq in SUPPORTED_BAR_FREQUENCIES]
 
@@ -261,10 +260,10 @@ def trade_time_bars_storage_models() -> list[type[_BinanceTradeTimeBarsColumns]]
 
 
 def binance_bars_storage_models() -> list[type]:
-    """All project bar StorageTables to register through the SDK migration provider.
+    """All optional Binance bar StorageTables.
 
-    The full fixed model set: one kline table and one trade-time table per supported frequency, plus
-    the single fixed-identity trade-imbalance table.
+    This is not the default migration provider scope. Use it only when an explicit operation needs to
+    enumerate every supported bar storage class.
     """
 
     return [

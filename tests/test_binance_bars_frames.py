@@ -14,7 +14,6 @@ class BinanceBarFrameTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         fake_mainsequence = types.ModuleType("mainsequence")
         fake_client = types.ModuleType("mainsequence.client")
-        fake_client.AssetMixin = object
         fake_mainsequence.client = fake_client
 
         fake_assets = types.ModuleType("src.assets")

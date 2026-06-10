@@ -89,7 +89,6 @@ class BarsDatanodeRunnerTests(unittest.TestCase):
                 "src.cli.bars_datanode.resolve_spot_assets_for_tickers",
                 return_value=[asset],
             ) as resolve_spot_mock,
-            patch("src.cli.bars_datanode._load_mainsequence_client") as legacy_client_mock,
         ):
             assets = _resolve_assets_for_tickers(
                 tickers=("BTC/USDT",),
@@ -98,7 +97,6 @@ class BarsDatanodeRunnerTests(unittest.TestCase):
 
         self.assertEqual(assets, [asset])
         resolve_spot_mock.assert_called_once_with(("BTC/USDT",))
-        legacy_client_mock.assert_not_called()
 
 
 if __name__ == "__main__":

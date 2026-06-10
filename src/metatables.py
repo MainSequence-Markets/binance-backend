@@ -1,18 +1,17 @@
 """Project-local MetaTable mixins for binance-connectors.
 
-Thin subclasses of the ms-markets mixins that set the physical table-name *app* segment to the
-project's own app via the SDK's first-class ``__markets_storage_app__`` hook (ms-markets >= 0.0.39),
-instead of the shared ``ms_markets`` app. Everything else — the logical/catalog/runtime identity
-(``__metatable_identifier__``), registration, schema, namespace, and constraint naming — is inherited
-from ms-markets unchanged.
+Project-owned ms-markets extension tables declare an authored
+``__markets_base_identifier__``. These local abstract mixins set the project namespace and storage app;
+ms-markets then derives the active namespaced ``__metatable_identifier__`` from the authored base,
+including ``MSM_AUTO_REGISTER_NAMESPACE`` overrides used by examples/tests.
 
 Concrete project tables inherit these instead of the ms-markets mixins directly::
 
     class Foo(BinanceMarketsMetaTableMixin, MarketsBase):
-        __metatable_identifier__ = "Foo"
+        __markets_base_identifier__ = "Foo"
 
     class Bar(BinanceMarketsTimeIndexMetaTableMixin, MarketsBase):
-        __metatable_identifier__ = "bar"
+        __markets_base_identifier__ = "BarTS"
 """
 
 from __future__ import annotations
@@ -21,35 +20,33 @@ from typing import ClassVar
 
 from mainsequence.meta_tables import schema_table_name
 from msm.base import MarketsMetaTableMixin, MarketsTimeIndexMetaTableMixin
-from msm.settings import markets_auto_register_namespace
+from msm.settings import markets_auto_register_namespace, markets_configured_namespace
 from sqlalchemy.orm import declared_attr
 
-from src.settings import PROJECT_TABLE_APP
+from src.settings import PROJECT_NAMESPACE, PROJECT_TABLE_APP
 
 
 class BinanceMarketsMetaTableMixin(MarketsMetaTableMixin):
-    """``MarketsMetaTableMixin`` whose physical tables use the project app segment."""
+    """Project-owned non-time-index ms-markets MetaTable mixin."""
 
     __abstract__ = True
+    __metatable_namespace__: ClassVar[str] = markets_configured_namespace(PROJECT_NAMESPACE)
     __markets_storage_app__: ClassVar[str] = PROJECT_TABLE_APP
 
 
 class BinanceMarketsTimeIndexMetaTableMixin(MarketsTimeIndexMetaTableMixin):
-    """``MarketsTimeIndexMetaTableMixin`` whose physical tables use the project app segment."""
+    """Project-owned time-indexed ms-markets MetaTable mixin."""
 
     __abstract__ = True
+    __metatable_namespace__: ClassVar[str] = markets_configured_namespace(PROJECT_NAMESPACE)
     __markets_storage_app__: ClassVar[str] = PROJECT_TABLE_APP
 
 
 class ProjectStorageNameMixin:
     """Short, explicit physical table name: ``<PROJECT_TABLE_APP>__<concept>[_<cadence>]__<namespace>``.
 
-    The SDK derives the physical name's *concept* from the **namespaced** ``__metatable_identifier__``
-    (e.g. ``mainsequence.examples.binance_1m_kline_bars``) plus a namespace *suffix* — both too long, so
-    it truncates to ``mainsequence_ex_<hash>__quence_examples`` (the namespace twice, the real id hashed
-    away, the frequency lost). There is no SDK hook to shorten the concept, so we set ``__tablename__``
-    ourselves from an explicit ``__project_storage_concept__`` (plus ``__cadence__`` for per-frequency
-    tables). Logical identity (``__metatable_identifier__``) is unchanged — only the physical name format.
+    This mixin controls only physical storage naming. Logical identity remains the ms-markets
+    namespaced identifier derived from ``__markets_base_identifier__``.
 
     Place this mixin **before** the ``BinanceMarkets*MetaTableMixin`` in the base list so it wins.
     """

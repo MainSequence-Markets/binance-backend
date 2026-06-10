@@ -14,7 +14,6 @@ from ..settings import (
 from .binance_usdm_futures import (
     BinanceUsdmCurrencyAssetDefinition,
     _build_currency_definition,
-    _load_mainsequence_client,
     _load_markets_constants,
     _spot_pair_lookup,
 )

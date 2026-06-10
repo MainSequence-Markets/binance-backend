@@ -145,18 +145,17 @@ Excludes:
 
 ## Implementation Tasks
 
-Decision: **Option 1** — one StorageTable per supported frequency, registered by the SDK migration
-engine; runtime attaches only. (`SUPPORTED_BAR_FREQUENCIES` = `1m,5m,15m,30m,1h,4h,1d,1w`.)
+Decision update: the SDK migration provider is **explicitly scoped**. The default provider includes
+only the project tables needed by the full spot account/portfolio workflow, including `1d` trade-time
+bars. Additional bar tables are migrated only through explicit scopes such as `bars:1h`,
+`bars:kline:1d`, or `bars:imbalance`. Runtime attaches only.
 
 - [x] **T1 — Fix removed-module imports** (commit `8ac9e9a`). `mainsequence.client.models_metatables`
   → `mainsequence.client` in `binance_asset_characteristics.py` and `tests/test_binance_bars_storage.py`.
-- [x] **T2 — Add the project migration provider** (commit `ac0561b`; moved into the `migrations`
-  package). `migrations/__init__.py`: `migration = AlembicMetaTableMigration(...)` with a
-  `BinanceConnectorsAlembicVersion` registry and `metatable_models` = the 17 bar StorageTables (one
-  kline + one trade-time per
-  frequency + the fixed imbalance table, enumerated by `binance_bars_storage_models()`) +
-  `BinanceAssetCharacteristicsTable`. Alembic scaffold under `migrations/`. Resolved explicitly via
-  `--provider src.migrations:migration` (18 models, namespace `binance-connectors`).
+- [x] **T2 — Add the project migration provider** (commit `ac0561b`; revised later to narrow default
+  scope). `migrations/__init__.py`: SDK migration provider with a `BinanceConnectorsAlembicVersion`
+  registry and provider-scoped metadata. The default `metatable_models` intentionally avoids all bar
+  family/frequency combinations; optional bar tables are selected through `src.migrations.scopes`.
 - [ ] **T3 — Generate and apply the initial migration** (PENDING auth + data source).
   `mainsequence migrations revision --provider src.migrations:migration --autogenerate -m
   "binance-connectors metatables"`, then `mainsequence migrations upgrade --provider
@@ -185,23 +184,22 @@ Costs / risks:
 
 - New operational step: `mainsequence migrations upgrade` must run before any runtime use; CI/dev
   docs must teach it. Runtime now *fails loudly* (`CatalogBootstrapError`) if skipped — intended.
-- Per-frequency bar StorageTables are built by a memoised factory; the provider needs a **concrete,
-  enumerable** model set, which forces a decision on which frequencies are migrated (Open Questions).
+- Per-frequency bar StorageTables are built by a memoised factory; migrations must select a concrete
+  table scope. The default provider must not enumerate all supported frequencies.
 - Requires auth + a data source to apply; the apply step is unverifiable offline.
 
 ## Open Questions
 
-1. **Per-frequency StorageTables vs a fixed model list — RESOLVED: Option 1.** Pin a supported
-   frequency set (`SUPPORTED_BAR_FREQUENCIES`) and enumerate one kline + one trade-time StorageTable
-   per frequency (plus the fixed imbalance table) via `binance_bars_storage_models()`. Adding a new
-   frequency requires extending the set and running a new migration before that frequency can run; the
-   CLI rejects unsupported frequencies up front.
+1. **Per-frequency StorageTables vs a fixed model list — RESOLVED: scoped concrete tables.** Keep the
+   supported factory set (`SUPPORTED_BAR_FREQUENCIES`) available, but migrate only the specific storage
+   classes selected by the workflow or CLI scope. `bars:<freq>` means one trade-time table;
+   `bars:kline:<freq>` and `bars:imbalance` are explicit opt-ins.
 2. **Provider location/name — RESOLVED.** The provider lives in the conventional
    `migrations/__init__.py` package (not a loose root module). Auto-discovery does **not** find it
    here: the SDK only tries `mainsequence_migrations:migration` and `{package}.migrations:migration`,
    and this project's name resolves to `binance_connectors`, which is not importable (code lives under
    `src/`). So the provider is passed explicitly: `--provider src.migrations:migration` (verified offline
-   via `load_alembic_metatable_migration_provider("src.migrations:migration")` → 18-model provider).
+   via `load_alembic_metatable_migration_provider("src.migrations:migration")`).
 3. **`BinanceAssetCharacteristicsTable` ownership — partially resolved.** It is now listed in the
    project migration provider so the SDK engine registers it. The live apply (T3) must confirm its
    existing identifier and `markets_postgres_identifier`-built FK name are preserved unchanged; the

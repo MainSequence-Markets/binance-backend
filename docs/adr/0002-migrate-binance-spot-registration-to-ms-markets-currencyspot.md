@@ -6,11 +6,10 @@ Date: 2026-05-27
 
 ## Context
 
-Binance spot registration currently lives in `src/assets/binance_spot.py`. It builds
-project-owned Pydantic definitions for Binance venue currencies and spot pairs, converts those
-definitions into Main Sequence custom `Asset` payloads, checks for existing assets by
-`unique_identifier`, and writes missing rows through
-`mainsequence.client.Asset.batch_get_or_register_custom_assets(...)`.
+Binance spot registration lives in `src/assets/binance_spot.py`. It builds project-owned Pydantic
+definitions for Binance venue currencies and spot pairs, then writes canonical ms-markets
+`AssetTable`/`CurrencySpotTable` rows. The pre-migration custom-asset client path is no longer a
+valid project path.
 
 That model stores Binance spot pair structure and connector metadata inside
 `asset.current_snapshot.venue_specific_properties`, including:
@@ -204,9 +203,8 @@ it.
   `<BASE>/<QUOTE>__BINANCE` pair.
 
 - [x] Replace spot asset lookup with ms-markets row lookup.
-  Scope: replace `mainsequence.client.Asset.query(unique_identifier__in=...)` in the migrated spot
-  registration path with ms-markets `AssetTable` reads. For large top-N universes, use compiled
-  MetaTable operations or repository helpers instead of per-row lookups.
+  Scope: use ms-markets `AssetTable` reads in the migrated spot registration path. For large top-N
+  universes, use compiled MetaTable operations or repository helpers instead of per-row lookups.
 
 - [x] Preserve spot conflict detection.
   Scope: keep the current CLI safety behavior by detecting at least these conflicts: same
@@ -216,8 +214,8 @@ it.
 
 - [x] Migrate top-N spot categories to ms-markets category memberships.
   Scope: update the spot `BINANCE__TOP_<N>_MCAP_SPOT__<QUOTE>` category path from legacy
-  `mainsequence.client.AssetCategory` integer asset ids to ms-markets `AssetCategoryTable` and
-  `AssetCategoryMembershipTable` UUID memberships.
+  integer asset ids to ms-markets `AssetCategoryTable` and `AssetCategoryMembershipTable` UUID
+  memberships.
 
 - [x] Update CLI output contracts for spot registration.
   Scope: make `register-asset --asset-class spot` and

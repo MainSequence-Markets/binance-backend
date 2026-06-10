@@ -46,7 +46,11 @@ TargetPositionsStorage
 Rules:
 
 - Do not create `AssetTable` rows for portfolios.
-- Do not use `PortfolioTable.portfolio_index_uid` as account target identity.
+- Do not use `PortfolioTable.published_index_uid` as account target identity or
+  as the portfolio weights/values storage key.
+- Use `PortfolioTable.uid` for account target identity and
+  `PortfolioTable.unique_identifier` as `portfolio_identifier` in portfolio
+  storage.
 - Do not write target-position rows with `asset_identifier`.
 - Asset target rows use `target_type="asset"`, `target_uid=asset_uid`, and
   `portfolio_uid=None`.
@@ -155,12 +159,31 @@ Rules:
   value override asset.
 - Price sources may contain extra assets; portfolio calculation filters to the
   required signal universe.
+- Portfolio update-window progress must be scoped to required portfolio assets:
+  the signal preflight universe, previous portfolio-weight assets still needing
+  valuation or liquidation, and any explicit portfolio value override asset. Do
+  not take the minimum progress timestamp across every asset in a large source
+  price table. If the required asset scope cannot be determined before deriving
+  the source window, fail instead of falling back to table-wide source progress.
+- Existing portfolio output progress must be scoped by `portfolio_identifier`;
+  `PortfoliosStorage` is shared and keyed by `(time_index, portfolio_identifier)`.
+  A later row for another portfolio must not move this portfolio's start date.
+- Contributed signal progress must be scoped by `signal_uid`; `SignalWeightsStorage`
+  is shared and keyed by `(time_index, signal_uid, asset_identifier)`.
+  `signal_uid` is a required reference to `SignalMetadataTable.signal_uid`, so
+  signal metadata must be registered before signal weights are published. A
+  later row for another signal must not move this signal's start date.
 - Missing required price assets must be logged with the price source, date
   range, price column, and policy. Strict policy fails; permissive policy logs
   and continues when the downstream calculation can still produce a usable
   frame.
 - Local reindex/forward-fill inside `PortfoliosDataNode` is only calculation
   alignment. It must not create persistent storage or hide a price DataNode.
+- `PortfoliosDataNode.run(..., update_pointers=True)` is the default portfolio
+  workflow behavior. After the graph publishes, it must upsert the resolved
+  `PortfolioTable` row with `signal_weights_data_node_uid`,
+  `portfolio_weights_data_node_uid`, and `portfolio_data_node_uid`. Examples
+  should not perform this final pointer upsert manually.
 
 Contributed signal rules:
 

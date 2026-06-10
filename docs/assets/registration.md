@@ -2,13 +2,22 @@
 
 ## Main Sequence Model
 
-The repository now uses two asset-registration models:
+The repository uses one project-owned ms-markets asset registration module:
+`src.assets.msm_asset_registry`.
 
-1. Binance spot and futures registration are migrated to `ms-markets`.
-2. Options still use legacy custom
-   Main Sequence `Asset` registration.
+All spot, futures, options, and account-snapshot flows that need generic
+`AssetTable` rows or typed ms-markets asset rows go through that module. It owns:
 
-Across both models, `unique_identifier` remains the stable identity contract.
+1. `AssetType` registration.
+2. `AssetTable` lookup by `unique_identifier`.
+3. Conflict detection for existing rows with the wrong `asset_type`.
+4. Missing generic `AssetTable` creation.
+5. Typed asset creation through `CurrencySpot.upsert(...)` and `Future.upsert(...)`.
+6. Current snapshot publication.
+
+Market-specific flows still build the plan and conflict analysis, but they do not directly create
+ms-markets assets. They pass definitions into `msm_asset_registry.py`, which calls the correct
+typed ms-markets APIs for the asset class.
 
 ## Spot Registration
 
@@ -28,8 +37,9 @@ The shared spot workflow is:
 3. Query ms-markets rows by `unique_identifier`.
 4. Detect conflicts before writes:
    `wrong asset_type`, `duplicate base/quote relation`, or `mismatched relation for the same pair`.
-5. Upsert missing currencies through `msm.api.assets.Asset.upsert(...)`.
-6. Upsert missing pairs through `msm.api.assets.CurrencySpot.upsert(...)`.
+5. Register missing currency `AssetTable` rows through `ensure_msm_assets(...)`.
+6. Register missing pairs through the project registry helper, which calls
+   `msm.api.assets.CurrencySpot.upsert(...)`.
 7. Upsert one `BinanceAssetCharacteristics` row per resolved asset.
 
 If the project does not expose a default dynamic table data source, set
@@ -73,9 +83,9 @@ The migrated futures path separates four persisted layers:
    `asset_type="currency"`, using the same stable identifiers as spot currencies such as
    `USDT__BINANCE`.
 2. Binance underlying index rows in `IndexTable`, for example `BTC/USDT__BINANCE_INDEX`.
-3. Tradable futures assets through `msm.api.derivatives.Future.upsert(...)`, which creates
-   `AssetTable` rows with canonical `asset_type="future"` plus `FutureDetailsTable` contract
-   terms.
+3. Tradable futures assets through the project registry helper, which calls
+   `msm.api.derivatives.Future.upsert(...)` to create `AssetTable` rows with canonical
+   `asset_type="future"` plus `FutureDetailsTable` contract terms.
 4. Binance-specific metadata in `BinanceAssetCharacteristics`.
 
 The futures workflow no longer registers venue-scoped futures currency products such as

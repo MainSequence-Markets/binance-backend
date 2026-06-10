@@ -42,8 +42,9 @@ is to **reuse this 100%, not reimplement weighting/backtesting**:
   `msm_portfolios.contrib.prices.InterpolatedPrices`, configured with the registered Binance
   trade-time bars table as its source and `ffill` interpolation.
 - **Identity** — `msm.api.portfolios.Portfolio.upsert(unique_identifier, calendar_uid,
-  portfolio_index_uid, signal_weights_data_node_uid=…, portfolio_weights_data_node_uid=…,
-  portfolio_data_node_uid=…)`.
+  published_index_uid=optional_index_reference, …)` pre-registers the portfolio row. The current
+  `PortfoliosDataNode.run(update_pointers=True)` registration contract links
+  `signal_weights_data_node_uid`, `portfolio_weights_data_node_uid`, and `portfolio_data_node_uid`.
 - **Config classes** — `msm_portfolios.configuration`: `PortfolioConfiguration`,
   `PortfolioBuildConfiguration`, `PortfolioExecutionConfiguration`, `BacktestingWeightsConfig`,
   `PortfolioMarketsConfig`.
@@ -93,12 +94,13 @@ Legend:   [E] existing code        [N] new (src/portfolios)        [M] ms-market
 [M] ImmediateSignal (rebalance)                         │
         │ executed weights                              │
         ▼                                               ▼
-[M] PortfoliosDataNode ── consumes explicit InterpolatedPrices to value the book
+[M] PortfoliosDataNode.run(update_pointers=True)
+    consumes explicit InterpolatedPrices to value the book
         ├──▶ PortfolioWeightsTS   (executed weights, per asset)
         └──▶ PortfoliosTS         (portfolio NAV / return)
         │
         ▼
-[M] Portfolio.upsert(...) ── identity row + links signal / weights / portfolio node uids
+[M] Portfolio.upsert(...) ── links signal / weights / portfolio node uids
 
 
 End-to-end orchestration:  [N] src/portfolios/builder.py
@@ -165,8 +167,10 @@ Assembles the ms-markets config and runs it:
 - `MarketCapConfig(asset_list=…, market_cap_time_series=MarketsTimeSeries(unique_identifier=<our market-cap series>), …)` → `MarketCap.from_signal_configuration(...)`
 - `ImmediateSignal(calendar_key="24/7")` (crypto trades 24/7)
 - `PortfolioConfiguration(PortfolioBuildConfiguration(...), PortfolioMarketsConfig(portfolio_name=…))`
-- `PortfoliosDataNode(...).set_portfolio_configuration(...).run(...)` → writes `SignalWeightsTS`, `PortfolioWeightsTS`, `PortfoliosTS`
-- `Portfolio.upsert(unique_identifier=<…__PORTFOLIO>, …, *_data_node_uid=…)` to persist + link.
+- `Portfolio.upsert(unique_identifier=<…__PORTFOLIO>, …)` → pre-register the portfolio identity.
+- `PortfoliosDataNode(...).set_portfolio_configuration(...).run(update_pointers=True)` → writes
+  `SignalWeightsTS`, `PortfolioWeightsTS`, `PortfoliosTS`, then links the produced DataNode UIDs onto
+  the `Portfolio` row.
 
 ### 5. `src/portfolios/config.py` — project defaults + identifiers
 Portfolio `unique_identifier` scheme (e.g. `BINANCE__TOP_100_MCAP_SPOT__USDT__PORTFOLIO`), default
@@ -198,7 +202,8 @@ New `portfolio` subcommand in `src/cli/main.py` (+ `src/cli/portfolio_entry.py`)
 4. `MarketCap` signal reads the market-cap series → `SignalWeightsTS` (raw market-cap weights).
 5. `ImmediateSignal` applies execution → `PortfolioWeights` node → `PortfolioWeightsTS`.
 6. `PortfoliosDataNode` reads weights + interpolated bar prices → `PortfoliosTS` (NAV/return).
-7. `Portfolio.upsert(...)` persists identity and links the signal/weights/portfolio DataNode uids.
+7. `PortfoliosDataNode.run(update_pointers=True)` links the signal/weights/portfolio DataNode UIDs
+   onto the pre-registered `Portfolio` row.
 
 ## Integration decisions to settle during implementation
 
@@ -223,7 +228,7 @@ src/portfolios/
   config.py             # identifiers, defaults (frequency, commission, calendar, rebalance)
   prices.py             # resolve registered Binance bars storage for explicit price dependencies
   market_cap_series.py  # market_cap = close × S_last (return-anchored) -> MarketCap signal series
-  builder.py            # orchestrate ms-markets MarketCap + rebalance + PortfoliosDataNode -> Portfolio.upsert
+  builder.py            # orchestrate ms-markets MarketCap + rebalance + PortfoliosDataNode pointer updates
 src/cli/portfolio_entry.py   # `portfolio` CLI entry (+ wire into src/cli/main.py)
 ```
 
@@ -258,9 +263,10 @@ src/cli/portfolio_entry.py   # `portfolio` CLI entry (+ wire into src/cli/main.p
   `asset_identifier`).
 - [x] **T5 — Orchestration builder** (done; live run auth-gated). `src/portfolios/builder.py`:
   `build_market_cap_portfolio(...)` — resolve the category universe + per-asset supply anchor, publish
-  the market-cap series, configure the ms-markets `MarketCap` signal + `ImmediateSignal` +
-  `PortfoliosDataNode`, run, and two-phase `Portfolio.upsert` linking the signal/weights/portfolio node
-  uids. Heavy `msm_portfolios` imports deferred so the module imports offline.
+  the market-cap series, pre-register the portfolio row, configure the ms-markets `MarketCap` signal +
+  `ImmediateSignal` + `PortfoliosDataNode`, and run with the default `update_pointers=True` so
+  ms-markets links the signal/weights/portfolio node UIDs. Heavy `msm_portfolios` imports deferred so
+  the module imports offline.
 - [x] **T6 — Migration registration** (provider updated; apply pending auth). `BinanceMarketCapStorage`
   added to `src/migrations/registry.py` (project-owned table → SDK migration provider, ADR 0006).
 - [x] **T7 — CLI** (done). `portfolio market-cap --asset-category … --frequency-id … --top-n …` in
@@ -274,11 +280,11 @@ src/cli/portfolio_entry.py   # `portfolio` CLI entry (+ wire into src/cli/main.p
   migration and then the dynamic interpolation migration. Backfill / re-run bars so existing data
   carries the `asset_identifier` column.
 - **Live run** (auth-gated): `mainsequence login` → run bars for the category → `portfolio market-cap …`,
-  verifying `SignalWeightsTS` / `PortfolioWeightsTS` / `PortfoliosTS` and the `Portfolio` identity, then
-  an idempotent re-run.
+  verifying `SignalWeightsTS` / `PortfolioWeightsTS` / `PortfoliosTS` and the `Portfolio` identity
+  linked by `PortfoliosDataNode.run(update_pointers=True)`, then an idempotent re-run.
 - **Confirm the code `NOTE`s** against the live API: market-cap series identifier resolution
-  (namespaced), the `PortfoliosDataNode` portfolio-resolver interface, and the produced node-uid
-  accessors.
+  (namespaced), the `PortfoliosDataNode` portfolio-resolver interface, and the returned portfolio
+  registration object.
 
 ## Open questions
 
@@ -286,8 +292,8 @@ src/cli/portfolio_entry.py   # `portfolio` CLI entry (+ wire into src/cli/main.p
    reads them directly — no `ExternalPricesTS` republish needed.
 2. Is there an existing ms-markets market-cap **DataNode** (not just the signal) we should publish to,
    or do we own the market-cap series table?
-3. Does `Portfolio.upsert` require a pre-existing `Calendar` (`24/7`) and `Index` row, and should the
-   builder get-or-create them?
+3. (Resolved) The builder pre-registers the `Calendar`, optional published `Index`, and `Portfolio`
+   identity; ms-markets owns the final DataNode pointer update during `PortfoliosDataNode.run`.
 4. Spot-only first, or also USD-M futures categories?
 
 ## Consequences
@@ -312,5 +318,5 @@ src/cli/portfolio_entry.py   # `portfolio` CLI entry (+ wire into src/cli/main.p
    `BinanceMarketCapStorage` and applies the bar-column rename.
 3. End-to-end (auth + data source): run bars for the category, then `portfolio market-cap
    --asset-category … --frequency-id 1d` — verify the market-cap series, `SignalWeightsTS`,
-   `PortfolioWeightsTS`, `PortfoliosTS`, and the `Portfolio` row with the three node uids linked; re-run
-   to confirm idempotency.
+   `PortfolioWeightsTS`, `PortfoliosTS`, and the `Portfolio` row with the three node UIDs linked by
+   `PortfoliosDataNode.run`; re-run to confirm idempotency.

@@ -477,12 +477,6 @@ def build_single_usdm_perpetual_registration_plan(
     )
 
 
-def _load_mainsequence_client() -> Any:
-    import mainsequence.client as msc
-
-    return msc
-
-
 def _query_existing_assets_by_unique_identifier(
     unique_identifiers: list[str],
     *,
@@ -491,14 +485,11 @@ def _query_existing_assets_by_unique_identifier(
     if not unique_identifiers:
         return {}
 
-    msc = _load_mainsequence_client()
-    query_identifiers = sorted(set(unique_identifiers))
-    existing_assets = msc.Asset.query(
-        unique_identifier__in=query_identifiers,
-        per_page=min(500, len(query_identifiers)),
-        timeout=timeout,
+    from .binance_futures_msm import (
+        _query_existing_assets_by_unique_identifier as query_msm_assets,
     )
-    return {asset.unique_identifier: asset for asset in existing_assets}
+
+    return query_msm_assets(unique_identifiers, timeout=timeout)
 
 
 def resolve_binance_usdm_futures_registration_plan(

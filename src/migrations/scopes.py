@@ -7,7 +7,9 @@ want (avoiding DB clutter). Scoped providers reuse the **same** version table + 
 chain in one ordered history. The ``migrations revision`` wrapper CLI drives this.
 
 Scope tokens: named groups (``assets``, ``accounts``, ``portfolio``, ``bars``, ``bars:imbalance``,
-``all``), per-frequency bars (``bars:1d`` …), or an explicit ``__metatable_identifier__``.
+``all``), trade-time bars (``bars:1d`` / ``bars:trade:1d``), kline bars
+(``bars:kline:1d``), or an explicit ``__markets_base_identifier__`` / resolved
+``__metatable_identifier__``.
 """
 
 from __future__ import annotations
@@ -30,7 +32,6 @@ def _scope_groups() -> dict[str, list[type]]:
     from src.data_nodes.binance_bars_storage import (
         SUPPORTED_BAR_FREQUENCIES,
         BinanceTradeImbalanceBarsStorage,
-        binance_bars_storage_models,
         kline_bars_storage,
         trade_time_bars_storage,
     )
@@ -39,14 +40,47 @@ def _scope_groups() -> dict[str, list[type]]:
     groups: dict[str, list[type]] = {
         "assets": [BinanceAssetCharacteristicsTable],
         "accounts": [BinanceSpotAccountDetails, BinanceFuturesAccountDetail],
+        "accounts:spot": [BinanceSpotAccountDetails],
+        "accounts:futures": [BinanceFuturesAccountDetail],
         "portfolio": [BinanceMarketCapStorage],
-        "bars": list(binance_bars_storage_models()),
+        "bars": [trade_time_bars_storage("1d")],
+        "bars:trade": [trade_time_bars_storage("1d")],
+        "bars:kline": [kline_bars_storage("1d")],
         "bars:imbalance": [BinanceTradeImbalanceBarsStorage],
         "all": list(metatable_provider_models()),
     }
     for freq in SUPPORTED_BAR_FREQUENCIES:
-        groups[f"bars:{freq}"] = [kline_bars_storage(freq), trade_time_bars_storage(freq)]
+        groups[f"bars:{freq}"] = [trade_time_bars_storage(freq)]
+        groups[f"bars:trade:{freq}"] = [trade_time_bars_storage(freq)]
+        groups[f"bars:kline:{freq}"] = [kline_bars_storage(freq)]
     return groups
+
+
+def _explicit_table_models() -> list[type]:
+    """All project table classes accepted by explicit identifier lookup."""
+
+    from src.account.binance_account_details import (
+        BinanceFuturesAccountDetail,
+        BinanceSpotAccountDetails,
+    )
+    from src.assets.binance_asset_characteristics import BinanceAssetCharacteristicsTable
+    from src.data_nodes.binance_bars_storage import (
+        SUPPORTED_BAR_FREQUENCIES,
+        BinanceTradeImbalanceBarsStorage,
+        kline_bars_storage,
+        trade_time_bars_storage,
+    )
+    from src.portfolios.market_cap_series import BinanceMarketCapStorage
+
+    return [
+        BinanceAssetCharacteristicsTable,
+        BinanceSpotAccountDetails,
+        BinanceFuturesAccountDetail,
+        BinanceMarketCapStorage,
+        BinanceTradeImbalanceBarsStorage,
+        *[trade_time_bars_storage(freq) for freq in SUPPORTED_BAR_FREQUENCIES],
+        *[kline_bars_storage(freq) for freq in SUPPORTED_BAR_FREQUENCIES],
+    ]
 
 
 def scope_names() -> list[str]:
@@ -61,11 +95,16 @@ def resolve_scope(selection: list[str]) -> list[type]:
     from msm.settings import markets_namespace
 
     groups = _scope_groups()
-    # Key explicit identifiers by both the namespaced ``__metatable_identifier__`` and its authored tail
-    # (e.g. "mainsequence.examples.BinanceMarketCapTS" and "BinanceMarketCapTS").
+    # Key explicit identifiers by the authored base and the resolved namespaced identifier.
     namespace_prefix = f"{markets_namespace()}."
     by_identifier: dict[str, type] = {}
-    for model in metatable_provider_models():
+    for model in _explicit_table_models():
+        authored_identifier = str(
+            getattr(model, "__markets_base_identifier__", "")
+            or getattr(model, "__markets_authored_identifier__", "")
+        )
+        if authored_identifier:
+            by_identifier[authored_identifier] = model
         identifier = str(model.__metatable_identifier__)
         by_identifier[identifier] = model
         if identifier.startswith(namespace_prefix):
@@ -102,11 +141,18 @@ def resolve_scope(selection: list[str]) -> list[type]:
 def build_scoped_provider(models: list[type]) -> Any:
     """Provider scoped to ``models``, sharing the full provider's version table + locations."""
 
-    from . import SHARED_PROVIDER_KWARGS
+    from . import (
+        SHARED_PROVIDER_KWARGS,
+        project_include_object_hook,
+        project_target_metadata_for_models,
+    )
 
+    provider_kwargs = dict(SHARED_PROVIDER_KWARGS)
+    provider_kwargs["target_metadata"] = project_target_metadata_for_models(models)
     return build_metatable_migration_provider(
-        **SHARED_PROVIDER_KWARGS,
+        **provider_kwargs,
         metatable_models=list(models),
+        include_object_hook=project_include_object_hook,
     )
 
 

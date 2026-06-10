@@ -51,11 +51,11 @@ class BinanceMarketCapSignalTests(unittest.TestCase):
             fallback,
         )
 
-    def test_calculate_signal_weights_maps_base_market_cap_back_to_tradable_asset(
+    def test_calculate_signal_weights_maps_base_market_cap_back_to_held_asset(
         self,
     ) -> None:
         asset = SimpleNamespace(
-            unique_identifier="XLM/USDT__BINANCE",
+            unique_identifier="XLM__BINANCE",
             spot_reference_asset_unique_identifier="XLM__BINANCE",
         )
         signal = object.__new__(BinanceMarketCapSignal)
@@ -70,7 +70,7 @@ class BinanceMarketCapSignalTests(unittest.TestCase):
             num_top_assets=1,
         )
         update_statistics = UpdateStatistics(
-            index_progress={"signal-uid": {"XLM/USDT__BINANCE": None}},
+            index_progress={"signal-uid": {"XLM__BINANCE": None}},
         )
         update_statistics._initial_fallback_date = dt.datetime(2017, 1, 1, tzinfo=dt.timezone.utc)
         signal.update_statistics = update_statistics
@@ -102,7 +102,7 @@ class BinanceMarketCapSignalTests(unittest.TestCase):
             dimension_range_map[0]["coordinate"],
             {"asset_identifier": "XLM__BINANCE"},
         )
-        self.assertIn((time_index[0], "XLM/USDT__BINANCE"), result.index)
+        self.assertIn((time_index[0], "XLM__BINANCE"), result.index)
 
 
 if __name__ == "__main__":

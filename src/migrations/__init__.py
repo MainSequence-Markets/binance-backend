@@ -14,8 +14,10 @@ from mainsequence.meta_tables import POSTGRES_IDENTIFIER_MAX_LENGTH, bounded_ide
 from mainsequence.meta_tables.migrations import (
     build_alembic_version_metatable,
     build_metatable_migration_provider,
+    metadata_for_models,
 )
 from msm.base import MARKETS_SCHEMA, MarketsBase, markets_table_name
+from msm.models import AccountGroupTable, AccountTable, AssetTable
 from msm.settings import (
     markets_auto_register_namespace,
     markets_identifier,
@@ -51,6 +53,35 @@ BinanceConnectorsAlembicVersion = build_alembic_version_metatable(
     table_name=_alembic_version_table_name(),
 )
 
+_DEPENDENCY_MODELS: tuple[type[MarketsBase], ...] = (
+    AssetTable,
+    AccountGroupTable,
+    AccountTable,
+)
+
+
+def project_target_metadata_for_models(models: list[type[MarketsBase]]):
+    """Metadata scoped to project models plus FK dependency tables."""
+
+    return metadata_for_models([*models, *_DEPENDENCY_MODELS])
+
+
+def project_include_object_hook(object_, name, type_, reflected, compare_to):
+    """Keep ms-markets dependency tables available for FK resolution only."""
+
+    dependency_table_names = {
+        model.__table__.name
+        for model in _DEPENDENCY_MODELS
+    }
+    if type_ == "table" and name in dependency_table_names:
+        return False
+
+    table = getattr(object_, "table", None)
+    if getattr(table, "name", None) in dependency_table_names:
+        return False
+
+    return True
+
 
 # Shared across the full provider and every scoped provider (src/migrations/scopes.py): only
 # ``metatable_models`` differs, so all revisions chain in ONE history / version table.
@@ -59,7 +90,7 @@ SHARED_PROVIDER_KWARGS = {
     "migration_namespace": markets_namespace(),
     "script_location": "src.migrations:",
     "version_location_prefix": "src.migrations:versions",
-    "target_metadata": MarketsBase.metadata,
+    "target_metadata": project_target_metadata_for_models(metatable_provider_models()),
     "alembic_registry": BinanceConnectorsAlembicVersion,
 }
 
@@ -67,6 +98,7 @@ SHARED_PROVIDER_KWARGS = {
 migration = build_metatable_migration_provider(
     **SHARED_PROVIDER_KWARGS,
     metatable_models=metatable_provider_models(),
+    include_object_hook=project_include_object_hook,
 )
 
 
@@ -74,4 +106,6 @@ __all__ = [
     "BinanceConnectorsAlembicVersion",
     "SHARED_PROVIDER_KWARGS",
     "migration",
+    "project_include_object_hook",
+    "project_target_metadata_for_models",
 ]

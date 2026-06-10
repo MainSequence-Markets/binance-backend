@@ -21,13 +21,23 @@ from ..settings import (
 )
 from ..stablecoins import STABLE_COINS_SYMBOLS
 from .msm_runtime import create_spot_markets_runtime
-from .binance_asset_characteristics import write_binance_spot_asset_characteristics
+from .binance_asset_characteristics import (
+    attach_current_snapshot_from_binance_characteristics,
+    write_binance_spot_asset_characteristics,
+)
 from .binance_spot_source import (
     BinanceSpotSymbol,
     fetch_binance_spot_exchange_info,
     find_binance_spot_symbol,
     load_binance_spot_symbols,
     select_top_market_cap_spot_symbols,
+)
+from .msm_asset_registry import (
+    MsmAssetRegistrationDefinition,
+    MsmCurrencySpotRegistrationDefinition,
+    MsmAssetTypeDefinition,
+    ensure_msm_assets,
+    ensure_msm_currency_spot_assets,
 )
 
 if TYPE_CHECKING:
@@ -793,40 +803,53 @@ def register_binance_spot_assets(
     }
 
     spot_runtime = create_spot_markets_runtime(timeout=timeout)
-    Asset, AssetType, CurrencySpot = _load_msm_assets_api()
-    AssetType.upsert(
-        asset_type=MSM_CURRENCY_ASSET_TYPE,
-        display_name="Currency",
-        description="Currency asset.",
+    currency_registration = ensure_msm_assets(
+        [
+            MsmAssetRegistrationDefinition(
+                unique_identifier=currency.unique_identifier,
+                asset_type=MSM_CURRENCY_ASSET_TYPE,
+                snapshot={
+                    "symbol": currency.asset_symbol,
+                    "exchange_code": BINANCE_EXCHANGE_CODE,
+                    "asset_ticker_group_id": currency.asset_symbol[:12],
+                },
+            )
+            for currency in plan.currencies
+        ],
+        asset_types=[
+            MsmAssetTypeDefinition(
+                asset_type=MSM_CURRENCY_ASSET_TYPE,
+                display_name="Currency",
+                description="Currency asset.",
+            )
+        ],
+        existing_assets_by_unique_identifier=existing_currencies_by_uid,
+        time_index=plan.generated_at,
     )
-    created_currencies_by_uid: dict[str, Any] = {}
-    for currency in registration_resolution.missing_currencies:
-        asset = Asset.upsert(
-            unique_identifier=currency.unique_identifier,
-            asset_type=MSM_CURRENCY_ASSET_TYPE,
-        )
-        created_currencies_by_uid[asset.unique_identifier] = asset
+    created_currencies_by_uid = currency_registration.created_assets_by_unique_identifier
+    currencies_by_uid = currency_registration.assets_by_unique_identifier
 
-    currencies_by_uid = {
-        **existing_currencies_by_uid,
-        **created_currencies_by_uid,
-    }
-
-    created_spot_pairs_by_uid: dict[str, Any] = {}
-    for spot_pair in registration_resolution.missing_spot_pairs:
-        base_currency = currencies_by_uid[spot_pair.base_asset_unique_identifier]
-        quote_currency = currencies_by_uid[spot_pair.quote_asset_unique_identifier]
-        asset = CurrencySpot.upsert(
-            unique_identifier=spot_pair.unique_identifier,
-            base_currency_uid=base_currency.uid,
-            quote_currency_uid=quote_currency.uid,
-        )
-        created_spot_pairs_by_uid[asset.unique_identifier] = asset
-    spot_pairs_by_uid = {
-        **existing_spot_pairs_by_uid,
-        **created_spot_pairs_by_uid,
-    }
-    write_binance_spot_asset_characteristics(
+    spot_pair_registration = ensure_msm_currency_spot_assets(
+        [
+            MsmCurrencySpotRegistrationDefinition(
+                unique_identifier=spot_pair.unique_identifier,
+                base_currency_unique_identifier=spot_pair.base_asset_unique_identifier,
+                quote_currency_unique_identifier=spot_pair.quote_asset_unique_identifier,
+                snapshot={
+                    "symbol": spot_pair.symbol,
+                    "exchange_code": BINANCE_EXCHANGE_CODE,
+                    "asset_ticker_group_id": spot_pair.base_asset_symbol[:12],
+                },
+            )
+            for spot_pair in plan.spot_pairs
+        ],
+        currency_assets_by_unique_identifier=currencies_by_uid,
+        existing_assets_by_unique_identifier=existing_spot_pairs_by_uid,
+        time_index=plan.generated_at,
+    )
+    created_spot_pairs_by_uid = spot_pair_registration.created_assets_by_unique_identifier
+    spot_pairs_by_uid = spot_pair_registration.assets_by_unique_identifier
+    written_characteristics = write_binance_spot_asset_characteristics(
         plan=plan,
         currencies_by_unique_identifier=currencies_by_uid,
         spot_pairs_by_unique_identifier=spot_pairs_by_uid,
@@ -834,6 +857,17 @@ def register_binance_spot_assets(
         source_retrieved_at=plan.generated_at,
         timeout=timeout,
     )
+    if isinstance(written_characteristics, dict):
+        for unique_identifier, asset in {
+            **currencies_by_uid,
+            **spot_pairs_by_uid,
+        }.items():
+            characteristics = written_characteristics.get(unique_identifier)
+            if characteristics is not None:
+                attach_current_snapshot_from_binance_characteristics(
+                    asset,
+                    characteristics,
+                )
 
     return {
         "currencies": currencies_by_uid,

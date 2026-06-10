@@ -50,6 +50,36 @@ def _contract(**overrides: object) -> SimpleNamespace:
     return SimpleNamespace(**values)
 
 
+def _sidecar_row(
+    *,
+    asset_uid: uuid.UUID,
+    asset_unique_identifier: str,
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        asset_uid=asset_uid,
+        asset_unique_identifier=asset_unique_identifier,
+        asset_family="usdm_futures",
+        venue="BINANCE_FUTURES",
+        market_type="USDM_FUTURES",
+        asset_kind="usdm_future",
+        binance_symbol="BTCUSDT",
+        display_symbol="BTC/USDT",
+        status="TRADING",
+        base_asset_unique_identifier="BTC__BINANCE",
+        quote_asset_unique_identifier="USDT__BINANCE",
+        margin_asset_unique_identifier="USDT__BINANCE",
+        underlying_index_unique_identifier="BTC/USDT__BINANCE_INDEX",
+        futures_type=BINANCE_FUTURES_TYPE,
+        pair="BTCUSDT",
+        contract_type="PERPETUAL",
+        maturity_code=None,
+        contract_size=None,
+        spot_reference_unique_identifier="BTC/USDT__BINANCE",
+        is_spot_trading_allowed=None,
+        is_margin_trading_allowed=None,
+    )
+
+
 class BinanceFuturesMsmTests(unittest.TestCase):
     def test_underlying_index_identifier_is_stable_from_base_and_quote(self) -> None:
         self.assertEqual(
@@ -176,6 +206,7 @@ class BinanceFuturesMsmTests(unittest.TestCase):
             missing_futures=[contract],
         )
 
+        snapshots_mock = Mock()
         with (
             patch("src.assets.binance_futures_msm.create_futures_markets_runtime"),
             patch(
@@ -183,9 +214,35 @@ class BinanceFuturesMsmTests(unittest.TestCase):
                 return_value=(asset_api, asset_type_api, future_api, index_api),
             ),
             patch(
+                "src.assets.msm_asset_registry._load_msm_assets_api",
+                return_value=(asset_api, asset_type_api),
+            ),
+            patch(
+                "src.assets.msm_asset_registry.query_msm_assets_by_unique_identifier",
+                return_value={},
+            ),
+            patch(
+                "src.assets.msm_asset_registry.publish_msm_asset_registration_snapshots",
+                new=snapshots_mock,
+            ),
+            patch(
+                "src.assets.msm_asset_registry._load_msm_future_api",
+                return_value=future_api,
+            ),
+            patch(
+                "src.assets.msm_asset_registry._load_msm_index_api",
+                return_value=index_api,
+            ),
+            patch(
                 "src.assets.binance_asset_characteristics.write_binance_futures_asset_characteristics"
             ) as sidecar_mock,
         ):
+            sidecar_mock.return_value = {
+                "BTC/USDT__BINANCE_FUTURES": _sidecar_row(
+                    asset_uid=future_uid,
+                    asset_unique_identifier="BTC/USDT__BINANCE_FUTURES",
+                )
+            }
             results = register_binance_futures_assets(
                 plan,
                 registration_resolution=resolution,
@@ -201,7 +258,40 @@ class BinanceFuturesMsmTests(unittest.TestCase):
         self.assertEqual(future_payload["unique_identifier"], "BTC/USDT__BINANCE_FUTURES")
         self.assertEqual(future_payload["underlying_index_uid"], index_uid)
         self.assertEqual(results["futures"], {"BTC/USDT__BINANCE_FUTURES": future})
+        self.assertEqual(future.current_snapshot.name, "BTCUSDT")
+        self.assertEqual(future.current_snapshot.ticker, "BTCUSDT")
         sidecar_mock.assert_called_once()
+        self.assertEqual(snapshots_mock.call_count, 2)
+        currency_snapshot_call = snapshots_mock.call_args_list[0]
+        future_snapshot_call = snapshots_mock.call_args_list[1]
+        self.assertEqual(currency_snapshot_call.kwargs["time_index"], plan.generated_at)
+        self.assertEqual(future_snapshot_call.kwargs["time_index"], plan.generated_at)
+        self.assertEqual(
+            [
+                {
+                    "asset_identifier": definition.unique_identifier,
+                    **definition.snapshot,
+                }
+                for definition in currency_snapshot_call.args[0]
+            ],
+            [{"asset_identifier": "USDT__BINANCE"}],
+        )
+        self.assertEqual(
+            [
+                {
+                    "asset_identifier": definition.unique_identifier,
+                    **definition.snapshot,
+                }
+                for definition in future_snapshot_call.args[0]
+            ],
+            [
+                {
+                    "asset_identifier": "BTC/USDT__BINANCE_FUTURES",
+                    "symbol": "BTCUSDT",
+                    "asset_ticker_group_id": "BTC",
+                },
+            ],
+        )
 
     def test_write_binance_futures_asset_characteristics_persists_binance_fields(self) -> None:
         contract = _contract()

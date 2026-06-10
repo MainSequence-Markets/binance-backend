@@ -3,11 +3,11 @@
 These mirror the asset-side ``BinanceAssetCharacteristicsTable``: Binance-only account metadata kept
 out of the generic ms-markets ``AccountTable``, keyed one-to-one by ``account_uid``.
 
-ms-markets 0.0.33 idiom (verified against installed ``msm/models/assets/*.py``):
+ms-markets extension-table idiom:
 
-- ``BinanceMarketsMetaTableMixin, MarketsBase``; identity via ``__metatable_identifier__`` (the
-  physical table name derives as ``binance_connectors__<identifier>__<namespace>`` via the project
-  ``__markets_storage_app__``).
+- ``BinanceMarketsMetaTableMixin, MarketsBase``; authored identity via
+  ``__markets_base_identifier__``. ms-markets derives the active namespaced
+  ``__metatable_identifier__`` from the project mixin namespace.
 - ``account_uid`` is the **primary key and the foreign key** to ``AccountTable.uid`` via a plain,
   auto-named ``sqlalchemy.ForeignKey(f"{AccountTable.__table__.fullname}.uid", ondelete="CASCADE")``
   (no ``MetaTableForeignKey`` — it is no longer exported from ``mainsequence.meta_tables``).
@@ -108,7 +108,7 @@ class BinanceSpotAccountDetails(
     """Binance spot account detail row (``GET /api/v3/account``), keyed by AccountTable.uid."""
 
     __project_storage_concept__ = "acct_spot"
-    __metatable_identifier__ = "BinanceSpotAccountDetails"
+    __markets_base_identifier__ = "BinanceSpotAccountDetails"
     __metatable_extra_hash_components__: ClassVar[dict[str, str]] = {
         "storage_name": f"{PROJECT_NAMESPACE_SLUG}_binance_spot_account_details",
     }
@@ -149,7 +149,7 @@ class BinanceFuturesAccountDetail(
     """Binance USD-M futures account detail row (``GET /fapi/v2/account``), keyed by AccountTable.uid."""
 
     __project_storage_concept__ = "acct_usdm"
-    __metatable_identifier__ = "BinanceFuturesAccountDetail"
+    __markets_base_identifier__ = "BinanceFuturesAccountDetail"
     __metatable_extra_hash_components__: ClassVar[dict[str, str]] = {
         "storage_name": f"{PROJECT_NAMESPACE_SLUG}_binance_futures_account_detail",
     }

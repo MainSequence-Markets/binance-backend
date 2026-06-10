@@ -7,6 +7,7 @@ from unittest.mock import ANY, patch
 
 from src.assets.binance_asset_characteristics import (
     BinanceAssetCharacteristics,
+    BinanceAssetCharacteristicsTable,
     BinanceSpotAssetCharacteristicsLookup,
     load_binance_spot_asset_characteristics_lookup,
     resolve_binance_spot_asset_characteristics_by_identity,
@@ -14,6 +15,17 @@ from src.assets.binance_asset_characteristics import (
 
 
 class BinanceAssetCharacteristicsLookupTests(unittest.TestCase):
+    def test_table_uses_project_markets_base_identifier(self) -> None:
+        self.assertEqual(
+            BinanceAssetCharacteristicsTable.__markets_base_identifier__,
+            "BinanceAssetCharacteristics",
+        )
+        self.assertTrue(
+            BinanceAssetCharacteristicsTable.__metatable_identifier__.endswith(
+                ".BinanceAssetCharacteristics"
+            )
+        )
+
     @staticmethod
     def _row(
         *,

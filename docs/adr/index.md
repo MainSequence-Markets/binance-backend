@@ -8,3 +8,4 @@
 - [ADR 0006: Adopt The SDK-Managed MetaTable Migration Provider](0006-adopt-sdk-managed-metatable-migration-provider.md)
 - [ADR 0007: Binance Account Registration And Holdings Snapshots](0007-binance-account-registration-and-holdings.md)
 - [ADR 0008: Market-Cap Portfolios From Binance Asset Categories](0008-market-cap-portfolios-from-asset-categories.md)
+- [ADR 0009: Portfolio Quote Valuation Asset Configuration](0009-portfolio-quote-valuation-asset-configuration.md)

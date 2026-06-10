@@ -4,11 +4,6 @@ from dataclasses import dataclass
 import json
 from typing import Any, Callable
 
-from .utils import (
-    apply_pricing_configurations,
-    resolve_asset_payloads_for_registration,
-)
-
 SPOT_ASSET_CLASS = "spot"
 OPTION_ASSET_CLASS = "option"
 USDM_FUTURE_ASSET_CLASS = "usdm-future"
@@ -81,56 +76,8 @@ def _build_registration_spec(asset_class: str) -> SingleAssetRegistrationSpec:
     raise ValueError(f"Unsupported asset class: {asset_class!r}")
 
 
-def _load_mainsequence_client() -> Any:
-    import mainsequence.client as msc
-
-    return msc
-
-
 def _emit_json(emit: EmitFn, payload: dict[str, Any]) -> None:
     emit(json.dumps(payload, indent=2, sort_keys=True))
-
-
-def _payloads_for_plan(plan: Any, group_names: tuple[str, ...]) -> dict[str, list[dict[str, Any]]]:
-    payloads_by_group: dict[str, list[dict[str, Any]]] = {}
-    for group_name in group_names:
-        assets = getattr(plan, group_name)
-        payloads_by_group[group_name] = [asset.to_mainsequence_payload() for asset in assets]
-    return payloads_by_group
-
-
-def _group_assets_by_unique_identifier(plan: Any, group_names: tuple[str, ...]) -> dict[str, set[str]]:
-    assets_by_group: dict[str, set[str]] = {}
-    for group_name in group_names:
-        assets = getattr(plan, group_name)
-        assets_by_group[group_name] = {asset.unique_identifier for asset in assets}
-    return assets_by_group
-
-
-def _summary_counts(
-    uids_by_group: dict[str, set[str]],
-    payloads_by_uid: dict[str, dict[str, Any]],
-) -> dict[str, int]:
-    return {
-        group_name: sum(1 for uid in unique_identifiers if uid in payloads_by_uid)
-        for group_name, unique_identifiers in uids_by_group.items()
-    }
-
-
-def _create_missing_assets(
-    payloads_by_uid: dict[str, dict[str, Any]],
-    *,
-    timeout: float | None = None,
-) -> dict[str, Any]:
-    if not payloads_by_uid:
-        return {}
-
-    msc = _load_mainsequence_client()
-    assets = msc.Asset.batch_get_or_register_custom_assets(
-        list(payloads_by_uid.values()),
-        timeout=timeout,
-    )
-    return {asset.unique_identifier: asset for asset in assets}
 
 
 def _serialize_asset_uids(assets_by_unique_identifier: dict[str, Any]) -> dict[str, str]:
@@ -322,6 +269,58 @@ def _run_futures_single_asset_registration(
     )
 
 
+def _run_options_single_asset_registration(
+    request: SingleAssetRegistrationRequest,
+    *,
+    emit: EmitFn = print,
+    timeout: float | None = None,
+) -> None:
+    from ..assets import (
+        build_single_option_registration_plan,
+        register_binance_options_assets,
+    )
+
+    plan = build_single_option_registration_plan(request.symbol)
+
+    emit("Planned Binance options asset registration")
+    _emit_json(
+        emit,
+        {
+            "asset_class": request.asset_class,
+            "symbol": request.symbol,
+            "plan_summary": plan.summary(),
+            "planned_unique_identifiers": sorted(
+                [
+                    *(currency.unique_identifier for currency in plan.currencies),
+                    *(option.unique_identifier for option in plan.options),
+                ]
+            ),
+        },
+    )
+
+    emit("Executing registration against MainSequence...")
+    results = register_binance_options_assets(
+        plan=plan,
+        attach_pricing_details=request.attach_pricing_details,
+        timeout=timeout,
+    )
+    _emit_json(
+        emit,
+        {
+            "asset_class": request.asset_class,
+            "symbol": request.symbol,
+            "resolved_currencies": _serialize_asset_uids(results["currencies"]),
+            "resolved_options": _serialize_asset_uids(results["options"]),
+            "existing_currencies": _serialize_asset_uids(
+                results["existing_currencies"]
+            ),
+            "existing_options": _serialize_asset_uids(results["existing_options"]),
+            "created_currencies": _serialize_asset_uids(results["created_currencies"]),
+            "created_options": _serialize_asset_uids(results["created_options"]),
+        },
+    )
+
+
 def run_single_asset_registration(
     request: SingleAssetRegistrationRequest,
     *,
@@ -330,6 +329,14 @@ def run_single_asset_registration(
 ) -> None:
     if request.asset_class == SPOT_ASSET_CLASS:
         _run_spot_single_asset_registration(
+            request,
+            emit=emit,
+            timeout=timeout,
+        )
+        return
+
+    if request.asset_class == OPTION_ASSET_CLASS:
+        _run_options_single_asset_registration(
             request,
             emit=emit,
             timeout=timeout,
@@ -348,84 +355,7 @@ def run_single_asset_registration(
         )
         return
 
-    spec = _build_registration_spec(request.asset_class)
-    plan = spec.build_plan(request.symbol)
-    payloads_by_group = _payloads_for_plan(plan, spec.group_names)
-    payloads = [payload for group_payloads in payloads_by_group.values() for payload in group_payloads]
-    resolution = resolve_asset_payloads_for_registration(payloads, timeout=timeout)
-
-    if resolution.has_conflicts:
-        raise RuntimeError(
-            "Conflicting existing assets were found for the planned registration payloads:\n"
-            + json.dumps(
-                resolution.conflicting_assets_by_unique_identifier,
-                indent=2,
-                sort_keys=True,
-            )
-        )
-
-    uids_by_group = _group_assets_by_unique_identifier(plan, spec.group_names)
-
-    emit(f"Planned {spec.title}")
-    _emit_json(
-        emit,
-        {
-            "asset_class": request.asset_class,
-            "symbol": request.symbol,
-            "plan_summary": plan.summary(),
-            "existing_counts": _summary_counts(
-                uids_by_group,
-                resolution.exact_existing_assets_by_unique_identifier,
-            ),
-            "to_create_counts": _summary_counts(
-                uids_by_group,
-                resolution.missing_payloads_by_unique_identifier,
-            ),
-            "existing_unique_identifiers": sorted(
-                resolution.exact_existing_assets_by_unique_identifier.keys()
-            ),
-            "to_create_unique_identifiers": sorted(
-                resolution.missing_payloads_by_unique_identifier.keys()
-            ),
-        },
-    )
-
-    emit("Executing registration against MainSequence...")
-    created_assets_by_uid = _create_missing_assets(
-        resolution.missing_payloads_by_unique_identifier,
-        timeout=timeout,
-    )
-    resolved_assets_by_uid = {
-        **resolution.exact_existing_assets_by_unique_identifier,
-        **created_assets_by_uid,
-    }
-
-    if request.attach_pricing_details:
-        apply_pricing_configurations(
-            assets_by_unique_identifier=resolved_assets_by_uid,
-            pricing_configurations_by_unique_identifier=plan.pricing_configurations(),
-            timeout=timeout,
-        )
-
-    _emit_json(
-        emit,
-        {
-            "asset_class": request.asset_class,
-            "symbol": request.symbol,
-            "resolved_assets": {
-                unique_identifier: asset.id
-                for unique_identifier, asset in resolved_assets_by_uid.items()
-            },
-            "existing_assets": {
-                unique_identifier: asset.id
-                for unique_identifier, asset in resolution.exact_existing_assets_by_unique_identifier.items()
-            },
-            "created_assets": {
-                unique_identifier: asset.id
-                for unique_identifier, asset in created_assets_by_uid.items()
-            },
-        },
-    )
+    raise ValueError(f"Unsupported asset class: {request.asset_class!r}")
 
 
 __all__ = [

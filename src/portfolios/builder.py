@@ -6,7 +6,8 @@ NAV (``PortfoliosDataNode``) are reused unchanged from ``msm_portfolios``. This 
 1. resolves the universe (the category's member assets) and the per-asset supply anchor,
 2. publishes the return-anchored market-cap series (``BinanceMarketCap``),
 3. configures + runs the ``MarketCap`` signal + ``PortfoliosDataNode``,
-4. persists the portfolio identity via ``Portfolio.upsert`` and links the produced DataNode uids.
+4. pre-registers the portfolio identity via ``Portfolio.upsert``; ``PortfoliosDataNode.run``
+   links the produced DataNode uids through the current ms-markets registration contract.
 
 Heavy ms-markets imports are deferred into ``build_market_cap_portfolio`` so this module imports
 offline; the actual run needs auth + the migrated portfolio/market-cap tables.
@@ -23,6 +24,7 @@ import pandas as pd
 from pydantic import BaseModel, ConfigDict
 from msm.settings import ASSET_IDENTIFIER_DIMENSION
 
+from ..binance_raw_locations import normalize_frequency_id
 from ..data_nodes import BinanceTradeTimeBarsConfig, BinanceTradeTimeBarsNode
 from ..settings import BINANCE_FUTURES_UID_SUFFIX
 from .config import (
@@ -31,7 +33,7 @@ from .config import (
     DEFAULT_PORTFOLIO_FREQUENCY_ID,
     PORTFOLIO_CALENDAR_IDENTIFIER,
     PORTFOLIO_INDEX_TYPE,
-    build_portfolio_index_unique_identifier,
+    build_published_index_unique_identifier,
     build_portfolio_unique_identifier,
 )
 from .calendar import ensure_crypto_24_7_calendar
@@ -41,6 +43,7 @@ from .market_cap_series import (
 )
 from .market_cap_signal import BinanceMarketCapSignal
 from .prices import resolve_bars_table_uid
+from .valuation import PortfolioValuationResolver, ValuationMappedPortfoliosDataNode
 
 EmitFn = Callable[[str], None]
 _PORTFOLIO_DATA_START = dt.datetime(2017, 1, 1, tzinfo=dt.timezone.utc)
@@ -58,7 +61,13 @@ class PortfolioBuildResult:
 
 
 class PortfolioMarketCapAssetBinding(BaseModel):
-    """Portfolio tradable asset plus its market-cap base-currency reference."""
+    """Portfolio held asset plus source-price and market-cap references.
+
+    ``asset_identifier`` is the persisted source price asset, for example
+    ``BTC/USDT__BINANCE``. ``unique_identifier`` is the asset the portfolio
+    holds and the signal writes, for example ``BTC__BINANCE`` for spot and the
+    futures contract identifier for futures.
+    """
 
     model_config = ConfigDict(frozen=True)
 
@@ -67,6 +76,40 @@ class PortfolioMarketCapAssetBinding(BaseModel):
     base_asset_unique_identifier: str
     quote_asset_unique_identifier: str
     spot_reference_asset_unique_identifier: str
+
+
+class MarketCapSignalAsset(BaseModel):
+    """Held portfolio asset for MarketCap signal output."""
+
+    model_config = ConfigDict(frozen=True)
+
+    unique_identifier: str
+    spot_reference_asset_unique_identifier: str
+
+
+def normalize_market_cap_portfolio_frequency(frequency_id: str) -> str:
+    """Normalize and validate the frequency supported by the current market-cap portfolio path."""
+
+    normalized = normalize_frequency_id(frequency_id)
+    if normalized != DEFAULT_PORTFOLIO_FREQUENCY_ID:
+        raise ValueError(
+            "The market-cap portfolio workflow currently supports only "
+            f"{DEFAULT_PORTFOLIO_FREQUENCY_ID!r}. BinanceMarketCapStorage is daily, so "
+            f"frequency_id={frequency_id!r} would mix a {normalized!r} price source with "
+            "daily market-cap storage."
+        )
+    return normalized
+
+
+def _to_utc_datetime(value: Any) -> dt.datetime | None:
+    if value is None:
+        return None
+    timestamp = pd.Timestamp(value)
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.tz_localize(dt.timezone.utc)
+    else:
+        timestamp = timestamp.tz_convert(dt.timezone.utc)
+    return timestamp.to_pydatetime()
 
 
 def _currency_symbol(asset_unique_identifier: str) -> str:
@@ -107,7 +150,7 @@ def _build_supply_map(
 def _resolve_portfolio_market_cap_bindings(
     asset_identifiers: Sequence[str],
 ) -> list[PortfolioMarketCapAssetBinding]:
-    """Resolve tradable assets to their base-currency market-cap assets from sidecar properties."""
+    """Resolve source price assets to held portfolio assets and market-cap assets."""
 
     from ..assets.binance_asset_characteristics import (
         load_binance_asset_characteristics_lookup,
@@ -130,10 +173,15 @@ def _resolve_portfolio_market_cap_bindings(
             missing_properties.append(asset_identifier)
             continue
 
+        portfolio_asset_unique_identifier = (
+            asset_identifier
+            if asset_identifier.endswith(BINANCE_FUTURES_UID_SUFFIX)
+            else row.base_asset_unique_identifier
+        )
         bindings.append(
             PortfolioMarketCapAssetBinding(
                 asset_identifier=asset_identifier,
-                unique_identifier=asset_identifier,
+                unique_identifier=portfolio_asset_unique_identifier,
                 base_asset_unique_identifier=row.base_asset_unique_identifier,
                 quote_asset_unique_identifier=row.quote_asset_unique_identifier,
                 spot_reference_asset_unique_identifier=row.base_asset_unique_identifier,
@@ -160,8 +208,16 @@ def _interpolated_price_asset_scope(asset_identifiers: Sequence[str]) -> list[st
 
 def _market_cap_signal_asset_scope(
     bindings: Sequence[PortfolioMarketCapAssetBinding],
-) -> list[PortfolioMarketCapAssetBinding]:
-    return list(bindings)
+) -> list[MarketCapSignalAsset]:
+    return [
+        MarketCapSignalAsset(
+            unique_identifier=binding.unique_identifier,
+            spot_reference_asset_unique_identifier=(
+                binding.spot_reference_asset_unique_identifier
+            ),
+        )
+        for binding in bindings
+    ]
 
 
 def _emit(emit: EmitFn | None, line: str) -> None:
@@ -216,6 +272,90 @@ def _frame_summary(frame: pd.DataFrame | None) -> str:
     return ", ".join(parts)
 
 
+def _frame_max_time_index(frame: pd.DataFrame | None) -> dt.datetime | None:
+    if frame is None or frame.empty or "time_index" not in frame.index.names:
+        return None
+    return _to_utc_datetime(frame.index.get_level_values("time_index").max())
+
+
+def _node_update_statistics_for_identity(
+    node: Any,
+    identity_value: str,
+) -> dt.datetime | None:
+    stats = getattr(node, "update_statistics", None)
+    if stats is None:
+        manager = getattr(node, "local_persist_manager", None)
+        if manager is not None and hasattr(manager, "get_update_statistics_for_table"):
+            try:
+                stats = manager.get_update_statistics_for_table()
+            except Exception as exc:
+                if exc.__class__.__name__ != "DoesNotExist":
+                    raise
+                return None
+        elif hasattr(node, "get_update_statistics"):
+            try:
+                stats = node.get_update_statistics()
+            except Exception as exc:
+                if exc.__class__.__name__ != "DoesNotExist":
+                    raise
+                return None
+    if stats is None:
+        return None
+
+    identity_getter = getattr(stats, "get_last_update_for_identity", None)
+    if callable(identity_getter):
+        return _to_utc_datetime(identity_getter(identity_value))
+
+    progress = getattr(stats, "index_progress", None) or {}
+    progress_value = progress.get(identity_value)
+    if isinstance(progress_value, Mapping):
+        return _to_utc_datetime(
+            progress_value.get("max") or progress_value.get("time_index")
+        )
+    if progress_value is not None:
+        return _to_utc_datetime(progress_value)
+
+    return None
+
+
+def _assert_portfolio_graph_window_is_valid(
+    *,
+    portfolio_values_node: Any,
+    portfolio_identifier: str,
+    available_source_bars: pd.DataFrame,
+    available_market_cap: pd.DataFrame,
+    emit: EmitFn | None,
+) -> None:
+    source_bars_end = _frame_max_time_index(available_source_bars)
+    market_cap_end = _frame_max_time_index(available_market_cap)
+    if source_bars_end is None or market_cap_end is None:
+        raise RuntimeError(
+            "Cannot run the portfolio graph because upstream date coverage could not be "
+            f"resolved: source_bars_end={source_bars_end}, market_cap_end={market_cap_end}."
+        )
+
+    upstream_end = min(source_bars_end, market_cap_end)
+    existing_portfolio_end = _node_update_statistics_for_identity(
+        portfolio_values_node,
+        portfolio_identifier,
+    )
+    _emit(
+        emit,
+        "portfolio graph date preflight: "
+        f"source bars through {source_bars_end}, "
+        f"market cap through {market_cap_end}, "
+        f"existing portfolio {portfolio_identifier} through {existing_portfolio_end}",
+    )
+    if existing_portfolio_end is not None and existing_portfolio_end > upstream_end:
+        _emit(
+            emit,
+            "portfolio graph date preflight: existing portfolio values are already "
+            f"updated through {existing_portfolio_end} for {portfolio_identifier}, "
+            f"while upstream source data is available through {upstream_end}; "
+            "ms-markets should treat this as a no-op update window.",
+        )
+
+
 def _read_available_frame(node: Any, asset_identifiers: Sequence[str]) -> pd.DataFrame:
     frame = node.get_df_between_dates(
         start_date=_PORTFOLIO_DATA_START,
@@ -239,10 +379,11 @@ def _read_source_bars_frame(
     )
 
 
-def _ensure_portfolio_calendar() -> Any:
+def _ensure_portfolio_calendar(emit: EmitFn | None = None) -> Any:
     return ensure_crypto_24_7_calendar(
         valid_from=_PORTFOLIO_CALENDAR_START,
         valid_to=_PORTFOLIO_CALENDAR_END,
+        emit=emit,
     )
 
 
@@ -307,17 +448,16 @@ def _run_source_bars_update(
 class _ProjectPortfolioResolver:
     """Minimal portfolio resolver for ``PortfoliosDataNode.set_portfolio_configuration``.
 
-    The engine asks the resolver to map a configuration hash to a ``(portfolio, portfolio_index)`` pair;
-    we pre-create both and hand them back. NOTE (live-verify): mirror the example's resolver interface
-    (``get_or_create_from_configuration_hash``) against the installed ``msm_portfolios``.
+    The engine asks the resolver to map a configuration hash to a ``Portfolio`` row.
+    Published indexes are optional references on the portfolio; they are not portfolio
+    identity and are not used for portfolio weights/values storage.
     """
 
-    def __init__(self, *, portfolio, portfolio_index) -> None:
+    def __init__(self, *, portfolio) -> None:
         self._portfolio = portfolio
-        self._portfolio_index = portfolio_index
 
     def get_or_create_from_configuration_hash(self, *_args, **_kwargs):
-        return self._portfolio, self._portfolio_index
+        return self._portfolio
 
 
 def build_market_cap_portfolio(
@@ -337,6 +477,8 @@ def build_market_cap_portfolio(
     resolver is used.
     """
 
+    frequency_id = normalize_market_cap_portfolio_frequency(frequency_id)
+
     from msm.api.indices import Index, IndexType
     from msm.api.portfolios import Portfolio
     from msm_portfolios.configuration import (
@@ -352,7 +494,6 @@ def build_market_cap_portfolio(
         InterpolatedPricesConfig,
     )
     from msm_portfolios.contrib.signals.market_cap import MarketCapConfig
-    from msm_portfolios.data_nodes import PortfoliosDataNode
     from msm_portfolios.enums import PriceTypeNames
     from msm_portfolios.rebalance_strategy import ImmediateSignal
 
@@ -457,6 +598,16 @@ def build_market_cap_portfolio(
     _emit(emit, "configuring MarketCap signal and immediate rebalance strategy ...")
     price_asset_scope = _interpolated_price_asset_scope(asset_identifiers)
     signal_asset_scope = _market_cap_signal_asset_scope(portfolio_market_cap_bindings)
+    valuation_resolver = PortfolioValuationResolver.from_bindings(
+        portfolio_market_cap_bindings
+    )
+    _emit(
+        emit,
+        "portfolio scopes resolved: "
+        f"{len(signal_asset_scope):,} held assets, "
+        f"{len(price_asset_scope):,} source price assets, "
+        f"{len(market_cap_asset_identifiers):,} market-cap assets",
+    )
     from mainsequence.client.metatables import TimeIndexMetaTable
 
     source_meta_table = TimeIndexMetaTable.get(uid=bars_table_uid)
@@ -516,16 +667,16 @@ def build_market_cap_portfolio(
         ),
     )
 
-    # 4. Identity (calendar + index + portfolio), then run, then link the produced node uids ------
+    # 4. Identity (calendar + index + portfolio), then run the graph ----------------------------
     _emit(emit, "ensuring crypto 24/7 calendar and portfolio identity ...")
-    calendar = _ensure_portfolio_calendar()
+    calendar = _ensure_portfolio_calendar(emit=emit)
     IndexType.upsert(
         index_type=PORTFOLIO_INDEX_TYPE,
         display_name="Portfolio",
         description="Portfolio index.",
     )
-    portfolio_index = Index.upsert(
-        unique_identifier=build_portfolio_index_unique_identifier(
+    published_index = Index.upsert(
+        unique_identifier=build_published_index_unique_identifier(
             asset_category_unique_identifier
         ),
         index_type=PORTFOLIO_INDEX_TYPE,
@@ -538,49 +689,49 @@ def build_market_cap_portfolio(
         unique_identifier=portfolio_unique_identifier,
         calendar_uid=calendar.uid,
         calendar_name=calendar.unique_identifier,
-        portfolio_index_uid=portfolio_index.uid,
+        published_index_uid=published_index.uid,
     )
 
-    portfolio_values_node = PortfoliosDataNode(
+    portfolio_values_node = ValuationMappedPortfoliosDataNode(
         namespace=namespace
     ).set_portfolio_configuration(
         portfolio_configuration,
         portfolio_resolver=_ProjectPortfolioResolver(
-            portfolio=portfolio, portfolio_index=portfolio_index
+            portfolio=portfolio
         ),
         portfolio_description=f"Return-anchored market-cap portfolio for {asset_category_unique_identifier}.",
+    ).set_valuation_resolver(
+        valuation_resolver
+    )
+    _assert_portfolio_graph_window_is_valid(
+        portfolio_values_node=portfolio_values_node,
+        portfolio_identifier=portfolio_unique_identifier,
+        available_source_bars=available_source_bars,
+        available_market_cap=available_market_cap,
+        emit=emit,
     )
     _emit(emit, "running ms-markets portfolio values DataNode graph ...")
     portfolio_result = portfolio_values_node.run(
         debug_mode=True, update_tree=True, force_update=True
     )
     _raise_if_run_failed(portfolio_result, "Portfolio values")
+    registered_portfolio = portfolio_result["portfolio"]
     _emit(
         emit,
         f"portfolio DataNode graph completed: {_frame_summary(_run_result_frame(portfolio_result))}",
     )
 
-    # Link the produced data nodes back onto the portfolio identity (phase 2 upsert).
-    _emit(emit, "linking signal, weights, and portfolio DataNode uids ...")
-    Portfolio.upsert(
-        unique_identifier=portfolio_unique_identifier,
-        calendar_uid=calendar.uid,
-        calendar_name=calendar.unique_identifier,
-        portfolio_index_uid=portfolio_index.uid,
-        signal_weights_data_node_uid=str(signal.data_node_update.uid),
-        portfolio_weights_data_node_uid=str(
-            portfolio_values_node._canonical_portfolio_weights_node().data_node_update.uid
-        ),
-        portfolio_data_node_uid=str(portfolio_values_node.data_node_update.uid),
-    )
-
     return PortfolioBuildResult(
         asset_category_unique_identifier=asset_category_unique_identifier,
         portfolio_unique_identifier=portfolio_unique_identifier,
-        portfolio_uid=str(portfolio.uid),
-        asset_count=len(asset_identifiers),
+        portfolio_uid=str(registered_portfolio.uid),
+        asset_count=len(signal_asset_scope),
         frequency_id=frequency_id,
     )
 
 
-__all__ = ["PortfolioBuildResult", "build_market_cap_portfolio"]
+__all__ = [
+    "PortfolioBuildResult",
+    "build_market_cap_portfolio",
+    "normalize_market_cap_portfolio_frequency",
+]

@@ -7,6 +7,7 @@ import uuid
 from unittest.mock import patch
 
 from src.registration.single_asset import (
+    OPTION_ASSET_CLASS,
     SPOT_ASSET_CLASS as SINGLE_SPOT_ASSET_CLASS,
     SingleAssetRegistrationRequest,
     USDM_FUTURE_ASSET_CLASS,
@@ -109,6 +110,53 @@ class SpotRegistrationCliTests(unittest.TestCase):
         self.assertEqual(
             result_payload["created_spot_pairs"],
             {"BTC/USDT__BINANCE": str(pair_asset.uid)},
+        )
+
+    def test_run_single_asset_registration_emits_uid_based_option_results(self) -> None:
+        currency = _asset("BTC__BINANCE_OPTIONS", "currency")
+        option = _asset("BTC/USDT_260327_100000_C__BINANCE_OPTIONS", "option")
+        plan = SimpleNamespace(
+            summary=lambda: {"currency_assets": 1, "options": 1},
+            currencies=[SimpleNamespace(unique_identifier=currency.unique_identifier)],
+            options=[SimpleNamespace(unique_identifier=option.unique_identifier)],
+        )
+        emitted_lines: list[str] = []
+
+        with (
+            patch(
+                "src.assets.build_single_option_registration_plan",
+                return_value=plan,
+            ) as build_plan,
+            patch(
+                "src.assets.register_binance_options_assets",
+                return_value={
+                    "currencies": {currency.unique_identifier: currency},
+                    "options": {option.unique_identifier: option},
+                    "existing_currencies": {},
+                    "existing_options": {},
+                    "created_currencies": {currency.unique_identifier: currency},
+                    "created_options": {option.unique_identifier: option},
+                },
+            ) as register_assets,
+        ):
+            run_single_asset_registration(
+                SingleAssetRegistrationRequest(
+                    asset_class=OPTION_ASSET_CLASS,
+                    symbol="BTC-260327-100000-C",
+                ),
+                emit=emitted_lines.append,
+            )
+
+        build_plan.assert_called_once_with("BTC-260327-100000-C")
+        register_assets.assert_called_once()
+        result_payload = json.loads(emitted_lines[3])
+        self.assertEqual(
+            result_payload["resolved_options"],
+            {option.unique_identifier: str(option.uid)},
+        )
+        self.assertEqual(
+            result_payload["created_currencies"],
+            {currency.unique_identifier: str(currency.uid)},
         )
 
     def test_run_single_asset_registration_emits_uid_based_futures_results(self) -> None:

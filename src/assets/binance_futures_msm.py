@@ -17,6 +17,15 @@ from ..settings import (
     PERPETUAL_CONTRACT_TYPE,
 )
 from .binance_spot import build_currency_unique_identifier
+from .msm_asset_registry import (
+    MsmAssetRegistrationDefinition,
+    MsmFutureRegistrationDefinition,
+    MsmIndexRegistrationDefinition,
+    MsmAssetTypeDefinition,
+    ensure_msm_assets,
+    ensure_msm_future_assets,
+    ensure_msm_indexes,
+)
 from .msm_runtime import create_futures_markets_runtime
 
 
@@ -752,45 +761,57 @@ def register_binance_futures_assets(
                 indent=2,
                 sort_keys=True,
             )
-        )
+    )
 
     futures_runtime = create_futures_markets_runtime(timeout=timeout)
-    Asset, AssetType, Future, Index = _load_msm_apis()
-    AssetType.upsert(
-        asset_type=MSM_CURRENCY_ASSET_TYPE,
-        display_name="Currency",
-        description="Currency asset.",
-    )
 
     existing_currencies_by_uid = {
         unique_identifier: registration_resolution.existing_assets_by_unique_identifier[unique_identifier]
         for unique_identifier in registration_resolution.existing_currency_uids_by_unique_identifier
     }
-    created_currencies_by_uid: dict[str, Any] = {}
-    for unique_identifier in registration_resolution.missing_currency_unique_identifiers:
-        asset = Asset.upsert(
-            unique_identifier=unique_identifier,
-            asset_type=MSM_CURRENCY_ASSET_TYPE,
-        )
-        created_currencies_by_uid[asset.unique_identifier] = asset
-    currencies_by_uid = {
-        **existing_currencies_by_uid,
-        **created_currencies_by_uid,
-    }
+    currency_registration = ensure_msm_assets(
+        [
+            MsmAssetRegistrationDefinition(
+                unique_identifier=unique_identifier,
+                asset_type=MSM_CURRENCY_ASSET_TYPE,
+            )
+            for unique_identifier in sorted(
+                {
+                    *registration_resolution.existing_currency_uids_by_unique_identifier,
+                    *registration_resolution.missing_currency_unique_identifiers,
+                }
+            )
+        ],
+        asset_types=[
+            MsmAssetTypeDefinition(
+                asset_type=MSM_CURRENCY_ASSET_TYPE,
+                display_name="Currency",
+                description="Currency asset.",
+            )
+        ],
+        existing_assets_by_unique_identifier=existing_currencies_by_uid,
+        time_index=getattr(plan, "generated_at", None),
+    )
+    created_currencies_by_uid = currency_registration.created_assets_by_unique_identifier
+    currencies_by_uid = currency_registration.assets_by_unique_identifier
 
     existing_indexes_by_uid = {
         unique_identifier: registration_resolution.existing_indexes_by_unique_identifier[unique_identifier]
         for unique_identifier in registration_resolution.existing_index_uids_by_unique_identifier
     }
-    created_indexes_by_uid: dict[str, Any] = {}
-    for definition in registration_resolution.missing_indexes:
-        index = Index.upsert(
-            unique_identifier=definition.unique_identifier,
-            display_name=definition.display_name,
-            provider=definition.provider,
-            metadata_json=definition.metadata_json,
-        )
-        created_indexes_by_uid[index.unique_identifier] = index
+    index_registration = ensure_msm_indexes(
+        [
+            MsmIndexRegistrationDefinition(
+                unique_identifier=definition.unique_identifier,
+                display_name=definition.display_name,
+                provider=definition.provider,
+                metadata_json=definition.metadata_json,
+            )
+            for definition in registration_resolution.missing_indexes
+        ],
+        existing_indexes_by_unique_identifier=existing_indexes_by_uid,
+    )
+    created_indexes_by_uid = index_registration.created_indexes_by_unique_identifier
     indexes_by_uid = {
         **existing_indexes_by_uid,
         **created_indexes_by_uid,
@@ -800,30 +821,48 @@ def register_binance_futures_assets(
         unique_identifier: registration_resolution.existing_assets_by_unique_identifier[unique_identifier]
         for unique_identifier in registration_resolution.existing_future_uids_by_unique_identifier
     }
-    created_futures_by_uid: dict[str, Any] = {}
-    for contract in registration_resolution.missing_futures:
-        future = Future.upsert(
-            build_future_upsert_payload(
-                contract,
-                currency_assets_by_unique_identifier=currencies_by_uid,
-                indexes_by_unique_identifier=indexes_by_uid,
+    future_registration = ensure_msm_future_assets(
+        [
+            MsmFutureRegistrationDefinition(
+                unique_identifier=contract.unique_identifier,
+                payload=build_future_upsert_payload(
+                    contract,
+                    currency_assets_by_unique_identifier=currencies_by_uid,
+                    indexes_by_unique_identifier=indexes_by_uid,
+                ),
+                snapshot={
+                    "symbol": contract.symbol,
+                    "asset_ticker_group_id": contract.base_asset_symbol.upper()[:12],
+                },
             )
-        )
-        created_futures_by_uid[future.unique_identifier] = future
-    futures_by_uid = {
-        **existing_futures_by_uid,
-        **created_futures_by_uid,
-    }
+            for contract in contracts
+        ],
+        existing_assets_by_unique_identifier=existing_futures_by_uid,
+        time_index=getattr(plan, "generated_at", None),
+    )
+    created_futures_by_uid = future_registration.created_assets_by_unique_identifier
+    futures_by_uid = future_registration.assets_by_unique_identifier
 
-    from .binance_asset_characteristics import write_binance_futures_asset_characteristics
+    from .binance_asset_characteristics import (
+        attach_current_snapshot_from_binance_characteristics,
+        write_binance_futures_asset_characteristics,
+    )
 
-    write_binance_futures_asset_characteristics(
+    written_characteristics = write_binance_futures_asset_characteristics(
         plan=plan,
         futures_by_unique_identifier=futures_by_uid,
         futures_runtime=futures_runtime,
         source_retrieved_at=getattr(plan, "generated_at", None),
         timeout=timeout,
     )
+    if isinstance(written_characteristics, dict):
+        for unique_identifier, asset in futures_by_uid.items():
+            characteristics = written_characteristics.get(unique_identifier)
+            if characteristics is not None:
+                attach_current_snapshot_from_binance_characteristics(
+                    asset,
+                    characteristics,
+                )
 
     return {
         "currency_references": currencies_by_uid,

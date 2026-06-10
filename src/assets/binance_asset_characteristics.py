@@ -3,6 +3,7 @@ from __future__ import annotations
 import datetime as dt
 import uuid
 from collections.abc import Mapping
+from types import SimpleNamespace
 from typing import Any, ClassVar
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
@@ -43,14 +44,9 @@ class BinanceAssetCharacteristicsTable(
     """Binance-owned asset details stored outside generic ms-markets tables."""
 
     __project_storage_concept__ = "asset_char"
-    __metatable_identifier__ = "BinanceAssetCharacteristics"
-    # Current ms-markets idiom (installed msm/models/assets/*.py): identity via
-    # __metatable_identifier__; indexes via markets_table_args + auto-named Index(None, ...);
-    # foreign keys as plain (auto-named) sqlalchemy.ForeignKey to <Table>.__table__.fullname.
-    # The removed msm.base.markets_index_name / markets_postgres_identifier helpers and the local
-    # markets_fk_name shim are gone.
+    __markets_base_identifier__ = "BinanceAssetCharacteristics"
     __table_args__ = markets_table_args(
-        __metatable_identifier__,
+        __markets_base_identifier__,
         Index(None, "asset_unique_identifier", unique=True),
         Index(None, "binance_symbol"),
         Index(None, "asset_kind"),
@@ -379,6 +375,74 @@ def load_binance_asset_characteristics_lookup(
     return _build_characteristics_lookup(rows)
 
 
+def load_binance_asset_characteristics_by_binance_symbol(
+    *,
+    binance_symbols: list[str],
+    asset_family: str | None = None,
+    asset_kind: str | None = None,
+    venue: str | None = None,
+    market_type: str | None = None,
+    markets_runtime: Any | None = None,
+    timeout: int | float | tuple[float, float] | None = None,
+) -> dict[str, BinanceAssetCharacteristics]:
+    normalized_symbols = sorted(
+        {
+            str(symbol).strip().upper()
+            for symbol in binance_symbols
+            if str(symbol).strip()
+        }
+    )
+    if not normalized_symbols:
+        return {}
+
+    context = ensure_binance_asset_characteristics_context(
+        markets_runtime=markets_runtime,
+        timeout=timeout,
+    )
+    filters = {
+        key: value
+        for key, value in {
+            "asset_family": asset_family,
+            "asset_kind": asset_kind,
+            "venue": venue,
+            "market_type": market_type,
+        }.items()
+        if value is not None
+    }
+    operation_result_rows, search_model = _load_msm_query_helpers()
+    result = search_model(
+        context,
+        model=BinanceAssetCharacteristicsTable,
+        filters=filters,
+        in_filters={"binance_symbol": normalized_symbols},
+        limit=max(500, len(normalized_symbols)),
+    )
+    rows = [
+        BinanceAssetCharacteristics.model_validate(row)
+        for row in operation_result_rows(result)
+    ]
+    rows_by_symbol: dict[str, BinanceAssetCharacteristics] = {}
+    duplicates: set[str] = set()
+    for row in rows:
+        symbol = str(row.binance_symbol or "").upper()
+        if not symbol:
+            continue
+        existing = rows_by_symbol.get(symbol)
+        if (
+            existing is not None
+            and existing.asset_unique_identifier != row.asset_unique_identifier
+        ):
+            duplicates.add(symbol)
+        else:
+            rows_by_symbol[symbol] = row
+    if duplicates:
+        raise LookupError(
+            "Multiple BinanceAssetCharacteristics rows matched binance_symbol values: "
+            f"{sorted(duplicates)!r}."
+        )
+    return rows_by_symbol
+
+
 def load_binance_spot_asset_characteristics_lookup(
     *,
     asset_uids: list[uuid.UUID | str] | None = None,
@@ -609,6 +673,74 @@ def _enum_or_raw_value(value: Any) -> str | None:
     return str(getattr(value, "value", value))
 
 
+def _characteristics_snapshot_symbol(
+    characteristics: BinanceAssetCharacteristics,
+) -> str:
+    symbol = (
+        characteristics.binance_symbol
+        or characteristics.display_symbol
+        or characteristics.asset_unique_identifier.split("__", maxsplit=1)[0]
+    )
+    return symbol.replace("/", "").upper()
+
+
+def build_current_snapshot_from_binance_characteristics(
+    characteristics: BinanceAssetCharacteristics,
+) -> SimpleNamespace:
+    """Build the legacy ``current_snapshot`` shape from the migrated Binance sidecar row."""
+
+    symbol = _characteristics_snapshot_symbol(characteristics)
+    venue_specific_properties = {
+        "venue": characteristics.venue,
+        "market_type": characteristics.market_type,
+        "asset_family": characteristics.asset_family,
+        "asset_kind": characteristics.asset_kind,
+        "binance_symbol": characteristics.binance_symbol,
+        "display_symbol": characteristics.display_symbol,
+        "status": characteristics.status,
+        "base_asset": characteristics.base_asset_unique_identifier,
+        "quote_asset": characteristics.quote_asset_unique_identifier,
+        "margin_asset": characteristics.margin_asset_unique_identifier,
+        "underlying_index": characteristics.underlying_index_unique_identifier,
+        "futures_type": characteristics.futures_type,
+        "pair": characteristics.pair,
+        "contract_type": characteristics.contract_type,
+        "maturity_code": characteristics.maturity_code,
+        "contract_size": characteristics.contract_size,
+        "spot_reference_unique_identifier": (
+            characteristics.spot_reference_unique_identifier
+        ),
+        "is_spot_trading_allowed": characteristics.is_spot_trading_allowed,
+        "is_margin_trading_allowed": characteristics.is_margin_trading_allowed,
+    }
+    return SimpleNamespace(
+        name=symbol,
+        ticker=symbol,
+        exchange_code=characteristics.venue,
+        asset_ticker_group_id=symbol[:12],
+        venue_specific_properties={
+            key: value
+            for key, value in venue_specific_properties.items()
+            if value is not None
+        },
+    )
+
+
+def attach_current_snapshot_from_binance_characteristics(
+    asset: Any,
+    characteristics: BinanceAssetCharacteristics,
+) -> Any:
+    snapshot = build_current_snapshot_from_binance_characteristics(characteristics)
+    if isinstance(asset, dict):
+        asset["current_snapshot"] = snapshot
+        return asset
+    try:
+        setattr(asset, "current_snapshot", snapshot)
+    except Exception:
+        object.__setattr__(asset, "current_snapshot", snapshot)
+    return asset
+
+
 def _futures_contract_asset_kind(contract: Any) -> str:
     pricing_configuration = getattr(contract, "pricing_configuration", None)
     asset_kind = getattr(pricing_configuration, "asset_kind", None)
@@ -737,7 +869,10 @@ __all__ = [
     "BinanceAssetCharacteristicsLookup",
     "BinanceSpotAssetCharacteristicsLookup",
     "BinanceAssetCharacteristicsTable",
+    "attach_current_snapshot_from_binance_characteristics",
+    "build_current_snapshot_from_binance_characteristics",
     "ensure_binance_asset_characteristics_context",
+    "load_binance_asset_characteristics_by_binance_symbol",
     "load_binance_asset_characteristics_lookup",
     "load_binance_spot_asset_characteristics_lookup",
     "resolve_binance_spot_asset_characteristics_by_identity",

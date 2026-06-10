@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from msm.api.assets import AssetCategoryMembership, CurrencySpot
 from msm.api.derivatives import Future
+from msm.data_nodes.assets.storage import AssetSnapshotsStorage
 
 from src.assets.msm_runtime import (
     create_futures_markets_runtime,
@@ -57,6 +58,7 @@ class MsmRuntimeBootstrapTests(unittest.TestCase):
         self.assertEqual(len(fake.start_engine_calls), 1)
         models = _model_names(fake.start_engine_calls[0]["models"])
         self.assertTrue(_model_names(CurrencySpot.__required_tables__).issubset(models))
+        self.assertIn(AssetSnapshotsStorage.__name__, models)
         self.assertEqual(fake.start_engine_calls[0]["namespace"], "binance-test")
 
     def test_spot_runtime_includes_category_models_when_requested(self) -> None:
@@ -82,6 +84,7 @@ class MsmRuntimeBootstrapTests(unittest.TestCase):
 
         models = _model_names(fake.start_engine_calls[0]["models"])
         self.assertTrue(_model_names(Future.__required_tables__).issubset(models))
+        self.assertIn(AssetSnapshotsStorage.__name__, models)
 
     def test_data_source_uid_is_read_from_env(self) -> None:
         fake = _FakeMsm()

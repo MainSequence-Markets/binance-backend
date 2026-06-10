@@ -14,11 +14,11 @@ from src.data_nodes.binance_bars_storage import (
 )
 
 # The exact table contracts the migration must preserve (migration plan B1).
-# Index for all three: (time_index, unique_identifier); open_time is int64 epoch-ns.
-_INDEX = ["time_index", "unique_identifier"]
+# Index for all three: (time_index, asset_identifier); open_time is int64 epoch-ns.
+_INDEX = ["time_index", "asset_identifier"]
 _KLINE_COLUMNS = [
     "time_index",
-    "unique_identifier",
+    "asset_identifier",
     "open",
     "high",
     "low",
@@ -32,7 +32,7 @@ _KLINE_COLUMNS = [
 ]
 _TRADE_TIME_COLUMNS = [
     "time_index",
-    "unique_identifier",
+    "asset_identifier",
     "open",
     "high",
     "low",
@@ -43,7 +43,7 @@ _TRADE_TIME_COLUMNS = [
 ]
 _IMBALANCE_COLUMNS = [
     "time_index",
-    "unique_identifier",
+    "asset_identifier",
     "open",
     "high",
     "low",
@@ -59,36 +59,47 @@ def _column_names(storage_table) -> list[str]:
     return [column.name for column in storage_table.__table__.columns]
 
 
-def _unique_identifier_fk_target(storage_table) -> str | None:
-    foreign_keys = list(storage_table.__table__.c.unique_identifier.foreign_keys)
+def _asset_identifier_fk_target(storage_table) -> str | None:
+    foreign_keys = list(storage_table.__table__.c.asset_identifier.foreign_keys)
     return foreign_keys[0].target_fullname if foreign_keys else None
+
+
+def _base_identifier(storage_table) -> str:
+    return str(storage_table.__markets_base_identifier__)
 
 
 class BinanceBarsStorageContractTests(unittest.TestCase):
     def test_kline_storage_preserves_identifier_columns_and_index(self) -> None:
         storage = kline_bars_storage("1d")
-        self.assertEqual(storage.__metatable_identifier__, "binance_1d_kline_bars")
+        self.assertEqual(_base_identifier(storage), "binance_1d_kline_bars")
+        self.assertTrue(storage.__metatable_identifier__.endswith(".binance_1d_kline_bars"))
         self.assertEqual(_column_names(storage), _KLINE_COLUMNS)
         self.assertEqual(list(storage.__index_names__), _INDEX)
         self.assertEqual(storage.__time_index_name__, "time_index")
 
     def test_trade_time_storage_preserves_identifier_columns_and_index(self) -> None:
         storage = trade_time_bars_storage("1d")
-        self.assertEqual(storage.__metatable_identifier__, "binance_1d_trade_bars")
+        self.assertEqual(_base_identifier(storage), "binance_1d_trade_bars")
+        self.assertTrue(storage.__metatable_identifier__.endswith(".binance_1d_trade_bars"))
         self.assertEqual(_column_names(storage), _TRADE_TIME_COLUMNS)
         self.assertEqual(list(storage.__index_names__), _INDEX)
 
     def test_imbalance_storage_preserves_fixed_identifier_columns_and_index(self) -> None:
         self.assertEqual(
-            BinanceTradeImbalanceBarsStorage.__metatable_identifier__,
+            _base_identifier(BinanceTradeImbalanceBarsStorage),
             "binance_trade_imbalance_bars",
+        )
+        self.assertTrue(
+            BinanceTradeImbalanceBarsStorage.__metatable_identifier__.endswith(
+                ".binance_trade_imbalance_bars"
+            )
         )
         self.assertEqual(_column_names(BinanceTradeImbalanceBarsStorage), _IMBALANCE_COLUMNS)
         self.assertEqual(list(BinanceTradeImbalanceBarsStorage.__index_names__), _INDEX)
 
     def test_frequency_normalised_into_identifier(self) -> None:
         self.assertEqual(
-            kline_bars_storage("1day").__metatable_identifier__,
+            _base_identifier(kline_bars_storage("1day")),
             "binance_1d_kline_bars",
         )
 
@@ -97,14 +108,14 @@ class BinanceBarsStorageContractTests(unittest.TestCase):
         self.assertIs(trade_time_bars_storage("1h"), trade_time_bars_storage("1h"))
 
     def test_storage_tables_declare_asset_foreign_key(self) -> None:
-        # The unique_identifier column must FK to AssetTable.unique_identifier
+        # The asset_identifier column must FK to AssetTable.unique_identifier
         # (ms-markets asset-indexed storage contract).
         for storage in (
             kline_bars_storage("1d"),
             trade_time_bars_storage("1d"),
             BinanceTradeImbalanceBarsStorage,
         ):
-            target = _unique_identifier_fk_target(storage)
+            target = _asset_identifier_fk_target(storage)
             self.assertIsNotNone(target, f"{storage.__name__} is missing the asset FK")
             self.assertTrue(
                 target.endswith(".unique_identifier"),
@@ -120,8 +131,8 @@ class BinanceBarsStorageContractTests(unittest.TestCase):
         one_hour = kline_bars_storage("1h")
         self.assertIsNot(one_day, one_hour)
         self.assertNotEqual(
-            one_day.__metatable_identifier__,
-            one_hour.__metatable_identifier__,
+            _base_identifier(one_day),
+            _base_identifier(one_hour),
         )
         # Frequency is carried by __cadence__ (an interval token), not an extra-hash tag.
         self.assertEqual(one_day.__cadence__, "1d")
@@ -168,7 +179,7 @@ class UpdateStatisticsWatermarkContractTests(unittest.TestCase):
 
 
 class SupportedFrequencyModelSetTests(unittest.TestCase):
-    """ADR 0006 (Option 1): a fixed, enumerable per-frequency model set for the migration provider."""
+    """Bar storage factories are enumerable, but not the default migration provider scope."""
 
     def test_is_supported_normalizes_aliases_and_rejects_unknown(self) -> None:
         self.assertTrue(is_supported_bar_frequency("1d"))
@@ -180,12 +191,12 @@ class SupportedFrequencyModelSetTests(unittest.TestCase):
         self.assertEqual(len(kline_bars_storage_models()), len(SUPPORTED_BAR_FREQUENCIES))
         self.assertEqual(len(trade_time_bars_storage_models()), len(SUPPORTED_BAR_FREQUENCIES))
 
-    def test_full_model_set_is_fixed_and_enumerable(self) -> None:
+    def test_optional_model_set_is_fixed_and_enumerable(self) -> None:
         models = binance_bars_storage_models()
         # 1 kline + 1 trade-time per frequency, plus the single fixed imbalance table.
         self.assertEqual(len(models), 2 * len(SUPPORTED_BAR_FREQUENCIES) + 1)
         self.assertIn(BinanceTradeImbalanceBarsStorage, models)
-        identifiers = {m.__metatable_identifier__ for m in models}
+        identifiers = {_base_identifier(m) for m in models}
         self.assertIn("binance_1d_kline_bars", identifiers)
         self.assertIn("binance_1d_trade_bars", identifiers)
         self.assertIn("binance_trade_imbalance_bars", identifiers)

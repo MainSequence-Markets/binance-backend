@@ -3,7 +3,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 import unittest
 import uuid
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from src.assets.binance_asset_characteristics import (
     BinanceAssetCharacteristics,
@@ -42,6 +42,39 @@ def _asset_row(unique_identifier: str, asset_type: str) -> SimpleNamespace:
         unique_identifier=unique_identifier,
         asset_type=asset_type,
         uid=uuid.uuid4(),
+    )
+
+
+def _sidecar_row(
+    *,
+    asset_uid: uuid.UUID,
+    asset_unique_identifier: str,
+    asset_kind: str,
+    binance_symbol: str | None,
+    display_symbol: str,
+) -> SimpleNamespace:
+    return SimpleNamespace(
+        asset_uid=asset_uid,
+        asset_unique_identifier=asset_unique_identifier,
+        asset_family="spot",
+        venue="BINANCE",
+        market_type="SPOT",
+        asset_kind=asset_kind,
+        binance_symbol=binance_symbol,
+        display_symbol=display_symbol,
+        status="TRADING" if asset_kind == "spot" else None,
+        base_asset_unique_identifier="BTC__BINANCE" if asset_kind == "spot" else None,
+        quote_asset_unique_identifier="USDT__BINANCE" if asset_kind == "spot" else None,
+        margin_asset_unique_identifier=None,
+        underlying_index_unique_identifier=None,
+        futures_type=None,
+        pair=None,
+        contract_type=None,
+        maturity_code=None,
+        contract_size=None,
+        spot_reference_unique_identifier=None,
+        is_spot_trading_allowed=True if asset_kind == "spot" else None,
+        is_margin_trading_allowed=False if asset_kind == "spot" else None,
     )
 
 
@@ -318,6 +351,7 @@ class BinanceSpotRegistrationTests(unittest.TestCase):
                 quote_currency_uid=quote_currency_uid,
             )
 
+        snapshots_mock = Mock()
         with (
             patch("src.assets.binance_spot.create_spot_markets_runtime"),
             patch(
@@ -325,13 +359,44 @@ class BinanceSpotRegistrationTests(unittest.TestCase):
                 return_value=({}, plan.spot_pairs, {}),
             ),
             patch("src.assets.binance_spot.write_binance_spot_asset_characteristics") as writer_mock,
+            patch(
+                "src.assets.msm_asset_registry.query_msm_assets_by_unique_identifier",
+                return_value={},
+            ),
+            patch(
+                "src.assets.msm_asset_registry.publish_msm_asset_registration_snapshots",
+                new=snapshots_mock,
+            ),
+            patch(
+                "src.assets.msm_asset_registry._load_msm_currency_spot_api",
+                return_value=SimpleNamespace(upsert=fake_currency_spot_upsert),
+            ),
             patch("msm.api.assets.AssetType.upsert") as asset_type_upsert_mock,
             patch("msm.api.assets.Asset.upsert", side_effect=fake_asset_upsert),
-            patch(
-                "msm.api.assets.CurrencySpot.upsert",
-                side_effect=fake_currency_spot_upsert,
-            ),
         ):
+            writer_mock.side_effect = lambda **kwargs: {
+                "BTC__BINANCE": _sidecar_row(
+                    asset_uid=kwargs["currencies_by_unique_identifier"]["BTC__BINANCE"].uid,
+                    asset_unique_identifier="BTC__BINANCE",
+                    asset_kind="currency",
+                    binance_symbol=None,
+                    display_symbol="BTC",
+                ),
+                "USDT__BINANCE": _sidecar_row(
+                    asset_uid=kwargs["currencies_by_unique_identifier"]["USDT__BINANCE"].uid,
+                    asset_unique_identifier="USDT__BINANCE",
+                    asset_kind="currency",
+                    binance_symbol=None,
+                    display_symbol="USDT",
+                ),
+                "BTC/USDT__BINANCE": _sidecar_row(
+                    asset_uid=kwargs["spot_pairs_by_unique_identifier"]["BTC/USDT__BINANCE"].uid,
+                    asset_unique_identifier="BTC/USDT__BINANCE",
+                    asset_kind="spot",
+                    binance_symbol="BTCUSDT",
+                    display_symbol="BTC/USDT",
+                ),
+            }
             results = register_binance_spot_assets(
                 plan=plan,
                 registration_resolution=resolution,
@@ -360,7 +425,64 @@ class BinanceSpotRegistrationTests(unittest.TestCase):
             set(results["spot_pairs"].keys()),
             {"BTC/USDT__BINANCE"},
         )
+        self.assertEqual(
+            results["currencies"]["BTC__BINANCE"].current_snapshot.name,
+            "BTC",
+        )
+        self.assertEqual(
+            results["spot_pairs"]["BTC/USDT__BINANCE"].current_snapshot.name,
+            "BTCUSDT",
+        )
+        self.assertEqual(
+            results["spot_pairs"]["BTC/USDT__BINANCE"].current_snapshot.ticker,
+            "BTCUSDT",
+        )
         writer_mock.assert_called_once()
+        self.assertEqual(snapshots_mock.call_count, 2)
+        currency_snapshot_call = snapshots_mock.call_args_list[0]
+        pair_snapshot_call = snapshots_mock.call_args_list[1]
+        self.assertEqual(currency_snapshot_call.kwargs["time_index"], plan.generated_at)
+        self.assertEqual(pair_snapshot_call.kwargs["time_index"], plan.generated_at)
+        self.assertEqual(
+            [
+                {
+                    "asset_identifier": definition.unique_identifier,
+                    **definition.snapshot,
+                }
+                for definition in currency_snapshot_call.args[0]
+            ],
+            [
+                {
+                    "asset_identifier": "BTC__BINANCE",
+                    "symbol": "BTC",
+                    "exchange_code": "BINANCE",
+                    "asset_ticker_group_id": "BTC",
+                },
+                {
+                    "asset_identifier": "USDT__BINANCE",
+                    "symbol": "USDT",
+                    "exchange_code": "BINANCE",
+                    "asset_ticker_group_id": "USDT",
+                },
+            ],
+        )
+        self.assertEqual(
+            [
+                {
+                    "asset_identifier": definition.unique_identifier,
+                    **definition.snapshot,
+                }
+                for definition in pair_snapshot_call.args[0]
+            ],
+            [
+                {
+                    "asset_identifier": "BTC/USDT__BINANCE",
+                    "symbol": "BTCUSDT",
+                    "exchange_code": "BINANCE",
+                    "asset_ticker_group_id": "BTC",
+                },
+            ],
+        )
 
     def test_register_binance_spot_assets_aborts_on_detected_conflicts_before_writes(self) -> None:
         plan = build_spot_registration_plan_for_symbols(

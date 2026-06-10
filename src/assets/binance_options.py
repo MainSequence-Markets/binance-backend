@@ -20,11 +20,17 @@ from .binance_spot_source import (
     fetch_binance_spot_exchange_info,
     load_binance_spot_symbols,
 )
-from .binance_usdm_futures import (
-    _load_mainsequence_client,
-    _load_markets_constants,
-)
+from .binance_usdm_futures import _load_markets_constants
 from .binance_usdm_futures_source import _timestamp_ms_to_utc
+from .msm_runtime import create_spot_markets_runtime
+from .msm_asset_registry import (
+    MsmAssetRegistrationDefinition,
+    MsmAssetTypeDefinition,
+    ensure_msm_assets,
+)
+
+MSM_CURRENCY_ASSET_TYPE = "currency"
+MSM_OPTION_ASSET_TYPE = "option"
 
 
 class BinanceOptionsAssetKind(StrEnum):
@@ -611,34 +617,92 @@ def register_binance_options_assets(
     attach_pricing_details: bool = False,
     pricing_details_date: dt.datetime | None = None,
 ) -> dict[str, dict[str, Any]]:
-    msc = _load_mainsequence_client()
+    del pricing_details_date
     plan = plan or build_binance_options_registration_plan()
-
-    currency_assets = msc.Asset.batch_get_or_register_custom_assets(
-        [asset.to_mainsequence_payload() for asset in plan.currencies],
-        timeout=timeout,
-    )
-    currencies_by_uid = {asset.unique_identifier: asset for asset in currency_assets}
-
-    option_assets = msc.Asset.batch_get_or_register_custom_assets(
-        [asset.to_mainsequence_payload() for asset in plan.options],
-        timeout=timeout,
-    )
-    options_by_uid = {asset.unique_identifier: asset for asset in option_assets}
-
     if attach_pricing_details:
-        assets_by_uid = {
-            **currencies_by_uid,
-            **options_by_uid,
-        }
-        apply_binance_options_pricing_configurations(
-            assets_by_unique_identifier=assets_by_uid,
-            plan=plan,
-            pricing_details_date=pricing_details_date,
-            timeout=timeout,
+        raise NotImplementedError(
+            "Options pricing-details attachment is not implemented on the migrated "
+            "ms-markets AssetTable registration path."
         )
+
+    create_spot_markets_runtime(timeout=timeout)
+    currency_identifiers = {currency.unique_identifier for currency in plan.currencies}
+    option_identifiers = {option.unique_identifier for option in plan.options}
+    registration = ensure_msm_assets(
+        [
+            MsmAssetRegistrationDefinition(
+                unique_identifier=currency.unique_identifier,
+                asset_type=MSM_CURRENCY_ASSET_TYPE,
+                snapshot={
+                    "symbol": currency.asset_symbol,
+                    "exchange_code": BINANCE_OPTIONS_VENUE,
+                    "asset_ticker_group_id": currency.asset_symbol[:12],
+                },
+            )
+            for currency in plan.currencies
+        ]
+        + [
+            MsmAssetRegistrationDefinition(
+                unique_identifier=option.unique_identifier,
+                asset_type=MSM_OPTION_ASSET_TYPE,
+                snapshot={
+                    "symbol": option.symbol,
+                    "exchange_code": BINANCE_OPTIONS_VENUE,
+                    "asset_ticker_group_id": option.base_asset_symbol[:12],
+                },
+            )
+            for option in plan.options
+        ],
+        asset_types=[
+            MsmAssetTypeDefinition(
+                asset_type=MSM_CURRENCY_ASSET_TYPE,
+                display_name="Currency",
+                description="Currency asset.",
+            ),
+            MsmAssetTypeDefinition(
+                asset_type=MSM_OPTION_ASSET_TYPE,
+                display_name="Option",
+                description="Option contract represented as a market asset.",
+            ),
+        ],
+        time_index=plan.generated_at,
+    )
+    currencies_by_uid = {
+        unique_identifier: asset
+        for unique_identifier, asset in registration.assets_by_unique_identifier.items()
+        if unique_identifier in currency_identifiers
+    }
+    options_by_uid = {
+        unique_identifier: asset
+        for unique_identifier, asset in registration.assets_by_unique_identifier.items()
+        if unique_identifier in option_identifiers
+    }
+    existing_currencies_by_uid = {
+        unique_identifier: asset
+        for unique_identifier, asset in registration.existing_assets_by_unique_identifier.items()
+        if unique_identifier in currency_identifiers
+    }
+    existing_options_by_uid = {
+        unique_identifier: asset
+        for unique_identifier, asset in registration.existing_assets_by_unique_identifier.items()
+        if unique_identifier in option_identifiers
+    }
+    created_currencies_by_uid = {
+        unique_identifier: asset
+        for unique_identifier, asset in registration.created_assets_by_unique_identifier.items()
+        if unique_identifier in currency_identifiers
+    }
+    created_options_by_uid = {
+        unique_identifier: asset
+        for unique_identifier, asset in registration.created_assets_by_unique_identifier.items()
+        if unique_identifier in option_identifiers
+    }
 
     return {
         "currencies": currencies_by_uid,
         "options": options_by_uid,
+        "existing_currencies": existing_currencies_by_uid,
+        "existing_options": existing_options_by_uid,
+        "created_currencies": created_currencies_by_uid,
+        "created_options": created_options_by_uid,
     }

@@ -1,13 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
-
-
-def _load_mainsequence_client() -> Any:
-    import mainsequence.client as msc
-
-    return msc
 
 
 def _asset_to_comparable_payload(asset: Any) -> dict[str, Any]:
@@ -77,14 +72,26 @@ def query_existing_assets_by_unique_identifier(
     if not unique_identifiers:
         return {}
 
-    msc = _load_mainsequence_client()
+    from msm.api.assets import Asset
+    from msm.api.base import operation_result_rows
+    from msm.repositories.crud import search_model
+
+    from ..assets.msm_runtime import create_spot_markets_runtime
+
+    create_spot_markets_runtime(timeout=timeout)
     query_identifiers = sorted(set(unique_identifiers))
-    assets = msc.Asset.query(
-        unique_identifier__in=query_identifiers,
-        per_page=min(500, len(query_identifiers)),
-        timeout=timeout,
+    result = search_model(
+        Asset._active_context(),
+        model=Asset.__table__,
+        in_filters={"unique_identifier": query_identifiers},
+        limit=max(500, len(query_identifiers)),
     )
-    return {asset.unique_identifier: asset for asset in assets}
+    return {
+        asset.unique_identifier: asset
+        for asset in (
+            Asset.model_validate(row) for row in operation_result_rows(result)
+        )
+    }
 
 
 def find_equivalent_assets_by_characteristics(
@@ -93,16 +100,49 @@ def find_equivalent_assets_by_characteristics(
     timeout: float | None = None,
 ) -> list[Any]:
     snapshot = payload["snapshot"]
-    msc = _load_mainsequence_client()
-    candidates = msc.Asset.filter(
-        ticker=snapshot["ticker"],
-        exchange_code=snapshot["exchange_code"],
-        asset_ticker_group_id=snapshot["asset_ticker_group_id"],
-        security_type=payload["security_type"],
-        security_type_2=payload["security_type_2"],
-        security_market_sector=payload["security_market_sector"],
+    from msm.api.assets import Asset
+    from msm.api.base import operation_result_rows
+    from msm.data_nodes.assets.storage import AssetSnapshotsStorage
+    from msm.repositories.crud import search_model
+
+    from ..assets.msm_runtime import create_spot_markets_runtime
+
+    create_spot_markets_runtime(timeout=timeout)
+    snapshot_result = search_model(
+        Asset._active_context(),
+        model=AssetSnapshotsStorage,
+        filters={
+            "ticker": snapshot["ticker"],
+            "exchange_code": snapshot["exchange_code"],
+            "asset_ticker_group_id": snapshot["asset_ticker_group_id"],
+        },
+        limit=500,
+    )
+    snapshot_rows = operation_result_rows(snapshot_result)
+    if not snapshot_rows:
+        return []
+
+    assets_by_uid = query_existing_assets_by_unique_identifier(
+        [row["asset_identifier"] for row in snapshot_rows],
         timeout=timeout,
     )
+    candidates = []
+    for row in snapshot_rows:
+        asset = assets_by_uid.get(row["asset_identifier"])
+        if asset is None:
+            continue
+        current_snapshot = SimpleNamespace(
+            name=row.get("name"),
+            ticker=row.get("ticker"),
+            exchange_code=row.get("exchange_code"),
+            asset_ticker_group_id=row.get("asset_ticker_group_id"),
+            venue_specific_properties=None,
+        )
+        try:
+            setattr(asset, "current_snapshot", current_snapshot)
+        except Exception:
+            object.__setattr__(asset, "current_snapshot", current_snapshot)
+        candidates.append(asset)
     return [
         asset
         for asset in candidates

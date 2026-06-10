@@ -354,14 +354,20 @@ def build_parser() -> argparse.ArgumentParser:
         "--scope",
         action="append",
         default=[],
-        help="Scope group(s): assets, accounts, portfolio, bars, bars:<freq> (e.g. bars:1d), all. "
-        "Comma-separated or repeatable.",
+        help=(
+            "Scope group(s): assets, accounts, portfolio, bars, bars:<freq> "
+            "(trade-time bars, e.g. bars:1d), bars:kline:<freq>, bars:imbalance, all. "
+            "Comma-separated or repeatable."
+        ),
     )
     migrations_revision_parser.add_argument(
         "--table",
         action="append",
         default=[],
-        help="Explicit table __metatable_identifier__ to include (e.g. BinanceMarketCapTS). Repeatable.",
+        help=(
+            "Explicit table __markets_base_identifier__ or resolved __metatable_identifier__ to include "
+            "(e.g. BinanceMarketCapTS). Repeatable."
+        ),
     )
     migrations_revision_parser.add_argument(
         "--name",
@@ -551,9 +557,13 @@ def _run_migrations_revision(args: argparse.Namespace) -> int:
         sqlalchemy_url=None,
         json_output=False,
     )
+    model_names = [
+        str(getattr(model, "__markets_base_identifier__", model.__metatable_identifier__))
+        for model in models
+    ]
     print(
         f"Generated revision {name!r} scoped to {len(models)} table(s): "
-        + ", ".join(str(m.__metatable_identifier__) for m in models)
+        + ", ".join(model_names)
     )
     return 0
 

@@ -109,9 +109,23 @@ class AccountDetailTableContractTests(unittest.TestCase):
             BinanceSpotAccountDetails,
         )
 
-        self.assertEqual(BinanceSpotAccountDetails.__metatable_identifier__, "BinanceSpotAccountDetails")
         self.assertEqual(
-            BinanceFuturesAccountDetail.__metatable_identifier__, "BinanceFuturesAccountDetail"
+            BinanceSpotAccountDetails.__markets_base_identifier__,
+            "BinanceSpotAccountDetails",
+        )
+        self.assertTrue(
+            BinanceSpotAccountDetails.__metatable_identifier__.endswith(
+                ".BinanceSpotAccountDetails"
+            )
+        )
+        self.assertEqual(
+            BinanceFuturesAccountDetail.__markets_base_identifier__,
+            "BinanceFuturesAccountDetail",
+        )
+        self.assertTrue(
+            BinanceFuturesAccountDetail.__metatable_identifier__.endswith(
+                ".BinanceFuturesAccountDetail"
+            )
         )
         self.assertNotEqual(
             BinanceSpotAccountDetails.__table__.fullname,
@@ -172,7 +186,7 @@ class SignedClientAndParsingTests(unittest.TestCase):
         self.assertEqual(stripped, {"canTrade": True})
 
     def test_read_account_defaults_key_and_secret_from_platform_secrets(self) -> None:
-        from unittest.mock import patch
+        from unittest.mock import Mock, patch
 
         from src.account import api_key_fingerprint, services
         from src.settings import BINANCE_API_KEY_SECRET_NAME, BINANCE_API_SECRET_SECRET_NAME
@@ -288,7 +302,7 @@ class ApiKeyResolutionTests(unittest.TestCase):
 
 class AccountRegistrationServiceTests(unittest.TestCase):
     def test_detail_upsert_uses_runtime_repository_context(self) -> None:
-        from unittest.mock import patch
+        from unittest.mock import Mock, patch
 
         from src.account import services
         from src.settings import BINANCE_API_KEY_SECRET_NAME, BINANCE_API_SECRET_SECRET_NAME
@@ -413,7 +427,7 @@ class AccountRegistrationServiceTests(unittest.TestCase):
         self.assertIs(calls["upsert_model"], fake_detail_model)
         self.assertEqual(
             calls["spot_runtime_kwargs"]["models"],
-            [fake_detail_model, "AccountHoldingsStorage"],
+            [fake_detail_model, "AssetSnapshotsStorage", "AccountHoldingsStorage"],
         )
         self.assertNotIn("futures_runtime_kwargs", calls)
         self.assertEqual(calls["upsert_values"]["account_uid"], "account-uid")
@@ -476,6 +490,69 @@ class HoldingsAssetMappingTests(unittest.TestCase):
             [{"asset": "BTC", "quantity": 2.0}], "spot", registered_identifiers=set()
         )
         self.assertEqual(positions, [])
+
+    def test_account_currency_registration_publishes_asset_snapshots(self) -> None:
+        from unittest.mock import Mock, patch
+
+        from src.account import services
+
+        created: list[str] = []
+
+        def fake_asset_upsert(*, unique_identifier: str, asset_type: str):
+            created.append(unique_identifier)
+            return types.SimpleNamespace(
+                unique_identifier=unique_identifier,
+                asset_type=asset_type,
+            )
+
+        with (
+            patch(
+                "src.assets.msm_asset_registry.query_msm_assets_by_unique_identifier",
+                return_value={
+                    "BTC__BINANCE": types.SimpleNamespace(
+                        unique_identifier="BTC__BINANCE",
+                        asset_type="currency",
+                    )
+                },
+            ),
+            patch(
+                "src.assets.msm_asset_registry._load_msm_assets_api",
+                return_value=(
+                    types.SimpleNamespace(upsert=fake_asset_upsert),
+                    types.SimpleNamespace(upsert=Mock()),
+                ),
+            ) as api_loader_mock,
+            patch(
+                "src.assets.msm_asset_registry.publish_msm_asset_registration_snapshots"
+            ) as snapshots_mock,
+        ):
+            registered = services._ensure_currency_assets_registered(
+                {"BTC__BINANCE", "DOGE__BINANCE"}
+            )
+
+        self.assertEqual(registered, {"BTC__BINANCE", "DOGE__BINANCE"})
+        self.assertEqual(created, ["DOGE__BINANCE"])
+        _, asset_type_api = api_loader_mock.return_value
+        asset_type_api.upsert.assert_called_once_with(
+            asset_type="currency",
+            display_name="Currency",
+            description="Currency asset.",
+        )
+        snapshots_mock.assert_called_once()
+        self.assertEqual(snapshots_mock.call_args.kwargs["time_index"], None)
+        self.assertEqual(
+            [
+                {
+                    "asset_identifier": definition.unique_identifier,
+                    **definition.snapshot,
+                }
+                for definition in snapshots_mock.call_args.args[0]
+            ],
+            [
+                {"asset_identifier": "BTC__BINANCE"},
+                {"asset_identifier": "DOGE__BINANCE"},
+            ],
+        )
 
 
 if __name__ == "__main__":

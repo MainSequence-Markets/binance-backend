@@ -6,19 +6,41 @@ from mainsequence.meta_tables.migrations import (
     build_metatable_migration_provider,
     metadata_for_models,
 )
+from msm.models import AssetTable
 
 from src.migrations import SHARED_PROVIDER_KWARGS
 from src.portfolios.interpolated_prices_schema import dynamic_storage_from_env
 
 DYNAMIC_INTERPOLATED_PRICES_STORAGE = dynamic_storage_from_env()
+
+
+def _target_metadata():
+    """Metadata for Alembic autogenerate, including FK dependencies only."""
+
+    return metadata_for_models([DYNAMIC_INTERPOLATED_PRICES_STORAGE, AssetTable])
+
+
+def _include_object(object_, name, type_, reflected, compare_to):
+    """Keep ``AssetTable`` available for FK resolution without migrating it."""
+
+    asset_table_name = AssetTable.__table__.name
+    if type_ == "table" and name == asset_table_name:
+        return False
+
+    table = getattr(object_, "table", None)
+    if getattr(table, "name", None) == asset_table_name:
+        return False
+
+    return True
+
+
 _provider_kwargs = dict(SHARED_PROVIDER_KWARGS)
-_provider_kwargs["target_metadata"] = metadata_for_models(
-    [DYNAMIC_INTERPOLATED_PRICES_STORAGE]
-)
+_provider_kwargs["target_metadata"] = _target_metadata()
 
 migration = build_metatable_migration_provider(
     **_provider_kwargs,
     metatable_models=[DYNAMIC_INTERPOLATED_PRICES_STORAGE],
+    include_object_hook=_include_object,
 )
 
 __all__ = ["DYNAMIC_INTERPOLATED_PRICES_STORAGE", "migration"]

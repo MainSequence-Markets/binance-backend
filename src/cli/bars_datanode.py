@@ -7,7 +7,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..assets.binance_spot_scope import resolve_spot_assets_for_tickers
-from ..settings import BINANCE_FUTURES_VENUE, BINANCE_VENUE, PERPETUAL_CONTRACT_TYPE
+from ..settings import (
+    BINANCE_FUTURES_MARKET_TYPE,
+    BINANCE_FUTURES_VENUE,
+)
 
 SPOT_ASSET_CLASS = "spot"
 USDM_FUTURE_ASSET_CLASS = "usdm-future"
@@ -61,13 +64,6 @@ def validate_ohlc_bars_request(request: OhlcBarsDatanodeRunRequest) -> None:
         )
 
 
-def _load_mainsequence_client() -> Any:
-    _load_repo_env()
-    import mainsequence.client as msc
-
-    return msc
-
-
 def _load_ohlc_node_types() -> tuple[Any, Any]:
     _load_repo_env()
     from ..data_nodes import BinanceTradeTimeBarsConfig, BinanceTradeTimeBarsNode
@@ -75,7 +71,11 @@ def _load_ohlc_node_types() -> tuple[Any, Any]:
     return BinanceTradeTimeBarsConfig, BinanceTradeTimeBarsNode
 
 
-def _attach_ohlc_runtime(frequency_id: str) -> None:
+def _attach_ohlc_runtime(
+    frequency_id: str,
+    *,
+    include_futures_scope: bool = False,
+) -> None:
     """Attach the markets runtime for an OHLC bars run before the DataNode is constructed.
 
     Per ADR 0006, MetaTables are registered by the SDK migration engine, not at runtime. This only
@@ -97,9 +97,9 @@ def _attach_ohlc_runtime(frequency_id: str) -> None:
     if not is_supported_bar_frequency(frequency_id):
         raise ValueError(
             f"Unsupported bar frequency {frequency_id!r}. Supported frequencies are "
-            f"{', '.join(SUPPORTED_BAR_FREQUENCIES)}. Add the frequency to "
-            "SUPPORTED_BAR_FREQUENCIES and run `mainsequence migrations upgrade head` "
-            "before using a new frequency."
+            f"{', '.join(SUPPORTED_BAR_FREQUENCIES)}. If a new frequency is added, "
+            "generate a scoped migration only for that exact trade-time bars table "
+            "before using it."
         )
 
     try:
@@ -108,7 +108,10 @@ def _attach_ohlc_runtime(frequency_id: str) -> None:
         CatalogBootstrapError = ()  # type: ignore[assignment]
 
     try:
-        attach_bars_runtime([trade_time_bars_storage(frequency_id)])
+        attach_bars_runtime(
+            [trade_time_bars_storage(frequency_id)],
+            include_futures_scope=include_futures_scope,
+        )
     except CatalogBootstrapError as exc:  # type: ignore[misc]
         raise RuntimeError(
             "Binance bar MetaTables are not migrated for this data source. Run "
@@ -126,24 +129,52 @@ def _normalize_ticker_selector(ticker: str) -> str:
     return ticker.strip().upper()
 
 
-def _matches_supported_asset_class(asset: Any, asset_class: str) -> bool:
-    snapshot = getattr(asset, "current_snapshot", None)
-    venue_specific_properties = getattr(snapshot, "venue_specific_properties", None) or {}
-    venue = str(venue_specific_properties.get("venue") or "")
-    asset_kind = str(venue_specific_properties.get("asset_kind") or "")
-    contract_type = str(venue_specific_properties.get("contract_type") or "")
+def _resolve_usdm_futures_assets_for_tickers(
+    tickers: tuple[str, ...],
+) -> list[Any]:
+    from ..assets.binance_asset_characteristics import (
+        BINANCE_USDM_FUTURES_ASSET_FAMILY,
+        attach_current_snapshot_from_binance_characteristics,
+        load_binance_asset_characteristics_by_binance_symbol,
+    )
+    from ..assets.binance_futures_msm import (
+        resolve_registered_futures_assets_by_unique_identifier,
+    )
 
-    if asset_class == SPOT_ASSET_CLASS:
-        return venue == BINANCE_VENUE and asset_kind == "spot"
-
-    if asset_class == USDM_FUTURE_ASSET_CLASS:
-        return (
-            venue == BINANCE_FUTURES_VENUE
-            and asset_kind == "usdm_future"
-            and contract_type == PERPETUAL_CONTRACT_TYPE
+    normalized_symbols = [
+        _normalize_ticker_selector(ticker).replace("/", "") for ticker in tickers
+    ]
+    characteristics_by_symbol = load_binance_asset_characteristics_by_binance_symbol(
+        binance_symbols=normalized_symbols,
+        asset_family=BINANCE_USDM_FUTURES_ASSET_FAMILY,
+        asset_kind="usdm_future",
+        venue=BINANCE_FUTURES_VENUE,
+        market_type=BINANCE_FUTURES_MARKET_TYPE,
+    )
+    missing_symbols = [
+        symbol for symbol in normalized_symbols if symbol not in characteristics_by_symbol
+    ]
+    if missing_symbols:
+        raise ValueError(
+            "No registered Binance usdm-future asset matched Binance symbols: "
+            f"{missing_symbols!r}."
         )
 
-    return False
+    ordered_characteristics = [
+        characteristics_by_symbol[symbol] for symbol in normalized_symbols
+    ]
+    assets_by_unique_identifier = resolve_registered_futures_assets_by_unique_identifier(
+        [
+            characteristics.asset_unique_identifier
+            for characteristics in ordered_characteristics
+        ]
+    )
+    assets: list[Any] = []
+    for characteristics in ordered_characteristics:
+        asset = assets_by_unique_identifier[characteristics.asset_unique_identifier]
+        attach_current_snapshot_from_binance_characteristics(asset, characteristics)
+        assets.append(asset)
+    return assets
 
 
 def _resolve_assets_for_tickers(
@@ -154,32 +185,10 @@ def _resolve_assets_for_tickers(
     if asset_class == SPOT_ASSET_CLASS:
         return resolve_spot_assets_for_tickers(tickers)
 
-    msc = _load_mainsequence_client()
-    resolved_assets: list[Any] = []
+    if asset_class == USDM_FUTURE_ASSET_CLASS:
+        return _resolve_usdm_futures_assets_for_tickers(tickers)
 
-    for ticker in tickers:
-        normalized_ticker = _normalize_ticker_selector(ticker)
-        candidates = msc.Asset.filter(ticker=normalized_ticker)
-        matching_assets = [
-            asset
-            for asset in candidates
-            if _matches_supported_asset_class(asset, asset_class)
-        ]
-
-        if not matching_assets:
-            raise ValueError(
-                f"No registered Binance {asset_class} asset matched ticker {normalized_ticker!r}."
-            )
-
-        if len(matching_assets) > 1:
-            raise ValueError(
-                f"Ticker {normalized_ticker!r} matched multiple Binance {asset_class} assets: "
-                f"{[asset.unique_identifier for asset in matching_assets]!r}."
-            )
-
-        resolved_assets.append(matching_assets[0])
-
-    return resolved_assets
+    raise ValueError(f"Unsupported OHLC ticker asset class: {asset_class!r}.")
 
 
 def _build_assets_summary(assets: list[Any]) -> dict[str, Any]:
@@ -195,7 +204,8 @@ def _build_assets_summary(assets: list[Any]) -> dict[str, Any]:
             for asset in assets
         },
         "resolved_tickers": [
-            getattr(getattr(asset, "current_snapshot", None), "ticker", None) for asset in assets
+            getattr(getattr(asset, "current_snapshot", None), "ticker", None)
+            for asset in assets
         ],
     }
 
@@ -227,6 +237,10 @@ def _build_ohlc_node_from_tickers(
     if request.asset_class is None:
         raise ValueError("Missing asset_class for ticker-based OHLC DataNode resolution.")
 
+    _attach_ohlc_runtime(
+        request.frequency_id,
+        include_futures_scope=request.asset_class == USDM_FUTURE_ASSET_CLASS,
+    )
     assets = _resolve_assets_for_tickers(
         tickers=request.tickers,
         asset_class=request.asset_class,
@@ -236,7 +250,6 @@ def _build_ohlc_node_from_tickers(
         frequency_id=request.frequency_id,
         asset_list=assets,
     )
-    _attach_ohlc_runtime(request.frequency_id)
     node = BinanceTradeTimeBarsNode(config=config)
     summary = {
         "dataset": "ohlc",

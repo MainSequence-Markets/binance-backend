@@ -2,7 +2,8 @@
 
 Single source of truth for the portfolio package, mirroring ``src/settings.py`` conventions. Keeps the
 ``BINANCE__…`` naming consistent with the market-cap asset categories
-(``src/market_universe.py``) and appends a ``__PORTFOLIO`` / ``__INDEX`` suffix.
+(``src/market_universe.py``) and appends a ``__PORTFOLIO`` suffix. A separate
+``__INDEX`` identifier is only for the optional published index reference.
 """
 
 from __future__ import annotations
@@ -19,11 +20,13 @@ PORTFOLIO_CALENDAR_SOURCE = "24/7"
 PORTFOLIO_CALENDAR_IDENTIFIER = "CRYPTO_24_7"
 PORTFOLIO_CALENDAR_DISPLAY_NAME = "Crypto 24/7"
 
-# ms-markets Index machinery: portfolios are published under an Index of this type.
+# Optional ms-markets Index reference: portfolios may be published under an index-like
+# observable, but portfolio weights/values are keyed by Portfolio.unique_identifier.
 PORTFOLIO_INDEX_TYPE = "portfolio"
 
-# Logical identifier of the project-owned market-cap series MetaTable (consumed by the MarketCap signal
-# as its ``market_cap_time_series``). Must match ``BinanceMarketCapStorage.__metatable_identifier__``.
+# Authored identifier of the project-owned market-cap series MetaTable (consumed by the MarketCap
+# signal as its ``market_cap_time_series``). The storage class derives its active namespaced logical
+# identifier from this base.
 MARKET_CAP_SERIES_IDENTIFIER = "BinanceMarketCapTS"
 
 
@@ -33,10 +36,16 @@ def build_portfolio_unique_identifier(asset_category_unique_identifier: str) -> 
     return f"{asset_category_unique_identifier}__PORTFOLIO"
 
 
-def build_portfolio_index_unique_identifier(asset_category_unique_identifier: str) -> str:
-    """``…__USDT`` -> ``…__USDT__INDEX`` (the ms-markets Index the portfolio is published under)."""
+def build_published_index_unique_identifier(asset_category_unique_identifier: str) -> str:
+    """``…__USDT`` -> ``…__USDT__INDEX`` for the optional published index reference."""
 
     return f"{asset_category_unique_identifier}__INDEX"
+
+
+def build_portfolio_index_unique_identifier(asset_category_unique_identifier: str) -> str:
+    """Backward-compatible alias for the optional published index identifier."""
+
+    return build_published_index_unique_identifier(asset_category_unique_identifier)
 
 
 __all__ = [
@@ -48,6 +57,7 @@ __all__ = [
     "PORTFOLIO_CALENDAR_IDENTIFIER",
     "PORTFOLIO_CALENDAR_SOURCE",
     "PORTFOLIO_INDEX_TYPE",
+    "build_published_index_unique_identifier",
     "build_portfolio_index_unique_identifier",
     "build_portfolio_unique_identifier",
 ]

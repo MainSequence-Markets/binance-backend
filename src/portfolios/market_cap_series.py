@@ -139,7 +139,7 @@ class BinanceMarketCapStorage(
     """
 
     __project_storage_concept__: ClassVar[str] = "mktcap"
-    __metatable_identifier__: ClassVar[str] = MARKET_CAP_SERIES_IDENTIFIER
+    __markets_base_identifier__: ClassVar[str] = MARKET_CAP_SERIES_IDENTIFIER
     __time_index_name__: ClassVar[str] = "time_index"
     __cadence__: ClassVar[str] = DEFAULT_PORTFOLIO_FREQUENCY_ID
     __index_names__: ClassVar[list[str]] = ["time_index", ASSET_IDENTIFIER_DIMENSION]
