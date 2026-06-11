@@ -39,14 +39,14 @@ class MarketCapCategoryTests(unittest.TestCase):
         ) as resolve_mock, patch(
             "src.market_universe.sync_top_market_cap_futures_asset_category",
         ) as sync_mock, patch(
-            "src.categories.market_cap.resolve_registered_futures_assets_by_unique_identifier",
+            "src.registration.top_market_cap._resolve_registered_base_currency_asset_uids",
             side_effect=ValueError(
-                "The futures category can only reference registered ms-markets Future assets."
+                "Cannot sync the market-cap AssetCategory because these base currency assets are not registered."
             ),
         ):
             with self.assertRaisesRegex(
                 ValueError,
-                "registered ms-markets Future assets",
+                "base currency assets are not registered",
             ):
                 create_top_market_cap_asset_category(
                     TopMarketCapAssetCategoryRequest(
@@ -87,18 +87,8 @@ class MarketCapCategoryTests(unittest.TestCase):
         )
         btc_uid = uuid.uuid4()
         eth_uid = uuid.uuid4()
-        registered_assets = {
-            "BTC/USDT__BINANCE_FUTURES": SimpleNamespace(
-                unique_identifier="BTC/USDT__BINANCE_FUTURES",
-                uid=btc_uid,
-            ),
-            "ETH/USDT__BINANCE_FUTURES": SimpleNamespace(
-                unique_identifier="ETH/USDT__BINANCE_FUTURES",
-                uid=eth_uid,
-            ),
-        }
         category = SimpleNamespace(
-            unique_identifier="BINANCE__TOP_10_MCAP_USDM_FUTURE__USDT",
+            unique_identifier="BINANCE__TOP_10_MCAP",
             category_uid=str(uuid.uuid4()),
             asset_uids=[str(btc_uid), str(eth_uid)],
         )
@@ -111,8 +101,8 @@ class MarketCapCategoryTests(unittest.TestCase):
             "src.market_universe.sync_top_market_cap_futures_asset_category",
             return_value=category,
         ) as sync_mock, patch(
-            "src.categories.market_cap.resolve_registered_futures_assets_by_unique_identifier",
-            return_value=registered_assets,
+            "src.registration.top_market_cap._resolve_registered_base_currency_asset_uids",
+            return_value=[str(btc_uid), str(eth_uid)],
         ):
             create_top_market_cap_asset_category(
                 TopMarketCapAssetCategoryRequest(
@@ -131,12 +121,10 @@ class MarketCapCategoryTests(unittest.TestCase):
         )
         sync_mock.assert_called_once_with(
             top_n=10,
-            asset_type="usdm-future",
-            quote_asset="USDT",
             asset_uids=[str(btc_uid), str(eth_uid)],
         )
-        self.assertEqual(emitted_lines[0], "Updated Binance market-cap futures asset category")
-        self.assertIn("BINANCE__TOP_10_MCAP_USDM_FUTURE__USDT", emitted_lines[1])
+        self.assertEqual(emitted_lines[0], "Updated Binance market-cap asset category")
+        self.assertIn("BINANCE__TOP_10_MCAP", emitted_lines[1])
 
 
 if __name__ == "__main__":

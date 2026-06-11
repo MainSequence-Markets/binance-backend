@@ -25,21 +25,20 @@ Prerequisites (all real, all required — the script will fail fast with guidanc
   * Migrate the tables, in two parts (they have two different owners):
       - PROJECT tables — the spot account detail, the asset-characteristics sidecar, the market-cap
         series, and the trade-time bars. These are made + applied automatically by default
-        (idempotent — runs pending upgrades first and only creates provider-scoped revisions when
-        catalog verification is still missing project physical tables; pass `--skip-setup` to skip), or do it by
-        hand:
+        (idempotent — checks for the exact example revision name, creates it when absent, then
+        upgrades to head; pass `--skip-setup` to skip), or do it by hand:
             `binance-connectors migrations revision \
                  --table BinanceSpotAccountDetails --table BinanceAssetCharacteristics \
                  --table BinanceMarketCapTS --table binance_1d_trade_bars \
-                 --name "full account portfolio example"`
+                 --name "full account portfolio example (acct_spot, asset_char, mktcap, barstrd)"`
             `mainsequence migrations upgrade head --provider src.migrations:migration`
       - DYNAMIC interpolation table — the project-owned `InterpolatedPrices` storage derived from
         the runtime-bound trade-time bars MetaTable UID. Default setup applies this provider after
         the project tables are migrated and the runtime has attached the bars storage:
             `mainsequence migrations upgrade \
                  --provider src.portfolios.interpolated_prices_migration:migration head`
-        If the source UID-specific interpolation table is still missing, setup creates exactly that
-        provider-scoped revision and upgrades it.
+        Setup checks for the exact source UID-specific interpolation revision name, creates it when
+        absent, upgrades it, and then verifies that one dynamic storage table is registered.
       - ms-markets tables (Account, AccountTargetAllocation, PositionSet, TargetPositionsStorage,
         Portfolio, AssetCategory, CurrencySpot, …): prerequisites, not part of this example. If they
         are missing, runtime attachment fails before any workflow rows are published.
@@ -51,7 +50,7 @@ Prerequisites (all real, all required — the script will fail fast with guidanc
   * Have bars for the universe at the chosen frequency. The portfolio run drives the upstream DataNode
     graph, but the bar **storage table** must already be migrated/attached so its market-data uid
     resolves. If you have never run bars, run them once for the category, e.g.:
-        `run-bars-datanode ohlc --asset-category BINANCE__TOP_20_MCAP_SPOT__USDT --frequency-id 1d`
+        `run-bars-datanode ohlc --ticker BTC/USDT --frequency-id 1d`
 
 Run it (the project-table migration runs by default and verifies upgraded catalog state):
     python examples/full_account_portfolio_workflow.py
@@ -64,6 +63,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -97,6 +97,9 @@ from src.registration.top_market_cap import (
 # Defaults for the walkthrough — override on the CLI.
 DEFAULT_TOP_N = 20
 DEFAULT_QUOTE_ASSET = "USDT"
+PROJECT_TABLE_REVISION_MESSAGE = (
+    "full account portfolio example (acct_spot, asset_char, mktcap, barstrd)"
+)
 
 # Stamped onto every row this example creates so they are easy to find / clean up later.
 WORKFLOW_SOURCE = "examples/full_account_portfolio_workflow.py"
@@ -142,17 +145,40 @@ def _run_command(
     if result.stdout:
         print(result.stdout, end="" if result.stdout.endswith("\n") else "\n")
     if result.returncode != 0:
-        output = result.stdout or "<no output captured>"
-        if len(output) > 12_000:
-            output = "... output truncated to last 12000 characters ...\n" + output[-12_000:]
-        raise RuntimeError(
-            "Subprocess failed while running setup command.\n"
-            f"Exit code: {result.returncode}\n"
-            f"Command: {' '.join(command)}\n"
-            "Captured output:\n"
-            f"{output}"
+        raise SetupCommandError(
+            returncode=result.returncode,
+            command=command,
+            output=result.stdout or "<no output captured>",
         )
     return result
+
+
+class SetupCommandError(RuntimeError):
+    """Subprocess setup command failed with captured output."""
+
+    def __init__(
+        self,
+        *,
+        returncode: int,
+        command: list[str],
+        output: str,
+    ) -> None:
+        self.returncode = returncode
+        self.command = command
+        self.output = output
+        displayed_output = output
+        if len(displayed_output) > 12_000:
+            displayed_output = (
+                "... output truncated to last 12000 characters ...\n"
+                + displayed_output[-12_000:]
+            )
+        super().__init__(
+            "Subprocess failed while running setup command.\n"
+            f"Exit code: {returncode}\n"
+            f"Command: {' '.join(command)}\n"
+            "Captured output:\n"
+            f"{displayed_output}"
+        )
 
 
 def _model_table_name(model: type[Any]) -> str:
@@ -163,6 +189,59 @@ def _model_table_name(model: type[Any]) -> str:
     if table_name not in (None, ""):
         return str(table_name)
     raise RuntimeError(f"Cannot resolve SQL table name for {model!r}.")
+
+
+def _project_versions_dir() -> Path:
+    from mainsequence.meta_tables.migrations import namespace_version_slug
+    from src.migrations import PROJECT_METATABLE_NAMESPACE
+
+    return (
+        _PROJECT_ROOT
+        / "src"
+        / "migrations"
+        / "versions"
+        / namespace_version_slug(PROJECT_METATABLE_NAMESPACE)
+    )
+
+
+def _alembic_revision_message(path: Path) -> str | None:
+    try:
+        first_line = path.read_text(encoding="utf-8").splitlines()[0]
+    except (OSError, IndexError, UnicodeDecodeError):
+        return None
+    if not first_line.startswith('"""'):
+        return None
+    message = first_line.removeprefix('"""').strip()
+    return message or None
+
+
+def _revision_message_exists(message: str, *, versions_dir: Path | None = None) -> bool:
+    directory = versions_dir or _project_versions_dir()
+    if not directory.exists():
+        return False
+
+    for path in sorted(directory.glob("*.py")):
+        if path.name == "__init__.py":
+            continue
+        if _alembic_revision_message(path) == message:
+            return True
+    return False
+
+
+def _revision_contains_table(table_name: str, *, versions_dir: Path | None = None) -> bool:
+    directory = versions_dir or _project_versions_dir()
+    if not directory.exists():
+        return False
+
+    for path in sorted(directory.glob("*.py")):
+        if path.name == "__init__.py":
+            continue
+        try:
+            if table_name in path.read_text(encoding="utf-8"):
+                return True
+        except (OSError, UnicodeDecodeError):
+            continue
+    return False
 
 
 def _registered_physical_tables(
@@ -211,39 +290,105 @@ def _assert_project_tables_registered(models: list[type[Any]]) -> None:
         )
 
 
-def _required_ms_markets_fk_target_tables(models: list[type[Any]]) -> list[str]:
-    """Return ms-markets physical tables referenced by project-model foreign keys."""
-
-    target_tables: set[str] = set()
+def _project_revision_args(
+    *,
+    models: list[type[Any]],
+    revision_message: str | None,
+    rev_id: str | None = None,
+    autogenerate: bool = True,
+) -> list[str]:
+    message = revision_message or PROJECT_TABLE_REVISION_MESSAGE
+    revision_args = [
+        "-m",
+        "src.cli.main",
+        "migrations",
+        "revision",
+        "--name",
+        message,
+    ]
+    if rev_id is not None:
+        revision_args.extend(["--rev-id", rev_id])
+    if not autogenerate:
+        revision_args.append("--no-autogenerate")
     for model in models:
-        table = getattr(model, "__table__", None)
-        for foreign_key in getattr(table, "foreign_keys", ()):
-            target_table = getattr(getattr(foreign_key, "column", None), "table", None)
-            target_name = getattr(target_table, "name", None)
-            if isinstance(target_name, str) and target_name.startswith("ms_markets__"):
-                target_tables.add(target_name)
-    return sorted(target_tables)
+        revision_args.extend(["--table", str(model.__metatable_identifier__)])
+    return revision_args
 
 
-def _assert_ms_markets_fk_targets_registered(models: list[type[Any]]) -> None:
-    required_tables = _required_ms_markets_fk_target_tables(models)
-    if not required_tables:
+def _missing_alembic_revision_id(output: str) -> str | None:
+    match = re.search(r"Can't locate revision identified by '([^']+)'", output)
+    return match.group(1) if match else None
+
+
+def _ensure_local_project_alembic_revision_chain(models: list[type[Any]]) -> None:
+    """Dynamically create empty local revisions for backend-stamped missing IDs."""
+
+    current_args = [
+        "-m",
+        "mainsequence",
+        "migrations",
+        "current",
+        "--provider",
+        "src.migrations:migration",
+    ]
+    for _ in range(3):
+        try:
+            _run_command(current_args)
+            return
+        except SetupCommandError as exc:
+            missing_revision_id = _missing_alembic_revision_id(exc.output)
+            if missing_revision_id is None:
+                raise
+            _print_kv("missing local Alembic revision", missing_revision_id)
+            _run_command(
+                _project_revision_args(
+                    models=models,
+                    revision_message=(
+                        f"local baseline for existing revision {missing_revision_id}"
+                    ),
+                    rev_id=missing_revision_id,
+                    autogenerate=False,
+                )
+            )
+            _print_kv("created local baseline revision", missing_revision_id)
+
+    raise RuntimeError(
+        "Could not reconcile local Alembic revision files with the backend version table."
+    )
+
+
+def _ensure_project_revision_exists(
+    *,
+    models: list[type[Any]],
+    revision_message: str | None,
+) -> None:
+    message = revision_message or PROJECT_TABLE_REVISION_MESSAGE
+    if _revision_message_exists(message):
+        _print_kv("revision exists", message)
         return
 
-    registered = _registered_physical_tables(
-        required_tables,
-        lookup_label="ms-markets dependency",
+    revision_args = _project_revision_args(
+        models=models,
+        revision_message=revision_message,
     )
-    missing = [table_name for table_name in required_tables if table_name not in registered]
-    if missing:
-        raise RuntimeError(
-            "Project-table migration cannot run yet because the active data source is missing "
-            "ms-markets MetaTables required by Binance project-table foreign keys: "
-            f"{', '.join(missing)}.\n"
-            "Run the ms-markets migration path first for the same namespace and data source, then "
-            "rerun this example. Typical command:\n"
-            "  mainsequence migrations upgrade --provider msm.migrations:migration head"
-        )
+    _run_command(revision_args)
+    _print_kv(
+        "revision requested",
+        message,
+    )
+
+
+def _interpolated_prices_revision_message(
+    *,
+    revision_message: str | None,
+    storage_table_name: str,
+) -> str:
+    table_suffix = storage_table_name.rsplit("_", 1)[-1]
+    return (
+        f"{revision_message} interpolated prices"
+        if revision_message
+        else f"full account portfolio interpolated prices {table_suffix}"
+    )
 
 
 def _prepare_interpolated_prices_schema(
@@ -257,6 +402,7 @@ def _prepare_interpolated_prices_schema(
     from src.portfolios.prices import resolve_bars_table_uid
     from src.portfolios.interpolated_prices_schema import (
         DYNAMIC_MIGRATION_PROVIDER,
+        configured_binance_interpolated_prices_storage,
         dynamic_provider_env,
         find_interpolated_prices_storage_for_source,
         repair_source_cadence_metadata,
@@ -287,7 +433,7 @@ def _prepare_interpolated_prices_schema(
         )
     )
     source_uid = source_time_index_meta_table_uid(source_meta_table)
-    storage_table, existing = find_interpolated_prices_storage_for_source(
+    storage_table = configured_binance_interpolated_prices_storage(
         source_time_index_meta_table_uid=source_uid,
         source_cadence=source_cadence,
         upsample_frequency_id=frequency_id,
@@ -314,20 +460,21 @@ def _prepare_interpolated_prices_schema(
         DYNAMIC_MIGRATION_PROVIDER,
         "head",
     ]
-    _run_command(upgrade_args, env=provider_env)
 
+    message = _interpolated_prices_revision_message(
+        revision_message=revision_message,
+        storage_table_name=storage_table.__table__.name,
+    )
     _, existing = find_interpolated_prices_storage_for_source(
         source_time_index_meta_table_uid=source_uid,
         source_cadence=source_cadence,
         upsample_frequency_id=frequency_id,
     )
-    if existing is None:
-        table_suffix = storage_table.__table__.name.rsplit("_", 1)[-1]
-        message = (
-            f"{revision_message} interpolated prices"
-            if revision_message
-            else f"full account portfolio interpolated prices {table_suffix}"
-        )
+    if existing is not None:
+        _print_kv("dynamic table already registered", getattr(existing, "uid", None))
+    elif _revision_contains_table(storage_table.__table__.name):
+        _print_kv("dynamic revision contains table", storage_table.__table__.name)
+    else:
         _run_command(
             [
                 "-m",
@@ -343,17 +490,13 @@ def _prepare_interpolated_prices_schema(
             env=provider_env,
         )
         _print_kv("dynamic revision requested", message)
-        _run_command(upgrade_args, env=provider_env)
-        _, existing = find_interpolated_prices_storage_for_source(
-            source_time_index_meta_table_uid=source_uid,
-            source_cadence=source_cadence,
-            upsample_frequency_id=frequency_id,
-        )
-    else:
-        _print_kv(
-            "dynamic revision",
-            "not needed — interpolated table is already registered",
-        )
+
+    _run_command(upgrade_args, env=provider_env)
+    _, existing = find_interpolated_prices_storage_for_source(
+        source_time_index_meta_table_uid=source_uid,
+        source_cadence=source_cadence,
+        upsample_frequency_id=frequency_id,
+    )
     if existing is None:
         raise RuntimeError(
             "Dynamic InterpolatedPrices table is still not registered after upgrade: "
@@ -370,9 +513,8 @@ def setup_example_schema(
 ) -> None:
     """Create + apply the **project-table** migration this example needs.
 
-    This is what default setup runs. It applies pending Alembic revisions first. If catalog
-    verification still shows missing project-owned tables, it generates ONE scoped Alembic revision
-    covering ONLY the missing tables this spot workflow actually writes to:
+    This is what default setup runs. It ensures the example's named Alembic revision exists, then
+    upgrades it. The revision covers ONLY the tables this spot workflow actually writes to:
         * spot account detail        (acct_spot)     — step 1
         * asset-characteristics      (asset_char)    — step 2 (spot registration always writes it)
         * return-anchored market cap (mktcap)        — step 3
@@ -410,7 +552,7 @@ def setup_example_schema(
     ]
     _print_kv("project tables", ", ".join(_model_table_name(m) for m in models))
     _print_kv("namespace", os.environ.get(EXAMPLE_NAMESPACE_ENV, ""))
-    _assert_ms_markets_fk_targets_registered(models)
+    _ensure_local_project_alembic_revision_chain(models)
     upgrade_args = [
         "-m",
         "mainsequence",
@@ -420,43 +562,14 @@ def setup_example_schema(
         "src.migrations:migration",
         "head",
     ]
+
+    _ensure_project_revision_exists(
+        models=models,
+        revision_message=revision_message,
+    )
+
     _run_command(upgrade_args)
 
-    registered_tables = _registered_project_tables(models)
-    missing_tables = [
-        _model_table_name(model)
-        for model in models
-        if _model_table_name(model) not in registered_tables
-    ]
-    if missing_tables:
-        missing_table_set = set(missing_tables)
-        revision_models = [
-            model
-            for model in models
-            if _model_table_name(model) in missing_table_set
-        ]
-        message = (
-            revision_message
-            or "full account portfolio example (acct_spot, asset_char, mktcap, barstrd)"
-        )
-        revision_args = [
-            "-m",
-            "src.cli.main",
-            "migrations",
-            "revision",
-            "--name",
-            message,
-        ]
-        for model in revision_models:
-            revision_args.extend(["--table", str(model.__metatable_identifier__)])
-        _run_command(revision_args)
-        _print_kv("revision requested", message)
-        _run_command(upgrade_args)
-    else:
-        _print_kv(
-            "revision",
-            "not needed — all Binance project tables are already registered",
-        )
     _assert_project_tables_registered(models)
     _print_kv("upgraded to", "head")
     print(
@@ -613,8 +726,6 @@ def run_full_account_portfolio_workflow(
     _print_section(f"Step 2 — Create the top-{top_n} market-cap category")
     category_unique_identifier = build_top_market_cap_asset_category_unique_identifier(
         top_n=top_n,
-        asset_type=SPOT_ASSET_CLASS,
-        quote_asset=quote_asset,
     )
     _print_kv("category unique_identifier", category_unique_identifier)
     run_top_market_cap_registration(
@@ -649,6 +760,7 @@ def run_full_account_portfolio_workflow(
         category_unique_identifier,
         frequency_id=frequency_id,
         num_top_assets=top_n,
+        quote_asset=quote_asset,
         asset_identifiers=members,
         emit=lambda line: print(f"      {line}"),
     )

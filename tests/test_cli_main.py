@@ -102,14 +102,14 @@ class CliMainTests(unittest.TestCase):
                 "--frequency-id",
                 "1d",
                 "--asset-category",
-                "BINANCE__TOP_100_MCAP_SPOT",
+                "BINANCE__SPOT_PAIRS__USDT",
             ]
         )
 
         self.assertEqual(args.command, "run-bars-datanode")
         self.assertEqual(args.bars_command, "ohlc")
         self.assertEqual(args.frequency_id, "1d")
-        self.assertEqual(args.asset_category_unique_identifier, "BINANCE__TOP_100_MCAP_SPOT")
+        self.assertEqual(args.asset_category_unique_identifier, "BINANCE__SPOT_PAIRS__USDT")
         self.assertTrue(args.force_update)
 
         with patch("src.cli.main.run_ohlc_bars_datanode") as run_mock:
@@ -185,6 +185,36 @@ class CliMainTests(unittest.TestCase):
         self.assertEqual(request.quote_asset, "USDC")
         self.assertFalse(request.exclude_stablecoins)
         self.assertTrue(request.force_refresh_top_n_market_cap_state)
+
+    def test_portfolio_market_cap_dispatches_quote_asset_to_builder(self) -> None:
+        with patch("src.portfolios.builder.build_market_cap_portfolio") as build_mock:
+            build_mock.return_value = type(
+                "Result",
+                (),
+                {
+                    "portfolio_unique_identifier": "BINANCE__TOP_20_MCAP__PORTFOLIO",
+                    "portfolio_uid": "portfolio-uid",
+                    "asset_count": 20,
+                    "frequency_id": "1d",
+                },
+            )()
+            exit_code = main(
+                [
+                    "portfolio",
+                    "market-cap",
+                    "--asset-category",
+                    "BINANCE__TOP_20_MCAP",
+                    "--top-n",
+                    "20",
+                    "--quote-asset",
+                    "USDT",
+                ]
+            )
+
+        self.assertEqual(exit_code, 0)
+        build_mock.assert_called_once()
+        self.assertEqual(build_mock.call_args.args[0], "BINANCE__TOP_20_MCAP")
+        self.assertEqual(build_mock.call_args.kwargs["quote_asset"], "USDT")
 
     def test_register_asset_entry_prepends_subcommand(self) -> None:
         with patch("src.cli.register_asset_entry.cli_main") as cli_main_mock:
@@ -263,7 +293,7 @@ class CliMainTests(unittest.TestCase):
     def test_run_bars_datanode_entry_prepends_subcommand(self) -> None:
         with patch("src.cli.run_bars_datanode_entry.cli_main") as cli_main_mock:
             exit_code = run_bars_datanode_entry_main(
-                ["ohlc", "--frequency-id", "1d", "--asset-category", "BINANCE__TOP_100_MCAP_SPOT"]
+                ["ohlc", "--frequency-id", "1d", "--asset-category", "BINANCE__SPOT_PAIRS__USDT"]
             )
 
         self.assertEqual(exit_code, cli_main_mock.return_value)
@@ -274,7 +304,7 @@ class CliMainTests(unittest.TestCase):
                 "--frequency-id",
                 "1d",
                 "--asset-category",
-                "BINANCE__TOP_100_MCAP_SPOT",
+                "BINANCE__SPOT_PAIRS__USDT",
             ]
         )
 

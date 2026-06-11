@@ -21,7 +21,6 @@ from pydantic import Field
 
 from ..assets.binance_asset_characteristics import (
     BinanceAssetCharacteristics,
-    attach_current_snapshot_from_binance_characteristics,
     load_binance_asset_characteristics_lookup,
     load_binance_spot_asset_characteristics_lookup,
     resolve_binance_spot_asset_characteristics_by_identity,
@@ -414,7 +413,6 @@ class BaseBinanceBarsNode(AssetIndexedDataNode):
         unique_identifier: str,
         characteristics: BinanceAssetCharacteristics,
     ) -> BinanceAssetBinding:
-        attach_current_snapshot_from_binance_characteristics(asset, characteristics)
         binance_symbol = str(characteristics.binance_symbol or "").upper()
         if characteristics.venue == BINANCE_VENUE and characteristics.asset_kind == "spot":
             if not binance_symbol:

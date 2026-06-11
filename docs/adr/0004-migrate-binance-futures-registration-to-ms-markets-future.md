@@ -406,7 +406,7 @@ The local registration migration is complete except for authenticated platform v
   `Index.metadata_json`.
 
 - [x] Migrate top-N USDM futures categories to ms-markets category memberships.
-  Scope: update the current `BINANCE__TOP_<N>_MCAP_USDM_FUTURE__<QUOTE>` category path from legacy
+  Scope: update the current `BINANCE__TOP_<N>_MCAP` category path from legacy
   integer asset ids to ms-markets `AssetCategoryTable` and `AssetCategoryMembershipTable` UUID
   memberships.
 
@@ -508,5 +508,5 @@ set +a
 ```
 
 By default this validates USD-M `BTC/USDT`, COIN-M `BTCUSD_PERP`, and the
-`BINANCE__TOP_10_MCAP_USDM_FUTURE__USDT` category. Use `--secondary-family usdm-delivery` to
+`BINANCE__TOP_10_MCAP` category. Use `--secondary-family usdm-delivery` to
 validate an expiring USD-M contract instead of the default COIN-M contract.

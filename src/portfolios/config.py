@@ -31,13 +31,13 @@ MARKET_CAP_SERIES_IDENTIFIER = "BinanceMarketCapTS"
 
 
 def build_portfolio_unique_identifier(asset_category_unique_identifier: str) -> str:
-    """``BINANCE__TOP_100_MCAP_SPOT__USDT`` -> ``BINANCE__TOP_100_MCAP_SPOT__USDT__PORTFOLIO``."""
+    """``BINANCE__TOP_100_MCAP`` -> ``BINANCE__TOP_100_MCAP__PORTFOLIO``."""
 
     return f"{asset_category_unique_identifier}__PORTFOLIO"
 
 
 def build_published_index_unique_identifier(asset_category_unique_identifier: str) -> str:
-    """``…__USDT`` -> ``…__USDT__INDEX`` for the optional published index reference."""
+    """``…_MCAP`` -> ``…_MCAP__INDEX`` for the optional published index reference."""
 
     return f"{asset_category_unique_identifier}__INDEX"
 

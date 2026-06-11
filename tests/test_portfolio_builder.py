@@ -43,8 +43,29 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
             portfolio,
         )
 
+    def test_upsert_portfolio_identity_uses_calendar_uid_contract(self) -> None:
+        fake_portfolio = SimpleNamespace(uid="portfolio-uid")
+
+        with patch(
+            "msm.api.portfolios.Portfolio.upsert",
+            return_value=fake_portfolio,
+        ) as upsert:
+            result = builder._upsert_portfolio_identity(
+                unique_identifier="portfolio-a",
+                calendar_uid="calendar-uid",
+                published_index_uid="index-uid",
+            )
+
+        self.assertIs(result, fake_portfolio)
+        upsert.assert_called_once_with(
+            unique_identifier="portfolio-a",
+            calendar_uid="calendar-uid",
+            published_index_uid="index-uid",
+        )
+        self.assertNotIn("calendar_name", upsert.call_args.kwargs)
+
     def test_legacy_portfolio_index_identifier_is_published_index_alias(self) -> None:
-        category_identifier = "BINANCE__TOP_20_MCAP_SPOT__USDT"
+        category_identifier = "BINANCE__TOP_20_MCAP"
 
         self.assertEqual(
             build_portfolio_index_unique_identifier(category_identifier),
@@ -75,10 +96,10 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
             patch(
                 "src.portfolios.builder.BinanceTradeTimeBarsNode",
                 return_value=fake_node,
-            ),
+            ) as node_factory,
         ):
             result = builder._run_source_bars_update(
-                asset_category_unique_identifier="BINANCE__TOP_1_MCAP_SPOT__USDT",
+                asset_category_unique_identifier="BINANCE__TOP_1_MCAP",
                 asset_identifiers=["BTC/USDT__BINANCE"],
                 frequency_id="1d",
                 namespace=None,
@@ -90,6 +111,10 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
             [fake_storage], include_futures_scope=False
         )
         fake_node.get_asset_list.assert_called_once_with()
+        self.assertEqual(
+            node_factory.call_args.kwargs["config"].asset_list,
+            ["BTC/USDT__BINANCE"],
+        )
         fake_node.run.assert_called_once_with(debug_mode=True, force_update=True)
         self.assertIs(result, fake_node.run.return_value)
         self.assertTrue(any("source bars scope resolved" in line for line in emitted))
@@ -115,7 +140,7 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
             ),
         ):
             builder._run_source_bars_update(
-                asset_category_unique_identifier="BINANCE__TOP_1_MCAP_FUTURES__USDT",
+                asset_category_unique_identifier="BINANCE__TOP_1_MCAP",
                 asset_identifiers=["BTC/USDT__BINANCE_FUTURES"],
                 frequency_id="1d",
                 namespace=None,
@@ -145,6 +170,14 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
         )
 
         self.assertEqual(scope, ["BTC/USDT__BINANCE", "ETH/USDT__BINANCE_FUTURES"])
+
+    def test_market_cap_base_assets_resolve_to_quote_spot_price_assets(self) -> None:
+        scope = builder._source_price_asset_identifiers_for_market_cap_assets(
+            ["BTC__BINANCE", "ETH__BINANCE"],
+            quote_asset="USDT",
+        )
+
+        self.assertEqual(scope, ["BTC/USDT__BINANCE", "ETH/USDT__BINANCE"])
 
     def test_market_cap_signal_scope_uses_held_assets_and_base_currency_reference(
         self,

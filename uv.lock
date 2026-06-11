@@ -60,7 +60,7 @@ wheels = [
 
 [[package]]
 name = "binance-connectors"
-version = "0.1.16"
+version = "0.1.17"
 source = { editable = "." }
 dependencies = [
     { name = "boto3" },
@@ -82,30 +82,30 @@ provides-extras = ["s3"]
 
 [[package]]
 name = "boto3"
-version = "1.43.26"
+version = "1.43.27"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "botocore" },
     { name = "jmespath" },
     { name = "s3transfer" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e8/6a/fede22427b4e8e56bae102de50351f1a02519be86f8c8dd5347c377cfceb/boto3-1.43.26.tar.gz", hash = "sha256:33f027b7911dffe84f4896b66024c228eb856f4cf8c1ff3465be0eae1f413731", size = 113143, upload-time = "2026-06-09T19:34:20.381Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7e/ad/32ac82224c571776d1119c8d2a5eafeab97bace3b4ed2870cb80d5cda140/boto3-1.43.27.tar.gz", hash = "sha256:dc0d1b47f391983d8b3047e49402d31f9aaa4d7b398d3b4ea986fe680cbea43a", size = 113143, upload-time = "2026-06-10T19:38:35.874Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c9/39/06d683934d94972c070179952746a57adff5c1851e2396d505a9b8cd9754/boto3-1.43.26-py3-none-any.whl", hash = "sha256:7c88bfbde6abcf062d04ac410a1cf4eaf8675f025f35f3ad9accc9b0224ce6b9", size = 140537, upload-time = "2026-06-09T19:34:17.812Z" },
+    { url = "https://files.pythonhosted.org/packages/9d/1b/e423f7ed0177f0cc629f9bba39f505ad4a571b1f73c51402e6000bbf453b/boto3-1.43.27-py3-none-any.whl", hash = "sha256:b3eea072c2fdbbdd8c6161f912f603be10c8ec477625926dea8b91a0842a3482", size = 140538, upload-time = "2026-06-10T19:38:34.012Z" },
 ]
 
 [[package]]
 name = "botocore"
-version = "1.43.26"
+version = "1.43.27"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "jmespath" },
     { name = "python-dateutil" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/76/ba/aa37cd4e72aa8b70fdb93f47129ef3b79887edcfb343bd41df2783a72f12/botocore-1.43.26.tar.gz", hash = "sha256:fd9280ac868194afcee59c7def62e0031fb4b599f7ef85360d30c7e42357c1dc", size = 15497173, upload-time = "2026-06-09T19:34:07.37Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/fa/4e/db50ef135f1d9ffc85e209a124004a5829d8f12f4a7a0afdf380cb19866d/botocore-1.43.27.tar.gz", hash = "sha256:2093c316c24214e50e18640b1869513b759bb8cc48b95b004a8306cb9f0d6703", size = 15504242, upload-time = "2026-06-10T19:38:25.389Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/be/e6/5a5ec1033613e7812e5b19ec8c2a1889834fde336d8812d53019eac6e04a/botocore-1.43.26-py3-none-any.whl", hash = "sha256:eeb92265bae289555182a46341c998a656ab49c0dbdb762c65b30fe354fcc9e8", size = 15183593, upload-time = "2026-06-09T19:34:03.012Z" },
+    { url = "https://files.pythonhosted.org/packages/2d/46/05b227b34e434b54867c2c942b0bfbbe2fe41789c18bb15ef787d03e9a56/botocore-1.43.27-py3-none-any.whl", hash = "sha256:4976544e652d5a1d8eca135da019f8e1c2d749efa2f9a31a8fb8c76f1895a40b", size = 15190293, upload-time = "2026-06-10T19:38:22.298Z" },
 ]
 
 [[package]]
@@ -454,7 +454,7 @@ wheels = [
 
 [[package]]
 name = "mainsequence"
-version = "4.3.18"
+version = "4.3.19"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
@@ -478,9 +478,9 @@ dependencies = [
     { name = "typer" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a9/fb/0893968fc32adb9d5ab994fbd3f32f074eb1761c944034d94036f8e24d21/mainsequence-4.3.18.tar.gz", hash = "sha256:e20f3e267a398df3f8aac48e0e913b8ab544f404ab20b6a58b4222c660d4c1e1", size = 496298, upload-time = "2026-06-09T19:54:09.233Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/13/f5/22413ce82f661abd9f9380f6932f6646ac773fd85ef2323a9f9d073be968/mainsequence-4.3.19.tar.gz", hash = "sha256:39ea9e88fd1e2db125d993fd4a07d86c92c1095879342a31d6f1f1b028882d5a", size = 496921, upload-time = "2026-06-10T20:54:27.215Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c5/7b/e03ed8f055868fdbb19ce1c7b91b2b17ba289432ceec3c6c76a4886ef601/mainsequence-4.3.18-py3-none-any.whl", hash = "sha256:2933bfe442892805805f19e516c8242cc8743068a1478c58f84d0af69ee07331", size = 426666, upload-time = "2026-06-09T19:54:07.393Z" },
+    { url = "https://files.pythonhosted.org/packages/03/d6/7e6b0139e8e685d23e464b0ae2142041f5eb9a5d5ccb913dcf3c3bd425fd/mainsequence-4.3.19-py3-none-any.whl", hash = "sha256:20c0c2d0e73ffc35478ca8f102ae6e3c4202ccd39934bfa42f729e992b70d1bf", size = 427033, upload-time = "2026-06-10T20:54:25.405Z" },
 ]
 
 [[package]]
@@ -592,7 +592,7 @@ wheels = [
 
 [[package]]
 name = "ms-markets"
-version = "0.0.55"
+version = "0.0.63"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
@@ -610,9 +610,9 @@ dependencies = [
     { name = "sqlalchemy" },
     { name = "uvicorn" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/64/6f/a0bc46822647202c49d2711d0ba76cb2fccc02908fd23f68e454a6a9b47b/ms_markets-0.0.55.tar.gz", hash = "sha256:94aca7c72b50bbc1ed1b8e87f4d62ac594936486d82b5c0d499f70926d72989c", size = 592065, upload-time = "2026-06-10T16:06:55.001Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/64/38/f507edc2636f445467096d8238c3a3ef6ba44ecdb6d7cdb2e058ebe858a0/ms_markets-0.0.63.tar.gz", hash = "sha256:e9181285903f5e66acb68ebda7f3dd30a22357d2f135c3bd3d25ea22d7be719b", size = 611918, upload-time = "2026-06-11T07:34:08.1Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f5/f3/2e75b7856c7a4de79c01056addb2928ffbd28a0f8383ef9b1f0462684f30/ms_markets-0.0.55-py3-none-any.whl", hash = "sha256:8ef52c366d7b80e2e97f88c198211f5e91df52a5f42bb96d90556ac40a064b83", size = 428159, upload-time = "2026-06-10T16:06:53.089Z" },
+    { url = "https://files.pythonhosted.org/packages/05/f1/e1ead0f90586595a0e31ba0d638978e0a847e110d7e84d23a4ebde54b1f1/ms_markets-0.0.63-py3-none-any.whl", hash = "sha256:b2dfeda2040d5c30d9f875269b69c88f644afd3e452e01d7cb26cfca8c08d377", size = 443891, upload-time = "2026-06-11T07:34:06.27Z" },
 ]
 
 [package.optional-dependencies]
@@ -1471,15 +1471,15 @@ wheels = [
 
 [[package]]
 name = "starlette"
-version = "1.2.1"
+version = "1.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "anyio" },
     { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/25/44/ec35f1b6e83094b997da438a02c8c9b0ade2b1e84cfc48bd4656780760a6/starlette-1.2.1.tar.gz", hash = "sha256:9b9b5ebb992e67d6093741e63c2f59e4f6fff986f81163c087867bd7b924b3f6", size = 2701854, upload-time = "2026-05-31T01:07:51.847Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c1/37/cc24e33974e1439cf5ca62b0735b63026eabb768f472d8775f52d5851ed9/starlette-1.3.0.tar.gz", hash = "sha256:bb58cbb7a699da4ee4be9ed4cdfe4bc5b0390aa6dac1d1ac714ebebe8dc3c8df", size = 2702493, upload-time = "2026-06-11T06:27:41.869Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1c/54/196d0c1db10af76baa4f64894448505d60d3cdf70ef92cbb35f46a4e4c71/starlette-1.2.1-py3-none-any.whl", hash = "sha256:4de0082d08c8f6764a85a54cf1120d6939507a19905c7768acad2a9f875d2b89", size = 73350, upload-time = "2026-05-31T01:07:50.09Z" },
+    { url = "https://files.pythonhosted.org/packages/16/42/56d31c5ee52dab0ad893d67d4f9c00f5ba2b4c5d87f392eca2c3fdce01cf/starlette-1.3.0-py3-none-any.whl", hash = "sha256:ff4ca1bc23de6a45cdfbbeb9b3caaea524c9221cdd8a6684ad7a4f651a83890b", size = 73492, upload-time = "2026-06-11T06:27:40.444Z" },
 ]
 
 [[package]]

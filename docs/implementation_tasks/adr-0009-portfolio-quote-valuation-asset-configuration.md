@@ -285,13 +285,13 @@ build_portfolio_unique_identifier(asset_category_unique_identifier)
 Current output:
 
 ```text
-BINANCE__TOP_20_MCAP_SPOT__USDT__PORTFOLIO
+BINANCE__TOP_20_MCAP__PORTFOLIO
 ```
 
 Required behavior:
 
-- Keep valuation asset explicit even if the category name already contains a quote token.
-- The category quote token and valuation asset must not be silently conflated.
+- Keep valuation asset explicit; the market-cap category identifier must remain quote-independent.
+- The category identity and valuation asset must not be silently conflated.
 - The portfolio identifier must change when the valuation asset changes.
 - If the portfolio also has a published index reference, that published index identifier must change
   when the valuation asset changes, but it must not be used as the portfolio storage/progress identity.
@@ -313,8 +313,8 @@ build_published_index_unique_identifier(
 Possible output:
 
 ```text
-BINANCE__TOP_20_MCAP_SPOT__USDT__VALUED_IN__USDT__BINANCE__PORTFOLIO
-BINANCE__TOP_20_MCAP_SPOT__USDT__VALUED_IN__USDT__BINANCE__INDEX
+BINANCE__TOP_20_MCAP__VALUED_IN__USDT__BINANCE__PORTFOLIO
+BINANCE__TOP_20_MCAP__VALUED_IN__USDT__BINANCE__INDEX
 ```
 
 The exact string can be refined, but it must be deterministic and include the full valuation asset

@@ -40,6 +40,38 @@ class MarketsAssetCategorySyncResult:
     category_uid: str
 
 
+def _ordered_market_cap_asset_uids(asset_uids: list[str]) -> list[str]:
+    ordered_asset_uids = list(dict.fromkeys(str(asset_uid) for asset_uid in asset_uids))
+    if not ordered_asset_uids:
+        raise ValueError(
+            "Cannot sync the Binance top market-cap AssetCategory because no "
+            "base asset UUIDs were provided."
+        )
+    return ordered_asset_uids
+
+
+def _assert_category_memberships_replaced(
+    *,
+    unique_identifier: str,
+    ordered_asset_uids: list[str],
+    memberships: list,
+) -> None:
+    membership_asset_uids = [str(membership.asset_uid) for membership in memberships]
+    if set(membership_asset_uids) == set(ordered_asset_uids) and len(
+        membership_asset_uids
+    ) == len(ordered_asset_uids):
+        return
+
+    missing_asset_uids = sorted(set(ordered_asset_uids) - set(membership_asset_uids))
+    unexpected_asset_uids = sorted(set(membership_asset_uids) - set(ordered_asset_uids))
+    raise RuntimeError(
+        f"AssetCategory {unique_identifier!r} membership replacement did not persist "
+        "the requested base assets. "
+        f"requested={len(ordered_asset_uids)} persisted={len(membership_asset_uids)} "
+        f"missing={missing_asset_uids!r} unexpected={unexpected_asset_uids!r}"
+    )
+
+
 @dataclass(frozen=True)
 class ResolvedTopMarketCapSpotUniverse:
     market_cap_entries: list[MarketCapEntry]
@@ -55,43 +87,18 @@ class ResolvedTopMarketCapUsdmUniverse:
     selection: TopMarketCapUsdmSelection
 
 
-def _normalize_asset_category_type(asset_type: str) -> str:
-    normalized = asset_type.strip().replace("-", "_").replace(" ", "_").upper()
-    if not normalized:
-        raise ValueError("asset_type must not be empty")
-    return normalized
-
-
-def _normalize_quote_asset(quote_asset: str | None) -> str | None:
-    if quote_asset is None:
-        return None
-
-    normalized = quote_asset.strip().upper()
-    if not normalized:
-        raise ValueError("quote_asset must not be empty")
-    return normalized
-
-
 def build_top_market_cap_asset_category_unique_identifier(
     *,
     top_n: int,
-    asset_type: str,
-    quote_asset: str | None = None,
 ) -> str:
     if top_n <= 0:
         raise ValueError("top_n must be greater than 0")
-    normalized_asset_type = _normalize_asset_category_type(asset_type)
-    normalized_quote_asset = _normalize_quote_asset(quote_asset)
-    unique_identifier = f"{TOP_MARKET_CAP_ASSET_CATEGORY_PREFIX}_{top_n}_MCAP_{normalized_asset_type}"
-    if normalized_quote_asset is not None:
-        return f"{unique_identifier}__{normalized_quote_asset}"
-    return unique_identifier
+    return f"{TOP_MARKET_CAP_ASSET_CATEGORY_PREFIX}_{top_n}_MCAP"
 
 
 def sync_top_market_cap_spot_asset_category(
     *,
     top_n: int,
-    quote_asset: str | None = None,
     asset_uids: list[str],
 ) -> MarketsAssetCategorySyncResult:
     from msm.api.assets import AssetCategory
@@ -100,29 +107,26 @@ def sync_top_market_cap_spot_asset_category(
 
     unique_identifier = build_top_market_cap_asset_category_unique_identifier(
         top_n=top_n,
-        asset_type="spot",
-        quote_asset=quote_asset,
     )
-    normalized_quote_asset = _normalize_quote_asset(quote_asset)
     description = (
-        f"Current Binance top-{top_n} market-cap SPOT universe backed by ms-markets assets."
+        f"Current Binance top-{top_n} market-cap universe backed by ms-markets base assets."
     )
-    if normalized_quote_asset is not None:
-        description = (
-            f"Current Binance top-{top_n} market-cap SPOT universe backed by ms-markets assets "
-            f"for quote asset {normalized_quote_asset}."
-        )
 
     create_spot_markets_runtime(include_categories=True)
-    ordered_asset_uids = list(dict.fromkeys(str(asset_uid) for asset_uid in asset_uids))
+    ordered_asset_uids = _ordered_market_cap_asset_uids(asset_uids)
     category = AssetCategory.upsert(
         unique_identifier=unique_identifier,
         display_name=unique_identifier,
         description=description,
     )
-    AssetCategory.replace_memberships(
+    memberships = AssetCategory.replace_memberships(
         category_uid=category.uid,
         asset_uids=ordered_asset_uids,
+    )
+    _assert_category_memberships_replaced(
+        unique_identifier=unique_identifier,
+        ordered_asset_uids=ordered_asset_uids,
+        memberships=memberships,
     )
 
     return MarketsAssetCategorySyncResult(
@@ -136,8 +140,6 @@ def sync_top_market_cap_spot_asset_category(
 def sync_top_market_cap_futures_asset_category(
     *,
     top_n: int,
-    asset_type: str,
-    quote_asset: str | None = None,
     asset_uids: list[str],
 ) -> MarketsAssetCategorySyncResult:
     from msm.api.assets import AssetCategory
@@ -146,31 +148,26 @@ def sync_top_market_cap_futures_asset_category(
 
     unique_identifier = build_top_market_cap_asset_category_unique_identifier(
         top_n=top_n,
-        asset_type=asset_type,
-        quote_asset=quote_asset,
     )
-    normalized_asset_type = _normalize_asset_category_type(asset_type)
-    normalized_quote_asset = _normalize_quote_asset(quote_asset)
     description = (
-        f"Current Binance top-{top_n} market-cap {normalized_asset_type} universe "
-        "backed by ms-markets futures."
+        f"Current Binance top-{top_n} market-cap universe backed by ms-markets base assets."
     )
-    if normalized_quote_asset is not None:
-        description = (
-            f"Current Binance top-{top_n} market-cap {normalized_asset_type} universe "
-            f"backed by ms-markets futures for quote asset {normalized_quote_asset}."
-        )
 
     create_futures_markets_runtime(include_categories=True)
-    ordered_asset_uids = list(dict.fromkeys(str(asset_uid) for asset_uid in asset_uids))
+    ordered_asset_uids = _ordered_market_cap_asset_uids(asset_uids)
     category = AssetCategory.upsert(
         unique_identifier=unique_identifier,
         display_name=unique_identifier,
         description=description,
     )
-    AssetCategory.replace_memberships(
+    memberships = AssetCategory.replace_memberships(
         category_uid=category.uid,
         asset_uids=ordered_asset_uids,
+    )
+    _assert_category_memberships_replaced(
+        unique_identifier=unique_identifier,
+        ordered_asset_uids=ordered_asset_uids,
+        memberships=memberships,
     )
 
     return MarketsAssetCategorySyncResult(

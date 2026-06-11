@@ -93,8 +93,6 @@ def create_market_cap_portfolio_full(
 
     category_unique_identifier = build_top_market_cap_asset_category_unique_identifier(
         top_n=top_n,
-        asset_type=asset_class,
-        quote_asset=quote_asset,
     )
 
     members: Sequence[str] | None = resolve_category_asset_identifiers(
@@ -125,6 +123,7 @@ def create_market_cap_portfolio_full(
         category_unique_identifier,
         frequency_id=frequency_id,
         num_top_assets=top_n,
+        quote_asset=quote_asset,
         asset_identifiers=list(members),
         emit=emit,
     )

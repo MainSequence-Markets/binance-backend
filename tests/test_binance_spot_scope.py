@@ -127,7 +127,7 @@ class BinanceSpotScopeTests(unittest.TestCase):
         class FakeAssetCategory:
             @staticmethod
             def get_by_unique_identifier(unique_identifier: str) -> SimpleNamespace | None:
-                if unique_identifier == "BINANCE__TOP_1_MCAP_SPOT__USDT":
+                if unique_identifier == "BINANCE__SPOT_PAIRS__USDT":
                     return SimpleNamespace(uid=category_uid)
                 return None
 
@@ -148,7 +148,7 @@ class BinanceSpotScopeTests(unittest.TestCase):
             ),
         ):
             assets = resolve_spot_assets_from_category_unique_identifier(
-                "BINANCE__TOP_1_MCAP_SPOT__USDT"
+                "BINANCE__SPOT_PAIRS__USDT"
             )
 
         self.assertEqual(assets, [asset])
@@ -170,10 +170,10 @@ class BinanceSpotScopeTests(unittest.TestCase):
             return_value=[asset],
         ) as resolve_mock:
             assets = node._load_assets_from_category_unique_identifier(
-                "BINANCE__TOP_1_MCAP_SPOT__USDT"
+                "BINANCE__SPOT_PAIRS__USDT"
             )
 
-        resolve_mock.assert_called_once_with("BINANCE__TOP_1_MCAP_SPOT__USDT")
+        resolve_mock.assert_called_once_with("BINANCE__SPOT_PAIRS__USDT")
         self.assertEqual(assets, [asset])
 
     def test_load_spot_characteristics_by_asset_identity_uses_shared_lookup_helper(self) -> None:
@@ -269,6 +269,7 @@ class BinanceSpotScopeTests(unittest.TestCase):
             asset_type="currency_spot",
         )
         node = BaseBinanceBarsNode.__new__(BaseBinanceBarsNode)
+        node._characteristics_by_unique_identifier = {}
 
         with patch.object(
             node,
@@ -319,6 +320,47 @@ class BinanceSpotScopeTests(unittest.TestCase):
             asset_uid=None,
         )
 
+    def test_binance_characteristics_binding_accepts_string_asset_scope(self) -> None:
+        node = BaseBinanceBarsNode.__new__(BaseBinanceBarsNode)
+
+        binding = node._build_asset_binding_from_characteristics(
+            "BTC/USDT__BINANCE",
+            "BTC/USDT__BINANCE",
+            SimpleNamespace(
+                venue=BINANCE_VENUE,
+                market_type=BINANCE_MARKET_TYPE,
+                asset_kind="spot",
+                binance_symbol="BTCUSDT",
+            ),
+        )
+
+        self.assertEqual(binding.asset, "BTC/USDT__BINANCE")
+        self.assertEqual(binding.unique_identifier, "BTC/USDT__BINANCE")
+        self.assertEqual(binding.binance_symbol, "BTCUSDT")
+        self.assertEqual(binding.source_kind, SPOT_SOURCE_KIND)
+
+    def test_binance_characteristics_binding_does_not_mutate_asset_snapshot(self) -> None:
+        node = BaseBinanceBarsNode.__new__(BaseBinanceBarsNode)
+        asset = SimpleNamespace(
+            uid=uuid.uuid4(),
+            unique_identifier="BTC/USDT__BINANCE",
+            asset_type="currency_spot",
+        )
+
+        binding = node._build_asset_binding_from_characteristics(
+            asset,
+            "BTC/USDT__BINANCE",
+            SimpleNamespace(
+                venue=BINANCE_VENUE,
+                market_type=BINANCE_MARKET_TYPE,
+                asset_kind="spot",
+                binance_symbol="BTCUSDT",
+            ),
+        )
+
+        self.assertIs(binding.asset, asset)
+        self.assertFalse(hasattr(asset, "current_snapshot"))
+
     def test_ms_markets_spot_asset_binding_fails_without_sidecar_symbol(self) -> None:
         asset = SimpleNamespace(
             uid=uuid.uuid4(),
@@ -326,6 +368,7 @@ class BinanceSpotScopeTests(unittest.TestCase):
             asset_type="currency_spot",
         )
         node = BaseBinanceBarsNode.__new__(BaseBinanceBarsNode)
+        node._characteristics_by_unique_identifier = {}
 
         with patch.object(
             node,

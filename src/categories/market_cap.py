@@ -4,11 +4,6 @@ from dataclasses import dataclass
 import json
 from typing import Any, Callable
 
-from ..assets import (
-    build_usdm_perpetual_unique_identifier,
-    resolve_registered_futures_assets_by_unique_identifier,
-)
-
 USDM_FUTURE_ASSET_CLASS = "usdm-future"
 
 EmitFn = Callable[[str], None]
@@ -27,27 +22,6 @@ def _emit_json(emit: EmitFn, payload: dict[str, Any]) -> None:
     emit(json.dumps(payload, indent=2, sort_keys=True))
 
 
-def _resolve_registered_usdm_perpetual_assets(
-    *,
-    selected_perpetual_symbols: list[Any],
-) -> list[Any]:
-    expected_unique_identifiers = [
-        build_usdm_perpetual_unique_identifier(
-            symbol.base_asset,
-            symbol.quote_asset,
-        )
-        for symbol in selected_perpetual_symbols
-    ]
-    assets_by_unique_identifier = resolve_registered_futures_assets_by_unique_identifier(
-        expected_unique_identifiers,
-    )
-
-    return [
-        assets_by_unique_identifier[unique_identifier]
-        for unique_identifier in expected_unique_identifiers
-    ]
-
-
 def _run_usdm_future_market_cap_category_creation(
     request: TopMarketCapAssetCategoryRequest,
     emit: EmitFn,
@@ -60,8 +34,6 @@ def _run_usdm_future_market_cap_category_creation(
 
     category_unique_identifier = build_top_market_cap_asset_category_unique_identifier(
         top_n=request.top_n,
-        asset_type=USDM_FUTURE_ASSET_CLASS,
-        quote_asset=request.quote_asset,
     )
     universe = resolve_top_market_cap_usdm_universe(
         top_n=request.top_n,
@@ -76,13 +48,16 @@ def _run_usdm_future_market_cap_category_creation(
     ]
 
     if not selection.selected_perpetual_symbols:
+        from ..registration.top_market_cap import _resolve_registered_base_currency_asset_uids
+
+        base_currency_asset_uids = _resolve_registered_base_currency_asset_uids(
+            [symbol.base_asset for symbol in selection.selected_spot_symbols]
+        )
         category = sync_top_market_cap_futures_asset_category(
             top_n=request.top_n,
-            asset_type=USDM_FUTURE_ASSET_CLASS,
-            quote_asset=request.quote_asset,
-            asset_uids=[],
+            asset_uids=base_currency_asset_uids,
         )
-        emit("Updated Binance market-cap futures asset category")
+        emit("Updated Binance market-cap asset category")
         _emit_json(
             emit,
             {
@@ -102,27 +77,28 @@ def _run_usdm_future_market_cap_category_creation(
                 "missing_top_spot_pairs_without_trading_usdm_future": (
                     selection.missing_top_spot_pairs_without_trading_future
                 ),
-                "resolved_perpetual_assets": {},
+                "market_cap_base_asset_uids": base_currency_asset_uids,
             },
         )
         emit(
             f"No trading {request.quote_asset.upper()} Binance USDM perpetuals matched "
             f"the selected top-{request.top_n} market-cap universe. "
-            "The category was refreshed to an empty asset set."
+            f"The category was refreshed with {len(base_currency_asset_uids)} "
+            "matched base assets from the spot universe."
         )
         return
 
-    resolved_assets = _resolve_registered_usdm_perpetual_assets(
-        selected_perpetual_symbols=selection.selected_perpetual_symbols,
+    from ..registration.top_market_cap import _resolve_registered_base_currency_asset_uids
+
+    base_currency_asset_uids = _resolve_registered_base_currency_asset_uids(
+        [perpetual.base_asset for perpetual in selection.selected_perpetual_symbols]
     )
     category = sync_top_market_cap_futures_asset_category(
         top_n=request.top_n,
-        asset_type=USDM_FUTURE_ASSET_CLASS,
-        quote_asset=request.quote_asset,
-        asset_uids=[str(asset.uid) for asset in resolved_assets],
+        asset_uids=base_currency_asset_uids,
     )
 
-    emit("Updated Binance market-cap futures asset category")
+    emit("Updated Binance market-cap asset category")
     _emit_json(
         emit,
         {
@@ -142,9 +118,7 @@ def _run_usdm_future_market_cap_category_creation(
             "missing_top_spot_pairs_without_trading_usdm_future": (
                 selection.missing_top_spot_pairs_without_trading_future
             ),
-            "resolved_perpetual_assets": {
-                asset.unique_identifier: str(asset.uid) for asset in resolved_assets
-            },
+            "market_cap_base_asset_uids": base_currency_asset_uids,
         },
     )
 

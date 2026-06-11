@@ -134,7 +134,6 @@ def _resolve_usdm_futures_assets_for_tickers(
 ) -> list[Any]:
     from ..assets.binance_asset_characteristics import (
         BINANCE_USDM_FUTURES_ASSET_FAMILY,
-        attach_current_snapshot_from_binance_characteristics,
         load_binance_asset_characteristics_by_binance_symbol,
     )
     from ..assets.binance_futures_msm import (
@@ -172,7 +171,6 @@ def _resolve_usdm_futures_assets_for_tickers(
     assets: list[Any] = []
     for characteristics in ordered_characteristics:
         asset = assets_by_unique_identifier[characteristics.asset_unique_identifier]
-        attach_current_snapshot_from_binance_characteristics(asset, characteristics)
         assets.append(asset)
     return assets
 
@@ -204,7 +202,7 @@ def _build_assets_summary(assets: list[Any]) -> dict[str, Any]:
             for asset in assets
         },
         "resolved_tickers": [
-            getattr(getattr(asset, "current_snapshot", None), "ticker", None)
+            str(asset.unique_identifier).split("__", maxsplit=1)[0].replace("/", "")
             for asset in assets
         ],
     }

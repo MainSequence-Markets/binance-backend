@@ -57,10 +57,12 @@ The single-asset spot CLI now reports UUID-based results:
 
 The top-N spot workflow now maintains UUID-backed ms-markets category memberships for:
 
-- `BINANCE__TOP_<N>_MCAP_SPOT__<QUOTE>`
+- `BINANCE__TOP_<N>_MCAP`
 
-That path resolves the selected spot pairs, registers or reuses them through ms-markets, and then
-replaces the category membership with the exact resolved spot-pair UUID set.
+That path resolves the selected spot pairs for the requested quote, registers or reuses them through
+ms-markets, and then replaces the category membership with the exact resolved base-currency UUID set
+(`BTC__BINANCE`, `ETH__BINANCE`, ...). The category is the market-cap universe, not a price-route
+or futures/spot universe.
 
 The top-N spot CLI reports:
 
@@ -99,9 +101,12 @@ The futures CLI reports UUID-based results:
 - existing rows
 - created rows
 
-USD-M top-N futures categories now use UUID-backed ms-markets category memberships for:
+USD-M top-N futures selection uses the same market-cap category identity and membership contract:
 
-- `BINANCE__TOP_<N>_MCAP_USDM_FUTURE__<QUOTE>`
+- `BINANCE__TOP_<N>_MCAP`
+
+The futures quote is a selection input for resolving available contracts; it is not encoded in the
+category identity.
 
 ## BinanceAssetCharacteristics
 

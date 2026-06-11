@@ -40,9 +40,11 @@ USD1, or USDE.
 
 ## Asset categories
 
-The top-market-cap `AssetCategory` (`BINANCE__TOP_<N>_MCAP_<TYPE>__<QUOTE>`) is created/synced as part of
-`register-top-market-cap-assets` (both spot and usdm-future). The standalone command builds the
-**usdm-future** category from already-registered assets (`--asset-class` accepts `usdm-future` only):
+The top-market-cap `AssetCategory` (`BINANCE__TOP_<N>_MCAP`) is created/synced as part of
+`register-top-market-cap-assets`. The category stores base market-cap assets such as
+`BTC__BINANCE`; quote and asset class are selection/valuation inputs, not category identity. The
+standalone command refreshes the same category from already-registered base assets
+(`--asset-class` accepts `usdm-future` only):
 ```
 create-asset-category market-cap --asset-class usdm-future --top-n 100 --quote-asset USDT
 ```
@@ -54,7 +56,7 @@ The standalone category command uses the same stablecoin exclusion policy and al
 Run/backfill OHLC bars for a single ticker or a whole category, at a frequency:
 ```
 run-bars-datanode ohlc --frequency-id 1d --asset-class spot --ticker BTC/USDT
-run-bars-datanode ohlc --frequency-id 1d --asset-category BINANCE__TOP_100_MCAP_SPOT__USDT
+run-bars-datanode ohlc --frequency-id 1d --asset-category BINANCE__SPOT_PAIRS__USDT
 ```
 
 ## Accounts
@@ -71,7 +73,7 @@ account register --account-family usdm_futures
 Build a market-cap-weighted portfolio for an **existing** category (assumes assets + bars exist; the
 portfolio run drives the whole DataNode graph via `update_tree`):
 ```
-portfolio market-cap --asset-category BINANCE__TOP_100_MCAP_SPOT__USDT --frequency-id 1d
+portfolio market-cap --asset-category BINANCE__TOP_100_MCAP --frequency-id 1d --quote-asset USDT
 ```
 
 **One-shot** (creates the category + registers the top-N assets if missing, then builds the portfolio):

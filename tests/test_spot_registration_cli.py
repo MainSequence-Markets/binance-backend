@@ -20,11 +20,16 @@ from src.registration.top_market_cap import (
 )
 
 
-def _asset(unique_identifier: str, asset_type: str) -> SimpleNamespace:
+def _asset(
+    unique_identifier: str,
+    asset_type: str,
+    *,
+    uid: uuid.UUID | None = None,
+) -> SimpleNamespace:
     return SimpleNamespace(
         unique_identifier=unique_identifier,
         asset_type=asset_type,
-        uid=uuid.uuid4(),
+        uid=uid or uuid.uuid4(),
     )
 
 
@@ -254,6 +259,7 @@ class SpotRegistrationCliTests(unittest.TestCase):
 
     def test_run_top_market_cap_registration_emits_category_uid_and_asset_uids_for_spot(self) -> None:
         pair_uid = uuid.uuid4()
+        btc_uid = uuid.uuid4()
         category_uid = uuid.uuid4()
         selected_symbol = SimpleNamespace(
             base_asset="BTC",
@@ -287,7 +293,7 @@ class SpotRegistrationCliTests(unittest.TestCase):
             missing_currencies=[SimpleNamespace(unique_identifier="USDT__BINANCE")],
             missing_spot_pairs=[spot_pair_definition],
         )
-        btc_asset = _asset("BTC__BINANCE", "currency")
+        btc_asset = _asset("BTC__BINANCE", "currency", uid=btc_uid)
         usdt_asset = _asset("USDT__BINANCE", "currency")
         pair_asset = SimpleNamespace(
             unique_identifier="BTC/USDT__BINANCE",
@@ -295,9 +301,9 @@ class SpotRegistrationCliTests(unittest.TestCase):
             asset_type="currency_spot",
         )
         category = SimpleNamespace(
-            unique_identifier="BINANCE__TOP_1_MCAP_SPOT__USDT",
+            unique_identifier="BINANCE__TOP_1_MCAP",
             category_uid=str(category_uid),
-            asset_uids=[str(pair_uid)],
+            asset_uids=[str(btc_uid)],
         )
         emitted_lines: list[str] = []
 
@@ -376,7 +382,7 @@ class SpotRegistrationCliTests(unittest.TestCase):
         )
         self.assertEqual(
             result_payload["asset_category_asset_uids"],
-            [str(pair_uid)],
+            [str(btc_uid)],
         )
         self.assertEqual(
             result_payload["created_spot_pairs"],

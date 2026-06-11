@@ -4,6 +4,22 @@ import unittest
 
 
 class MigrationScopeResolutionTests(unittest.TestCase):
+    def test_provider_uses_project_namespace(self) -> None:
+        from src.migrations import (
+            BinanceConnectorsAlembicVersion,
+            PROJECT_METATABLE_NAMESPACE,
+            migration,
+        )
+        from src.settings import PROJECT_NAMESPACE
+
+        self.assertEqual(PROJECT_METATABLE_NAMESPACE, PROJECT_NAMESPACE)
+        self.assertEqual(migration.migration_namespace, PROJECT_NAMESPACE)
+        self.assertEqual(
+            BinanceConnectorsAlembicVersion.__metatable_namespace__,
+            PROJECT_NAMESPACE,
+        )
+        self.assertTrue(str(migration.version_path).endswith("versions/binance_connectors"))
+
     def test_resolve_scope_accepts_authored_base_identifier(self) -> None:
         from src.migrations.scopes import resolve_scope
         from src.portfolios.market_cap_series import BinanceMarketCapStorage

@@ -24,6 +24,60 @@ def _emit_json(emit: EmitFn, payload: dict) -> None:
     emit(json.dumps(payload, indent=2, sort_keys=True))
 
 
+def _base_currency_asset_uids_from_spot_results(plan, results: dict) -> list[str]:
+    """Return ordered base-currency UIDs for the selected market-cap spot pairs."""
+
+    return list(
+        dict.fromkeys(
+            str(results["currencies"][spot_pair.base_asset_unique_identifier].uid)
+            for spot_pair in plan.spot_pairs
+        )
+    )
+
+
+def _resolve_registered_base_currency_asset_uids(base_symbols: list[str]) -> list[str]:
+    from msm.api.assets import Asset
+    from msm.api.base import operation_result_rows
+    from msm.repositories.crud import search_model
+
+    from ..assets.binance_spot import build_currency_unique_identifier
+    from ..assets.msm_runtime import create_spot_markets_runtime
+
+    unique_identifiers = list(
+        dict.fromkeys(build_currency_unique_identifier(symbol) for symbol in base_symbols)
+    )
+    if not unique_identifiers:
+        return []
+
+    create_spot_markets_runtime(include_categories=True)
+    result = search_model(
+        Asset._active_context(),
+        model=Asset.__table__,
+        in_filters={"unique_identifier": unique_identifiers},
+        limit=max(500, len(unique_identifiers)),
+    )
+    assets = [Asset.model_validate(row) for row in operation_result_rows(result)]
+    assets_by_unique_identifier = {
+        asset.unique_identifier: asset
+        for asset in assets
+    }
+    missing = [
+        unique_identifier
+        for unique_identifier in unique_identifiers
+        if unique_identifier not in assets_by_unique_identifier
+    ]
+    if missing:
+        raise RuntimeError(
+            "Cannot sync the market-cap AssetCategory because these base currency "
+            f"assets are not registered: {missing!r}. Run the spot top-market-cap "
+            "registration path first so the category can be keyed by base assets."
+        )
+    return [
+        str(assets_by_unique_identifier[unique_identifier].uid)
+        for unique_identifier in unique_identifiers
+    ]
+
+
 def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitFn) -> None:
     from ..assets import (
         build_spot_registration_plan_for_symbols,
@@ -38,8 +92,6 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
 
     category_unique_identifier = build_top_market_cap_asset_category_unique_identifier(
         top_n=request.top_n,
-        asset_type=SPOT_ASSET_CLASS,
-        quote_asset=request.quote_asset,
     )
     selection = resolve_top_market_cap_spot_universe(
         top_n=request.top_n,
@@ -51,11 +103,6 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
     selected_symbols = selection.selected_symbols
     missing_market_cap_symbols = selection.missing_market_cap_symbols
     if not selected_symbols:
-        category = sync_top_market_cap_spot_asset_category(
-            top_n=request.top_n,
-            quote_asset=request.quote_asset,
-            asset_uids=[],
-        )
         emit("Planned Binance SPOT registration")
         _emit_json(
             emit,
@@ -64,9 +111,9 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
                 "requested_top_n": request.top_n,
                 "exclude_stablecoins": request.exclude_stablecoins,
                 "market_cap_source_refreshed": request.force_refresh_top_n_market_cap_state,
-                "asset_category_unique_identifier": category.unique_identifier,
-                "asset_category_uid": category.category_uid,
-                "asset_category_asset_uids": category.asset_uids,
+                "asset_category_unique_identifier": category_unique_identifier,
+                "asset_category_uid": None,
+                "asset_category_asset_uids": [],
                 "matched_base_assets": [],
                 "missing_top_market_cap_symbols_without_spot_pair": missing_market_cap_symbols,
                 "existing_currencies": {},
@@ -79,7 +126,11 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
             f"No {request.quote_asset.upper()} Binance SPOT pairs matched the selected "
             f"top-{request.top_n} market-cap universe."
         )
-        return
+        raise RuntimeError(
+            f"Cannot sync {category_unique_identifier} because no "
+            f"{request.quote_asset.upper()} Binance SPOT pairs matched the selected "
+            f"top-{request.top_n} market-cap universe."
+        )
 
     plan = build_spot_registration_plan_for_symbols(selected_symbols)
     registration_resolution = resolve_binance_spot_registration_plan(plan)
@@ -177,7 +228,7 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
         f"create {len(registration_resolution.missing_spot_pairs)} spot pairs, "
         "refresh Binance asset characteristics, and replace "
         f"{category_unique_identifier} memberships for {len(plan.spot_pairs)} "
-        "resolved spot pairs."
+        "resolved base currencies."
     )
     if (
         not registration_resolution.missing_currencies
@@ -198,11 +249,7 @@ def _run_spot_registration(request: TopMarketCapRegistrationRequest, emit: EmitF
     )
     category = sync_top_market_cap_spot_asset_category(
         top_n=request.top_n,
-        quote_asset=request.quote_asset,
-        asset_uids=[
-            str(results["spot_pairs"][spot_pair.unique_identifier].uid)
-            for spot_pair in plan.spot_pairs
-        ],
+        asset_uids=_base_currency_asset_uids_from_spot_results(plan, results),
     )
     _emit_json(
         emit,
@@ -261,8 +308,6 @@ def _run_usdm_future_registration(
 
     category_unique_identifier = build_top_market_cap_asset_category_unique_identifier(
         top_n=request.top_n,
-        asset_type=USDM_FUTURE_ASSET_CLASS,
-        quote_asset=request.quote_asset,
     )
     universe = resolve_top_market_cap_usdm_universe(
         top_n=request.top_n,
@@ -283,9 +328,9 @@ def _run_usdm_future_registration(
         matched_spot_pairs = [symbol.display_symbol for symbol in selected_spot_symbols]
         category = sync_top_market_cap_futures_asset_category(
             top_n=request.top_n,
-            asset_type=USDM_FUTURE_ASSET_CLASS,
-            quote_asset=request.quote_asset,
-            asset_uids=[],
+            asset_uids=_resolve_registered_base_currency_asset_uids(
+                [symbol.base_asset for symbol in selected_spot_symbols]
+            ),
         )
         emit("Planned Binance USDM futures registration")
         _emit_json(
@@ -454,7 +499,7 @@ def _run_usdm_future_registration(
         f"create {len(registration_resolution.missing_futures)} perpetuals, "
         "and replace "
         f"{category_unique_identifier} memberships for {len(plan.perpetuals)} "
-        "resolved perpetuals."
+        "resolved base currencies."
     )
     if (
         not registration_resolution.missing_currency_unique_identifiers
@@ -476,12 +521,9 @@ def _run_usdm_future_registration(
     )
     category = sync_top_market_cap_futures_asset_category(
         top_n=request.top_n,
-        asset_type=USDM_FUTURE_ASSET_CLASS,
-        quote_asset=request.quote_asset,
-        asset_uids=[
-            str(results["futures"][perpetual.unique_identifier].uid)
-            for perpetual in plan.perpetuals
-        ],
+        asset_uids=_resolve_registered_base_currency_asset_uids(
+            [perpetual.base_asset_symbol for perpetual in plan.perpetuals]
+        ),
     )
     _emit_json(
         emit,

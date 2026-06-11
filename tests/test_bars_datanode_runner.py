@@ -17,7 +17,7 @@ class BarsDatanodeRunnerTests(unittest.TestCase):
     def test_validate_accepts_asset_category_runtime_scope(self) -> None:
         request = OhlcBarsDatanodeRunRequest(
             frequency_id="1d",
-            asset_category_unique_identifier="BINANCE__TOP_100_MCAP_SPOT",
+            asset_category_unique_identifier="BINANCE__SPOT_PAIRS__USDT",
         )
 
         validate_ohlc_bars_request(request)
@@ -52,7 +52,7 @@ class BarsDatanodeRunnerTests(unittest.TestCase):
     def test_validate_rejects_asset_class_with_asset_category(self) -> None:
         request = OhlcBarsDatanodeRunRequest(
             frequency_id="1d",
-            asset_category_unique_identifier="BINANCE__TOP_100_MCAP_SPOT",
+            asset_category_unique_identifier="BINANCE__SPOT_PAIRS__USDT",
             asset_class=SPOT_ASSET_CLASS,
         )
 

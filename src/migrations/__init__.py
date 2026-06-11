@@ -20,12 +20,14 @@ from msm.base import MARKETS_SCHEMA, MarketsBase, markets_table_name
 from msm.models import AccountGroupTable, AccountTable, AssetTable
 from msm.settings import (
     markets_auto_register_namespace,
-    markets_identifier,
-    markets_namespace,
+    markets_configured_namespace,
 )
 
 from src.migrations.registry import metatable_provider_models
-from src.settings import PROJECT_NAMESPACE_SLUG, PROJECT_TABLE_APP
+from src.settings import PROJECT_NAMESPACE, PROJECT_NAMESPACE_SLUG, PROJECT_TABLE_APP
+
+
+PROJECT_METATABLE_NAMESPACE = markets_configured_namespace(PROJECT_NAMESPACE)
 
 
 def _alembic_version_table_name() -> str:
@@ -47,8 +49,8 @@ def _alembic_version_table_name() -> str:
 
 BinanceConnectorsAlembicVersion = build_alembic_version_metatable(
     class_name="BinanceConnectorsAlembicVersion",
-    namespace=markets_namespace(),
-    identifier=markets_identifier(f"{PROJECT_NAMESPACE_SLUG}.alembic_version"),
+    namespace=PROJECT_METATABLE_NAMESPACE,
+    identifier=f"{PROJECT_NAMESPACE_SLUG}.alembic_version",
     schema=MARKETS_SCHEMA,
     table_name=_alembic_version_table_name(),
 )
@@ -87,7 +89,7 @@ def project_include_object_hook(object_, name, type_, reflected, compare_to):
 # ``metatable_models`` differs, so all revisions chain in ONE history / version table.
 SHARED_PROVIDER_KWARGS = {
     "package": "src",
-    "migration_namespace": markets_namespace(),
+    "migration_namespace": PROJECT_METATABLE_NAMESPACE,
     "script_location": "src.migrations:",
     "version_location_prefix": "src.migrations:versions",
     "target_metadata": project_target_metadata_for_models(metatable_provider_models()),
@@ -104,6 +106,7 @@ migration = build_metatable_migration_provider(
 
 __all__ = [
     "BinanceConnectorsAlembicVersion",
+    "PROJECT_METATABLE_NAMESPACE",
     "SHARED_PROVIDER_KWARGS",
     "migration",
     "project_include_object_hook",

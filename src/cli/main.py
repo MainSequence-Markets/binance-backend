@@ -284,7 +284,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--asset-category",
         dest="asset_category_unique_identifier",
         required=True,
-        help="Market-cap AssetCategory unique_identifier, e.g. BINANCE__TOP_100_MCAP_SPOT__USDT.",
+        help="Market-cap AssetCategory unique_identifier, e.g. BINANCE__TOP_100_MCAP.",
     )
     portfolio_market_cap_parser.add_argument(
         "--frequency-id",
@@ -297,6 +297,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=100,
         help="Restrict the universe to the top-N assets by market cap (default: 100).",
+    )
+    portfolio_market_cap_parser.add_argument(
+        "--quote-asset",
+        default="USDT",
+        help="Quote asset used to derive source price pairs from category base assets (default: USDT).",
     )
     portfolio_market_cap_parser.set_defaults(handler=_run_create_market_cap_portfolio)
 
@@ -373,6 +378,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--name",
         default=None,
         help="Revision name (Alembic message). Defaults to the joined scope.",
+    )
+    migrations_revision_parser.add_argument(
+        "--rev-id",
+        default=None,
+        help="Explicit Alembic revision id.",
     )
     migrations_revision_parser.add_argument(
         "--no-autogenerate",
@@ -481,6 +491,7 @@ def _run_create_market_cap_portfolio(args: argparse.Namespace) -> int:
             args.asset_category_unique_identifier,
             frequency_id=args.frequency_id,
             num_top_assets=args.num_top_assets,
+            quote_asset=args.quote_asset,
             emit=print,
         )
     except (RuntimeError, ValueError) as exc:
@@ -550,7 +561,7 @@ def _run_migrations_revision(args: argparse.Namespace) -> int:
         message=name,
         autogenerate=not args.no_autogenerate,
         provider="src.migrations.scopes:active_scoped_provider",
-        rev_id=None,
+        rev_id=args.rev_id,
         head="head",
         timeout=None,
         ttl_seconds=900,

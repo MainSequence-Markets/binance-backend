@@ -35,6 +35,34 @@ class FullAccountPortfolioWorkflowTests(unittest.TestCase):
         self.assertIn("Exit code: 1", message)
         self.assertIn("Command:", message)
 
+    def test_ensure_local_project_alembic_revision_chain_creates_missing_baseline(
+        self,
+    ) -> None:
+        class FakeModel:
+            __metatable_identifier__ = "binance-connectors.FakeTable"
+
+        missing = workflow.SetupCommandError(
+            returncode=1,
+            command=["python", "-m", "mainsequence"],
+            output="CommandError: Can't locate revision identified by '0001'",
+        )
+        ok = subprocess.CompletedProcess(args=["python"], returncode=0, stdout="")
+
+        with (
+            patch.object(
+                workflow,
+                "_run_command",
+                side_effect=[missing, ok, ok],
+            ) as run_command,
+            patch.object(workflow, "_print_kv"),
+        ):
+            workflow._ensure_local_project_alembic_revision_chain([FakeModel])
+
+        revision_args = run_command.call_args_list[1].args[0]
+        self.assertIn("--rev-id", revision_args)
+        self.assertIn("0001", revision_args)
+        self.assertIn("--no-autogenerate", revision_args)
+
     def test_registered_project_tables_resolves_by_physical_name(
         self,
     ) -> None:
@@ -84,51 +112,44 @@ class FullAccountPortfolioWorkflowTests(unittest.TestCase):
         ):
             workflow._registered_project_tables([FakeModel])
 
-    def test_required_ms_markets_fk_target_tables_reads_model_foreign_keys(self) -> None:
+    def test_ensure_project_revision_exists_does_not_check_tables_when_named_revision_exists(
+        self,
+    ) -> None:
         class FakeModel:
-            __table__ = SimpleNamespace(
-                foreign_keys=[
-                    SimpleNamespace(
-                        column=SimpleNamespace(
-                            table=SimpleNamespace(name="ms_markets__asset__active_namespace")
-                        )
-                    ),
-                    SimpleNamespace(
-                        column=SimpleNamespace(
-                            table=SimpleNamespace(name="binance_connectors__local")
-                        )
-                    ),
-                ]
-            )
-
-        self.assertEqual(
-            workflow._required_ms_markets_fk_target_tables([FakeModel]),
-            ["ms_markets__asset__active_namespace"],
-        )
-
-    def test_assert_ms_markets_fk_targets_registered_fails_before_upgrade(self) -> None:
-        class FakeModel:
-            __table__ = SimpleNamespace(
-                foreign_keys=[
-                    SimpleNamespace(
-                        column=SimpleNamespace(
-                            table=SimpleNamespace(name="ms_markets__account__active_namespace")
-                        )
-                    )
-                ]
-            )
+            __metatable_identifier__ = "binance-connectors.FakeTable"
 
         with (
-            patch.object(workflow, "_registered_physical_tables", return_value=set()),
-            self.assertRaisesRegex(
-                RuntimeError,
-                "Project-table migration cannot run yet",
-            ) as caught,
+            patch.object(workflow, "_revision_message_exists", return_value=True),
+            patch.object(workflow, "_run_command") as run_command,
+            patch.object(workflow, "_print_kv"),
         ):
-            workflow._assert_ms_markets_fk_targets_registered([FakeModel])
+            workflow._ensure_project_revision_exists(
+                models=[FakeModel],
+                revision_message="exact example revision",
+            )
 
-        self.assertIn("ms_markets__account__active_namespace", str(caught.exception))
-        self.assertIn("msm.migrations:migration", str(caught.exception))
+        run_command.assert_not_called()
+
+    def test_ensure_project_revision_exists_creates_exact_named_revision_when_absent(
+        self,
+    ) -> None:
+        class FakeModel:
+            __metatable_identifier__ = "binance-connectors.FakeTable"
+
+        with (
+            patch.object(workflow, "_revision_message_exists", return_value=False),
+            patch.object(workflow, "_run_command") as run_command,
+            patch.object(workflow, "_print_kv"),
+        ):
+            workflow._ensure_project_revision_exists(
+                models=[FakeModel],
+                revision_message="exact example revision",
+            )
+
+        revision_args = run_command.call_args.args[0]
+        self.assertIn("--name", revision_args)
+        self.assertIn("exact example revision", revision_args)
+        self.assertIn("binance-connectors.FakeTable", revision_args)
 
     def test_prepare_interpolated_prices_uses_runtime_bound_source_uid(self) -> None:
         fake_source_storage = type(
@@ -169,6 +190,10 @@ class FullAccountPortfolioWorkflowTests(unittest.TestCase):
                 return_value="source-uid",
             ),
             patch(
+                "src.portfolios.interpolated_prices_schema.configured_binance_interpolated_prices_storage",
+                return_value=fake_dynamic_storage,
+            ),
+            patch(
                 "src.portfolios.interpolated_prices_schema.find_interpolated_prices_storage_for_source",
                 return_value=(fake_dynamic_storage, fake_existing_dynamic),
             ),
@@ -178,6 +203,7 @@ class FullAccountPortfolioWorkflowTests(unittest.TestCase):
             ),
             patch.object(workflow, "_print_section"),
             patch.object(workflow, "_print_kv"),
+            patch.object(workflow, "_revision_contains_table") as revision_contains_table,
             patch.object(workflow, "_run_command") as run_command,
         ):
             workflow._prepare_interpolated_prices_schema(
@@ -187,7 +213,80 @@ class FullAccountPortfolioWorkflowTests(unittest.TestCase):
 
         resolve_bars_table_uid.assert_called_once_with("1d")
         get_by_uid.assert_called_once_with("source-uid")
+        revision_contains_table.assert_not_called()
         run_command.assert_called_once()
+        self.assertEqual(run_command.call_args.args[0][3], "upgrade")
+
+    def test_prepare_interpolated_prices_creates_revision_before_upgrade_when_missing(
+        self,
+    ) -> None:
+        fake_source_storage = type(
+            "FakeSourceStorage",
+            (),
+            {
+                "__table__": SimpleNamespace(name="source_physical_table"),
+                "__cadence__": "1d",
+            },
+        )
+        fake_dynamic_storage = type(
+            "FakeDynamicStorage",
+            (),
+            {"__table__": SimpleNamespace(name="mt_dynamic_prices_abcdef")},
+        )
+        fake_source_meta_table = SimpleNamespace(uid="source-uid")
+        fake_existing_dynamic = SimpleNamespace(uid="dynamic-uid")
+
+        with (
+            patch(
+                "src.data_nodes.binance_bars_storage.trade_time_bars_storage",
+                return_value=fake_source_storage,
+            ),
+            patch(
+                "src.portfolios.prices.resolve_bars_table_uid",
+                return_value="source-uid",
+            ),
+            patch(
+                "mainsequence.client.metatables.TimeIndexMetaTable.get_by_uid",
+                return_value=fake_source_meta_table,
+            ),
+            patch(
+                "src.portfolios.interpolated_prices_schema.repair_source_cadence_metadata",
+                return_value=(fake_source_meta_table, "1d", False),
+            ),
+            patch(
+                "src.portfolios.interpolated_prices_schema.source_time_index_meta_table_uid",
+                return_value="source-uid",
+            ),
+            patch(
+                "src.portfolios.interpolated_prices_schema.configured_binance_interpolated_prices_storage",
+                return_value=fake_dynamic_storage,
+            ),
+            patch(
+                "src.portfolios.interpolated_prices_schema.find_interpolated_prices_storage_for_source",
+                side_effect=[
+                    (fake_dynamic_storage, None),
+                    (fake_dynamic_storage, fake_existing_dynamic),
+                ],
+            ),
+            patch(
+                "src.portfolios.interpolated_prices_schema.dynamic_provider_env",
+                return_value={"DYNAMIC": "1"},
+            ),
+            patch.object(workflow, "_print_section"),
+            patch.object(workflow, "_print_kv"),
+            patch.object(workflow, "_revision_contains_table", return_value=False),
+            patch.object(workflow, "_run_command") as run_command,
+        ):
+            workflow._prepare_interpolated_prices_schema(
+                frequency_id="1d",
+                revision_message=None,
+            )
+
+        self.assertEqual(run_command.call_count, 2)
+        revision_args = run_command.call_args_list[0].args[0]
+        upgrade_args = run_command.call_args_list[1].args[0]
+        self.assertEqual(revision_args[3], "revision")
+        self.assertEqual(upgrade_args[3], "upgrade")
 
 
 if __name__ == "__main__":

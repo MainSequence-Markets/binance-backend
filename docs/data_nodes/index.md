@@ -77,12 +77,16 @@ USD-M futures still use the legacy MainSequence `AssetCategory` and
 `asset.current_snapshot.venue_specific_properties` reader path until the futures DataNode migration
 is handled separately.
 
-The category-backed flow is:
+The category-backed bars flow is for tradable price scopes, not market-cap universes:
 
-1. A top-N workflow maintains quote-specific categories such as `BINANCE__TOP_<N>_MCAP_SPOT__USDT` or `BINANCE__TOP_<N>_MCAP_USDM_FUTURE__USDT`.
+1. A tradable spot or futures category contains price-source assets such as `BTC/USDT__BINANCE`.
 2. The DataNode config points at that category by `unique_identifier`.
 3. For spot categories, the node loads ms-markets UUID memberships and bulk-loads the corresponding `currency_spot` asset rows.
-4. For USD-M futures categories, the node loads the legacy category asset ids and validates their Binance venue metadata.
+4. For USD-M futures categories, the node loads the category asset ids and validates their Binance venue metadata.
+
+Market-cap categories use `BINANCE__TOP_<N>_MCAP` and store base assets such as `BTC__BINANCE`.
+Portfolio workflows derive tradable source price assets from those base assets and the requested quote
+asset before running bars.
 
 Supported assets today:
 
@@ -125,7 +129,7 @@ The SDK-native `asset_list` path is still supported through the inherited `DataN
 The packaged CLI command is:
 
 ```bash
-./.venv/bin/binance-connectors run-bars-datanode ohlc --frequency-id 1d --asset-category BINANCE__TOP_100_MCAP_SPOT__USDT
+./.venv/bin/binance-connectors run-bars-datanode ohlc --frequency-id 1d --asset-category BINANCE__SPOT_PAIRS__USDT
 ./.venv/bin/binance-connectors run-bars-datanode ohlc --frequency-id 1d --asset-class spot --ticker BTC/USDT
 ```
 

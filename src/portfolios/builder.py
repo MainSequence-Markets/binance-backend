@@ -119,6 +119,47 @@ def _currency_symbol(asset_unique_identifier: str) -> str:
     return symbol
 
 
+def _quote_symbol(quote_asset: str) -> str:
+    symbol = str(quote_asset).split("__", 1)[0].strip().upper()
+    if not symbol:
+        raise ValueError("quote_asset must not be empty.")
+    return symbol
+
+
+def _is_spot_pair_identifier(asset_unique_identifier: str) -> bool:
+    left = str(asset_unique_identifier).split("__", 1)[0]
+    return "/" in left
+
+
+def _source_price_asset_identifiers_for_market_cap_assets(
+    asset_identifiers: Sequence[str],
+    *,
+    quote_asset: str,
+) -> list[str]:
+    """Resolve held/base market-cap assets to the Binance spot pairs used for valuation."""
+
+    from ..assets.binance_spot import build_spot_pair_unique_identifier
+
+    quote_symbol = _quote_symbol(quote_asset)
+    source_identifiers: list[str] = []
+    for asset_identifier in asset_identifiers:
+        normalized_identifier = str(asset_identifier)
+        if (
+            _is_spot_pair_identifier(normalized_identifier)
+            or normalized_identifier.endswith(BINANCE_FUTURES_UID_SUFFIX)
+        ):
+            source_identifiers.append(normalized_identifier)
+            continue
+
+        source_identifiers.append(
+            build_spot_pair_unique_identifier(
+                _currency_symbol(normalized_identifier),
+                quote_symbol,
+            )
+        )
+    return list(dict.fromkeys(source_identifiers))
+
+
 def _build_supply_map(
     market_cap_asset_identifiers: Sequence[str],
     top_n: int,
@@ -424,7 +465,7 @@ def _run_source_bars_update(
 
     config = BinanceTradeTimeBarsConfig(
         frequency_id=frequency_id,
-        asset_category_unique_identifier=asset_category_unique_identifier,
+        asset_list=list(asset_identifiers),
     )
     kwargs: dict[str, Any] = {}
     if namespace:
@@ -460,11 +501,27 @@ class _ProjectPortfolioResolver:
         return self._portfolio
 
 
+def _upsert_portfolio_identity(
+    *,
+    unique_identifier: str,
+    calendar_uid: str,
+    published_index_uid: str,
+) -> Any:
+    from msm.api.portfolios import Portfolio
+
+    return Portfolio.upsert(
+        unique_identifier=unique_identifier,
+        calendar_uid=calendar_uid,
+        published_index_uid=published_index_uid,
+    )
+
+
 def build_market_cap_portfolio(
     asset_category_unique_identifier: str,
     *,
     frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID,
     num_top_assets: int = DEFAULT_NUM_TOP_ASSETS,
+    quote_asset: str = "USDT",
     commission_fee: float = DEFAULT_COMMISSION_FEE,
     namespace: str | None = None,
     asset_identifiers: Sequence[str] | None = None,
@@ -480,7 +537,6 @@ def build_market_cap_portfolio(
     frequency_id = normalize_market_cap_portfolio_frequency(frequency_id)
 
     from msm.api.indices import Index, IndexType
-    from msm.api.portfolios import Portfolio
     from msm_portfolios.configuration import (
         BacktestingWeightsConfig,
         MarketsTimeSeries,
@@ -517,8 +573,12 @@ def build_market_cap_portfolio(
             f"AssetCategory {asset_category_unique_identifier!r} resolved to no assets."
         )
     _emit(emit, f"portfolio universe resolved: {len(asset_identifiers):,} assets")
+    source_price_asset_identifiers = _source_price_asset_identifiers_for_market_cap_assets(
+        asset_identifiers,
+        quote_asset=quote_asset,
+    )
     portfolio_market_cap_bindings = _resolve_portfolio_market_cap_bindings(
-        asset_identifiers
+        source_price_asset_identifiers
     )
     market_cap_asset_identifiers = sorted(
         {
@@ -546,14 +606,17 @@ def build_market_cap_portfolio(
     # 2. Price source (our bars) + return-anchored market-cap series ------------------------------
     _run_source_bars_update(
         asset_category_unique_identifier=asset_category_unique_identifier,
-        asset_identifiers=asset_identifiers,
+        asset_identifiers=source_price_asset_identifiers,
         frequency_id=frequency_id,
         namespace=namespace,
         emit=emit,
     )
     bars_table_uid = resolve_bars_table_uid(frequency_id)
     _emit(emit, f"source bars table uid: {bars_table_uid}")
-    available_source_bars = _read_source_bars_frame(bars_table_uid, asset_identifiers)
+    available_source_bars = _read_source_bars_frame(
+        bars_table_uid,
+        source_price_asset_identifiers,
+    )
     if available_source_bars.empty:
         raise RuntimeError(
             f"Source {frequency_id!r} Binance trade bars are empty after the explicit "
@@ -596,7 +659,7 @@ def build_market_cap_portfolio(
 
     # 3. ms-markets config: assets + prices + market-cap signal + rebalance -----------------------
     _emit(emit, "configuring MarketCap signal and immediate rebalance strategy ...")
-    price_asset_scope = _interpolated_price_asset_scope(asset_identifiers)
+    price_asset_scope = _interpolated_price_asset_scope(source_price_asset_identifiers)
     signal_asset_scope = _market_cap_signal_asset_scope(portfolio_market_cap_bindings)
     valuation_resolver = PortfolioValuationResolver.from_bindings(
         portfolio_market_cap_bindings
@@ -685,10 +748,9 @@ def build_market_cap_portfolio(
     portfolio_unique_identifier = build_portfolio_unique_identifier(
         asset_category_unique_identifier
     )
-    portfolio = Portfolio.upsert(
+    portfolio = _upsert_portfolio_identity(
         unique_identifier=portfolio_unique_identifier,
         calendar_uid=calendar.uid,
-        calendar_name=calendar.unique_identifier,
         published_index_uid=published_index.uid,
     )
 

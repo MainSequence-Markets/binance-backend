@@ -53,7 +53,7 @@ The canonical top-N asset registration entrypoint is:
 ./.venv/bin/binance-connectors register-asset --asset-class usdm-future --symbol BTC/USDT
 ./.venv/bin/binance-connectors register-asset --asset-class usdm-delivery-future --symbol BTCUSDT_260626
 ./.venv/bin/binance-connectors register-asset --asset-class coinm-future --symbol BTCUSD_PERP
-./.venv/bin/binance-connectors run-bars-datanode ohlc --frequency-id 1d --asset-category BINANCE__TOP_100_MCAP_SPOT__USDT
+./.venv/bin/binance-connectors run-bars-datanode ohlc --frequency-id 1d --asset-class spot --ticker BTC/USDT
 ./.venv/bin/binance-connectors run-bars-datanode ohlc --frequency-id 1d --asset-class spot --ticker BTC/USDT
 ./.venv/bin/binance-connectors run-bars-datanode ohlc --frequency-id 1d --asset-class usdm-future --ticker BTC/USDT
 ./.venv/bin/python scripts/sync_binance_raw_files.py --data-kind trades --destination-root s3://your-raw-mirror
@@ -75,14 +75,14 @@ To refresh the market-cap state artifact from Binance before registration:
 - `binance-connectors register-top-market-cap-assets` executes registration immediately; it does not have a dry-run flag.
 - `binance-connectors register-top-market-cap-assets` reads the top-N market-cap universe from the persisted MainSequence Artifact when it exists; if it is missing, the helper rebuilds and persists it automatically. `--force-refresh-top-n-market-cap-state` still forces a fresh rebuild from Binance.
 - `binance-connectors register-top-market-cap-assets` queries MainSequence for the candidate asset `unique_identifier`s before registration and previews which assets already exist versus which ones will be created.
-- `binance-connectors register-top-market-cap-assets` refreshes the current top-N `AssetCategory` after each spot or USDM run. The maintained category names are quote-specific, for example `BINANCE__TOP_<N>_MCAP_SPOT__USDT` and `BINANCE__TOP_<N>_MCAP_USDM_FUTURE__USDT`.
+- `binance-connectors register-top-market-cap-assets` refreshes the current top-N `AssetCategory` after each spot or USDM run. The maintained category name is `BINANCE__TOP_<N>_MCAP`; quote and asset class select tradable routes, but the category stores base market-cap assets.
 - Market-cap registration and market-cap category creation exclude stablecoin base symbols by default. The static exclusion list includes USDT, USDC, USDS, USD1, and USDE; pass `--include-stablecoins` to opt into stablecoin bases.
 - With the default stablecoin exclusion enabled, the resolver reads a wider market-cap snapshot before filtering so `--top-n 20` still targets the top 20 eligible non-stable symbols.
 - In `--asset-class usdm-future` mode, the script only registers trading Binance USDM perpetuals whose pairs are also present in the selected top-market-cap spot universe.
 - If the filtered top-N spot or futures universe is empty, `binance-connectors register-top-market-cap-assets` prints the empty preview and exits without attempting registration.
-- `binance-connectors create-asset-category market-cap --asset-class usdm-future` never registers assets. It resolves the trading Binance futures universe for the selected `top_n` and `quote_asset`, verifies that every expected MainSequence futures asset is already registered, and then replaces the category membership with that exact resolved set.
+- `binance-connectors create-asset-category market-cap --asset-class usdm-future` never registers assets. It resolves the trading Binance futures universe for the selected `top_n` and `quote_asset`, verifies that every expected base currency asset is already registered, and then replaces `BINANCE__TOP_<N>_MCAP` membership with that base-asset set.
 - The market-cap flows also exclude the quote asset itself from the candidate top-N base universe. For example, `USDT` is removed before any `USDT`-quoted category is built.
-- If even one expected futures asset is missing from MainSequence, `create-asset-category market-cap` fails before writing the category.
+- If even one expected base currency asset is missing from MainSequence, `create-asset-category market-cap` fails before writing the category.
 - `binance-connectors register-asset` only builds a registration plan when the requested symbol is present in the relevant Binance exchange endpoint, so unavailable spot pairs or contracts fail before any MainSequence write call.
 - `binance-connectors register-asset` queries existing MainSequence assets by `unique_identifier`, compares the full planned payload fields against the persisted asset snapshot, and only creates payloads that are truly missing.
 - If an asset exists under the same `unique_identifier` but with different stored characteristics, `binance-connectors register-asset` raises a conflict instead of silently treating it as equivalent.

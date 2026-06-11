@@ -19,16 +19,14 @@ from src.market_universe import (
 
 
 class MarketUniverseTests(unittest.TestCase):
-    def test_build_top_market_cap_asset_category_uid_includes_quote_asset(self) -> None:
+    def test_build_top_market_cap_asset_category_uid_is_market_cap_only(self) -> None:
         unique_identifier = build_top_market_cap_asset_category_unique_identifier(
             top_n=10,
-            asset_type="usdm-future",
-            quote_asset="usdt",
         )
 
         self.assertEqual(
             unique_identifier,
-            "BINANCE__TOP_10_MCAP_USDM_FUTURE__USDT",
+            "BINANCE__TOP_10_MCAP",
         )
 
     def test_stablecoin_symbols_include_current_binance_stables(self) -> None:
@@ -227,18 +225,21 @@ class MarketUniverseTests(unittest.TestCase):
                 "msm.api.assets.AssetCategory.upsert",
                 return_value=SimpleNamespace(
                     uid=category_uid,
-                    unique_identifier="BINANCE__TOP_2_MCAP_SPOT__USDT",
-                    display_name="BINANCE__TOP_2_MCAP_SPOT__USDT",
+                    unique_identifier="BINANCE__TOP_2_MCAP",
+                    display_name="BINANCE__TOP_2_MCAP",
                 ),
-            ),
+            ) as upsert,
             patch(
                 "msm.api.assets.AssetCategory.replace_memberships",
-                side_effect=lambda **kwargs: replace_membership_calls.append(kwargs),
+                side_effect=lambda **kwargs: replace_membership_calls.append(kwargs)
+                or [
+                    SimpleNamespace(asset_uid="asset-btc"),
+                    SimpleNamespace(asset_uid="asset-eth"),
+                ],
             ),
         ):
             result = sync_top_market_cap_spot_asset_category(
                 top_n=2,
-                quote_asset="usdt",
                 asset_uids=["asset-btc", "asset-eth", "asset-btc"],
             )
 
@@ -253,6 +254,8 @@ class MarketUniverseTests(unittest.TestCase):
         )
         self.assertEqual(result.asset_uids, ["asset-btc", "asset-eth"])
         self.assertEqual(result.category_uid, str(category_uid))
+        upsert.assert_called_once()
+        self.assertEqual(upsert.call_args.kwargs["unique_identifier"], "BINANCE__TOP_2_MCAP")
 
     def test_sync_top_market_cap_futures_asset_category_replaces_uuid_memberships(self) -> None:
         category_uid = uuid.uuid4()
@@ -264,20 +267,22 @@ class MarketUniverseTests(unittest.TestCase):
                 "msm.api.assets.AssetCategory.upsert",
                 return_value=SimpleNamespace(
                     uid=category_uid,
-                    unique_identifier="BINANCE__TOP_2_MCAP_USDM_FUTURE__USDT",
-                    display_name="BINANCE__TOP_2_MCAP_USDM_FUTURE__USDT",
+                    unique_identifier="BINANCE__TOP_2_MCAP",
+                    display_name="BINANCE__TOP_2_MCAP",
                 ),
-            ),
+            ) as upsert,
             patch(
                 "msm.api.assets.AssetCategory.replace_memberships",
-                side_effect=lambda **kwargs: replace_membership_calls.append(kwargs),
+                side_effect=lambda **kwargs: replace_membership_calls.append(kwargs)
+                or [
+                    SimpleNamespace(asset_uid="asset-btc"),
+                    SimpleNamespace(asset_uid="asset-eth"),
+                ],
             ),
         ):
             result = sync_top_market_cap_futures_asset_category(
                 top_n=2,
-                asset_type="usdm-future",
-                quote_asset="usdt",
-                asset_uids=["future-btc", "future-eth", "future-btc"],
+                asset_uids=["asset-btc", "asset-eth", "asset-btc"],
             )
 
         self.assertEqual(
@@ -285,12 +290,50 @@ class MarketUniverseTests(unittest.TestCase):
             [
                 {
                     "category_uid": category_uid,
-                    "asset_uids": ["future-btc", "future-eth"],
+                    "asset_uids": ["asset-btc", "asset-eth"],
                 }
             ],
         )
-        self.assertEqual(result.asset_uids, ["future-btc", "future-eth"])
+        self.assertEqual(result.asset_uids, ["asset-btc", "asset-eth"])
         self.assertEqual(result.category_uid, str(category_uid))
+        upsert.assert_called_once()
+        self.assertEqual(upsert.call_args.kwargs["unique_identifier"], "BINANCE__TOP_2_MCAP")
+
+    def test_sync_top_market_cap_asset_category_rejects_empty_memberships(self) -> None:
+        with (
+            patch("src.assets.create_spot_markets_runtime"),
+            patch("msm.api.assets.AssetCategory.upsert") as upsert,
+            patch("msm.api.assets.AssetCategory.replace_memberships") as replace,
+        ):
+            with self.assertRaisesRegex(ValueError, "no base asset UUIDs"):
+                sync_top_market_cap_spot_asset_category(top_n=2, asset_uids=[])
+
+        upsert.assert_not_called()
+        replace.assert_not_called()
+
+    def test_sync_top_market_cap_asset_category_fails_on_missing_membership(self) -> None:
+        category_uid = uuid.uuid4()
+
+        with (
+            patch("src.assets.create_spot_markets_runtime"),
+            patch(
+                "msm.api.assets.AssetCategory.upsert",
+                return_value=SimpleNamespace(
+                    uid=category_uid,
+                    unique_identifier="BINANCE__TOP_2_MCAP",
+                    display_name="BINANCE__TOP_2_MCAP",
+                ),
+            ),
+            patch(
+                "msm.api.assets.AssetCategory.replace_memberships",
+                return_value=[SimpleNamespace(asset_uid="asset-btc")],
+            ),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "membership replacement"):
+                sync_top_market_cap_spot_asset_category(
+                    top_n=2,
+                    asset_uids=["asset-btc", "asset-eth"],
+                )
 
     def test_select_top_market_cap_usdm_symbols_preserves_quote_filter_and_missing_pairs(self) -> None:
         market_cap_entries = [

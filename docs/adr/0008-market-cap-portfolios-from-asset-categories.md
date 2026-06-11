@@ -15,8 +15,9 @@ What already exists in this project:
 - **Universe** — `src/market_universe.py` builds and syncs the market-cap `AssetCategory`
   (`build_top_market_cap_asset_category_unique_identifier()`,
   `sync_top_market_cap_spot_asset_category()`), named
-  `BINANCE__TOP_<N>_MCAP_<TYPE>__<QUOTE>` (e.g. `BINANCE__TOP_100_MCAP_SPOT__USDT`). The category
-  holds **ranked `asset_uids`** via `msm.api.assets.AssetCategory.replace_memberships()`.
+  `BINANCE__TOP_<N>_MCAP` (e.g. `BINANCE__TOP_100_MCAP`). The category holds **ranked base
+  market-cap asset UIDs** such as `BTC__BINANCE` via
+  `msm.api.assets.AssetCategory.replace_memberships()`. It does not encode spot/futures or quote.
 - **Market-cap facts** — `src/extractors/market_cap.py` → `MarketCapEntry(rank, symbol, price_usd,
   circulating_supply, market_cap_usd, …)`, from the Binance products API, cached
   (`get_market_cap_entries()`). This is a **current snapshot**, not a historical series.
@@ -24,8 +25,8 @@ What already exists in this project:
   `binance_<freq>_trade_bars` / `binance_<freq>_kline_bars`
   (`src/data_nodes/binance_bars_storage.py`), keyed `(time_index, unique_identifier)` with
   `open/high/low/close/volume`. Bars can run for a whole category.
-- **Asset identity** — `unique_identifier` is the universal key (`BASE/QUOTE__BINANCE`);
-  `src/assets/binance_spot_scope.py::resolve_spot_assets_from_category_unique_identifier()`.
+- **Asset identity** — market-cap category members are base assets (`BASE__BINANCE`). Source price
+  assets are derived later from the base asset plus the requested quote (`BASE/QUOTE__BINANCE`).
 
 What ms-markets already provides (installed here: `msm`, `msm_portfolios`, `msm_pricing`) — the intent
 is to **reuse this 100%, not reimplement weighting/backtesting**:
@@ -73,7 +74,7 @@ Legend:   [E] existing code        [N] new (src/portfolios)        [M] ms-market
 
 
 [E] UNIVERSE ── market_universe.py → AssetCategory
-                BINANCE__TOP_N_MCAP_SPOT__USDT  →  ranked asset_uids
+                BINANCE__TOP_N_MCAP  →  ranked base asset_uids
         │
         ▼
 [E] BAR DATANODES ── binance_<freq>_*_bars
@@ -140,9 +141,8 @@ path.
 ## Components
 
 ### 1. Universe adapter (reuse existing)
-Resolve the market-cap `AssetCategory` `unique_identifier` to an explicit asset list. No new
-universe code — reuse `src/market_universe.py` +
-`binance_spot_scope.resolve_spot_assets_from_category_unique_identifier`.
+Resolve the market-cap `AssetCategory` `unique_identifier` to an explicit base-asset list. The
+portfolio builder derives tradable source price assets from that list plus the valuation quote asset.
 
 ### 2. `src/portfolios/prices.py` — resolve the price source
 The Binance bar storage keys on the ms-markets **`asset_identifier`** dimension (ADR 0005 /
@@ -173,7 +173,7 @@ Assembles the ms-markets config and runs it:
   the `Portfolio` row.
 
 ### 5. `src/portfolios/config.py` — project defaults + identifiers
-Portfolio `unique_identifier` scheme (e.g. `BINANCE__TOP_100_MCAP_SPOT__USDT__PORTFOLIO`), default
+Portfolio `unique_identifier` scheme (e.g. `BINANCE__TOP_100_MCAP__PORTFOLIO`), default
 frequency (`1d`), commission, rebalance strategy, calendar (`24/7`). Mirrors `src/settings.py`
 conventions (`PROJECT_NAMESPACE`, `PROJECT_TABLE_APP`).
 
@@ -190,13 +190,14 @@ conventions (`PROJECT_NAMESPACE`, `PROJECT_TABLE_APP`).
 
 ### 7. CLI
 New `portfolio` subcommand in `src/cli/main.py` (+ `src/cli/portfolio_entry.py`), e.g.
-`portfolio create market-cap --asset-category BINANCE__TOP_100_MCAP_SPOT__USDT --frequency 1d
+`portfolio create market-cap --asset-category BINANCE__TOP_100_MCAP --quote-asset USDT --frequency 1d
 [--rebalance immediate]`, plus `.vscode/launch.json` debug configs mirroring the existing CLI entries.
 
 ## Data flow
 
-1. Resolve the market-cap `AssetCategory` → ranked `asset_uids` (existing).
-2. Ensure bars exist for the category (`run-bars-datanode --asset-category … --frequency 1d`).
+1. Resolve the market-cap `AssetCategory` → ranked base asset UIDs.
+2. Derive source price assets from the base assets and quote asset, then ensure bars exist for those
+   source price assets.
 3. `market_cap_series` emits `market_cap = close × S_last`, `price = close`, `volume` (return-anchored
    estimate; see *Historical market cap*) → market-cap time series.
 4. `MarketCap` signal reads the market-cap series → `SignalWeightsTS` (raw market-cap weights).

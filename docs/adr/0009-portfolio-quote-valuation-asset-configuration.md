@@ -313,11 +313,12 @@ The builder should:
 Example identifier rule:
 
 ```text
-BINANCE__TOP_20_MCAP_SPOT__USDT__PORTFOLIO
+BINANCE__TOP_20_MCAP__PORTFOLIO
 ```
 
-The trailing `USDT` must refer to the valuation asset. A different valuation asset must produce a
-different portfolio identifier and a different portfolio configuration hash.
+The category identifier is quote-independent. A different valuation asset must still produce a
+different portfolio configuration hash; if valuation becomes part of portfolio identity, it must be
+encoded outside the category identifier.
 
 ### 5. Signal construction
 

@@ -92,11 +92,12 @@ def scope_names() -> list[str]:
 def resolve_scope(selection: list[str]) -> list[type]:
     """Resolve scope tokens (group names / ``bars:<freq>`` / explicit identifiers) to a model subset."""
 
-    from msm.settings import markets_namespace
+    from msm.settings import markets_configured_namespace
+    from src.settings import PROJECT_NAMESPACE
 
     groups = _scope_groups()
     # Key explicit identifiers by the authored base and the resolved namespaced identifier.
-    namespace_prefix = f"{markets_namespace()}."
+    namespace_prefix = f"{markets_configured_namespace(PROJECT_NAMESPACE)}."
     by_identifier: dict[str, type] = {}
     for model in _explicit_table_models():
         authored_identifier = str(

@@ -213,7 +213,7 @@ it.
   relation.
 
 - [x] Migrate top-N spot categories to ms-markets category memberships.
-  Scope: update the spot `BINANCE__TOP_<N>_MCAP_SPOT__<QUOTE>` category path from legacy
+  Scope: update the spot `BINANCE__TOP_<N>_MCAP` category path from legacy
   integer asset ids to ms-markets `AssetCategoryTable` and `AssetCategoryMembershipTable` UUID
   memberships.
 
