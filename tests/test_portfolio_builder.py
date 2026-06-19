@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import inspect
 from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
@@ -315,6 +316,14 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
             AssetIndexedDataNode.asset_unique_identifiers(config.asset_list),
             ["BTC__BINANCE"],
         )
+
+    def test_builder_uses_current_portfolio_valuation_config_contract(self) -> None:
+        source = inspect.getsource(builder.build_market_cap_portfolio)
+
+        self.assertIn("valuation_source_instance=interpolated_prices_node", source)
+        self.assertIn('valuation_column="close"', source)
+        self.assertNotIn("price_source_instance=interpolated_prices_node", source)
+        self.assertNotIn("price_column=PriceTypeNames.CLOSE", source)
 
     def test_market_cap_time_series_identifier_uses_registered_storage_identifier(
         self,

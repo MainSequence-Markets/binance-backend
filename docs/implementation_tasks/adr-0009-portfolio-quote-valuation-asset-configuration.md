@@ -57,7 +57,7 @@ Required design:
 
 ```python
 PortfolioBuildConfiguration(
-    price_source_instance=<actual source prices>,
+    valuation_source_instance=<actual source valuations>,
     valuation_asset_unique_identifier="USDT__BINANCE",
     valuation_resolver_instance=<resolver>,
     ...
@@ -70,7 +70,7 @@ Implementation notes:
 - Include the valuation asset in canonical portfolio configuration serialization.
 - Include the valuation resolver configuration in canonical portfolio configuration serialization.
 - Preserve backward compatibility by allowing the valuation fields to be absent. If absent, existing
-  behavior remains identity mapping: signal assets are the same as price-source assets.
+  behavior remains identity mapping: signal assets are the same as valuation-source assets.
 
 Validation:
 
@@ -92,7 +92,7 @@ Proposed contract:
 class PortfolioValuationResolverBase(BaseModel):
     valuation_asset_unique_identifier: str | None = None
 
-    def required_price_asset_identifiers(
+    def required_source_asset_identifiers(
         self,
         portfolio_asset_identifiers: list[str],
     ) -> list[str]:
@@ -102,7 +102,7 @@ class PortfolioValuationResolverBase(BaseModel):
         self,
         source_prices: pd.DataFrame,
         portfolio_asset_identifiers: list[str],
-        price_column: PriceTypeNames,
+        valuation_column: str,
     ) -> pd.DataFrame:
         return source_prices
 ```
@@ -110,7 +110,7 @@ class PortfolioValuationResolverBase(BaseModel):
 Required behavior:
 
 - Default resolver is identity mapping for current workflows.
-- Non-identity resolver returns source price asset identifiers for price-source fetches.
+- Non-identity resolver returns source asset identifiers for valuation-source fetches.
 - Non-identity resolver builds only an in-memory valuation frame aligned to held portfolio assets.
 - The resolver must not persist market prices.
 
@@ -129,8 +129,8 @@ Update portfolio core to use the resolver at the price-fetch and price-alignment
 Target methods:
 
 ```text
-msm_portfolios.data_nodes.portfolios.PortfoliosDataNode._preflight_required_price_asset_identifiers
-msm_portfolios.data_nodes.portfolios.PortfoliosDataNode._required_price_asset_identifiers
+msm_portfolios.data_nodes.portfolios.PortfoliosDataNode._preflight_required_valuation_asset_identifiers
+msm_portfolios.data_nodes.portfolios.PortfoliosDataNode._required_valuation_asset_identifiers
 msm_portfolios.data_nodes.portfolios.PortfoliosDataNode._calculate_portfolio_workflow_values
 ```
 
@@ -138,7 +138,7 @@ Required changes:
 
 1. Derive held assets from signal weights and previous portfolio weights as today.
 2. Pass those held assets through `valuation_resolver.required_price_asset_identifiers(...)` before
-   reading `price_source`.
+   reading `valuation_source`.
 3. Fetch persisted prices using the returned source price asset identifiers.
 4. Pass the fetched source prices through
    `valuation_resolver.build_valuation_price_frame(...)`.
@@ -158,12 +158,12 @@ in-memory valuation frame:
 
 Validation:
 
-- Unit test that `PortfoliosDataNode` queries the price source for `BTC/USDT__BINANCE` when the signal
+- Unit test that `PortfoliosDataNode` queries the valuation source for `BTC/USDT__BINANCE` when the signal
   asset is `BTC__BINANCE` and valuation asset is `USDT__BINANCE`.
 - Unit test that `ImmediateSignal` receives a valuation frame whose asset columns align with the
   signal assets.
-- Unit test that no price-source write path persists `BTC__BINANCE` with `BTC/USDT` close.
-- Regression test old equal-weight workflows where signal asset equals price-source asset.
+- Unit test that no valuation-source write path persists `BTC__BINANCE` with `BTC/USDT` close.
+- Regression test old equal-weight workflows where signal asset equals valuation-source asset.
 
 ## Task 4: Implement Binance Quote Valuation Resolver
 

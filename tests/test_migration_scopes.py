@@ -56,11 +56,17 @@ class MigrationScopeResolutionTests(unittest.TestCase):
         )
 
     def test_default_provider_scope_does_not_include_all_bar_combinations(self) -> None:
+        from src.account.binance_account_details import (
+            BinanceFuturesAccountDetail,
+            BinanceSpotAccountDetails,
+        )
         from src.data_nodes.binance_bars_storage import trade_time_bars_storage
         from src.migrations.registry import metatable_provider_models
 
         models = metatable_provider_models()
 
+        self.assertIn(BinanceSpotAccountDetails, models)
+        self.assertIn(BinanceFuturesAccountDetail, models)
         self.assertIn(trade_time_bars_storage("1d"), models)
         self.assertNotIn(trade_time_bars_storage("1h"), models)
 

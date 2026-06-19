@@ -60,7 +60,7 @@ class PortfolioValuationResolver:
             ]
         )
 
-    def required_price_asset_identifiers(
+    def required_source_asset_identifiers(
         self,
         portfolio_asset_identifiers: Sequence[str],
     ) -> list[str]:
@@ -81,25 +81,25 @@ class PortfolioValuationResolver:
             )
         )
 
-    def build_valuation_price_frame(
+    def build_portfolio_valuation_frame(
         self,
-        source_prices: pd.DataFrame,
+        source_valuations: pd.DataFrame,
     ) -> pd.DataFrame:
-        if source_prices.empty:
-            return source_prices
-        if not isinstance(source_prices.index, pd.MultiIndex):
-            return source_prices
-        if ASSET_IDENTIFIER not in source_prices.index.names:
-            return source_prices
+        if source_valuations.empty:
+            return source_valuations
+        if not isinstance(source_valuations.index, pd.MultiIndex):
+            return source_valuations
+        if ASSET_IDENTIFIER not in source_valuations.index.names:
+            return source_valuations
 
-        index_names = list(source_prices.index.names)
-        flat = source_prices.reset_index()
+        index_names = list(source_valuations.index.names)
+        flat = source_valuations.reset_index()
         flat[ASSET_IDENTIFIER] = flat[ASSET_IDENTIFIER].map(
             lambda value: self._portfolio_by_source_asset.get(str(value))
         )
         flat = flat.dropna(subset=[ASSET_IDENTIFIER])
         if flat.empty:
-            return source_prices.iloc[0:0]
+            return source_valuations.iloc[0:0]
         return flat.set_index(index_names).sort_index()
 
 
@@ -116,54 +116,54 @@ class ValuationMappedPortfoliosDataNode(PortfoliosDataNode):
     def _valuation_resolver_or_none(self) -> PortfolioValuationResolver | None:
         return getattr(self, "_valuation_resolver", None)
 
-    def _required_price_source_progress_values(self, update_statistics) -> list:
+    def _required_valuation_source_progress_values(self, update_statistics) -> list:
         valuation_resolver = self._valuation_resolver_or_none()
         if valuation_resolver is None:
-            return super()._required_price_source_progress_values(update_statistics)
+            return super()._required_valuation_source_progress_values(update_statistics)
 
-        portfolio_asset_identifiers = self._preflight_required_price_asset_identifiers()
+        portfolio_asset_identifiers = self._preflight_required_valuation_asset_identifiers()
         if not portfolio_asset_identifiers:
             raise ValueError(
-                "ValuationMappedPortfoliosDataNode cannot derive the price-source "
+                "ValuationMappedPortfoliosDataNode cannot derive the valuation-source "
                 "update window without held portfolio assets."
             )
-        source_price_asset_identifiers = valuation_resolver.required_price_asset_identifiers(
+        source_asset_identifiers = valuation_resolver.required_source_asset_identifiers(
             portfolio_asset_identifiers
         )
         progress_values = [
             update_statistics.get_earliest_update_for_identity(asset_identifier)
-            for asset_identifier in source_price_asset_identifiers
+            for asset_identifier in source_asset_identifiers
         ]
         return [value for value in progress_values if value is not None]
 
-    def _interpolate_bars_index(
+    def _align_valuation_source_to_index(
         self,
         new_index: pd.DatetimeIndex,
         unique_identifiers: list,
         index_freq: str,
-        price_source,
+        valuation_source,
     ):
         valuation_resolver = self._valuation_resolver_or_none()
         if valuation_resolver is None:
-            return super()._interpolate_bars_index(
+            return super()._align_valuation_source_to_index(
                 new_index=new_index,
                 unique_identifiers=unique_identifiers,
                 index_freq=index_freq,
-                price_source=price_source,
+                valuation_source=valuation_source,
             )
 
-        source_price_asset_identifiers = valuation_resolver.required_price_asset_identifiers(
+        source_asset_identifiers = valuation_resolver.required_source_asset_identifiers(
             [str(asset_identifier) for asset_identifier in unique_identifiers]
         )
-        raw_prices, interpolated_prices = super()._interpolate_bars_index(
+        raw_valuations, aligned_valuations = super()._align_valuation_source_to_index(
             new_index=new_index,
-            unique_identifiers=source_price_asset_identifiers,
+            unique_identifiers=source_asset_identifiers,
             index_freq=index_freq,
-            price_source=price_source,
+            valuation_source=valuation_source,
         )
         return (
-            valuation_resolver.build_valuation_price_frame(raw_prices),
-            valuation_resolver.build_valuation_price_frame(interpolated_prices),
+            valuation_resolver.build_portfolio_valuation_frame(raw_valuations),
+            valuation_resolver.build_portfolio_valuation_frame(aligned_valuations),
         )
 
 

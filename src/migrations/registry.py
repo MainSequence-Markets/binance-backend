@@ -14,7 +14,10 @@ from msm.base import MarketsBase
 def _metatable_provider_model_sources() -> list[type[MarketsBase]]:
     """The project-owned MetaTable models the SDK Alembic provider manages."""
 
-    from src.account.binance_account_details import BinanceSpotAccountDetails
+    from src.account.binance_account_details import (
+        BinanceFuturesAccountDetail,
+        BinanceSpotAccountDetails,
+    )
     from src.assets.binance_asset_characteristics import BinanceAssetCharacteristicsTable
     from src.data_nodes.binance_bars_storage import trade_time_bars_storage
     from src.portfolios.market_cap_series import BinanceMarketCapStorage
@@ -23,6 +26,7 @@ def _metatable_provider_model_sources() -> list[type[MarketsBase]]:
         trade_time_bars_storage("1d"),
         BinanceAssetCharacteristicsTable,
         BinanceSpotAccountDetails,
+        BinanceFuturesAccountDetail,
         BinanceMarketCapStorage,
     ]
 

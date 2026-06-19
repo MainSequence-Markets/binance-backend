@@ -331,8 +331,8 @@ a `ClassVar` because it is a fixed implementation invariant, not run
 configuration.
 
 Do not use legacy platform metadata markers such as `update_only`,
-`runtime_only`, `ignore_from_storage_hash`, or `_ARGS_IGNORE_IN_STORAGE_HASH` to
-remove DataNode config fields from hashing. There is no third asset-scope case:
+`runtime_only`, or hash-exclusion marker constants to remove DataNode config
+fields from hashing. There is no third asset-scope case:
 if it is a config field, it is hashed; if it is not hashed, it must not be a
 config field.
 

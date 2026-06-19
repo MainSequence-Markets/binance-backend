@@ -10,7 +10,7 @@ ADR 0008 built the Binance market-cap portfolio path around the current
 `msm_portfolios` contract:
 
 ```text
-SignalWeights + price_source_instance -> PortfoliosDataNode -> PortfolioWeightsTS + PortfoliosTS
+SignalWeights + valuation_source_instance -> PortfoliosDataNode -> PortfolioWeightsTS + PortfoliosTS
 ```
 
 The current implementation still blurs three different assets:
@@ -48,8 +48,8 @@ The portfolio build contract should carry:
 
 ```python
 PortfolioBuildConfiguration(
-    price_source_instance=<actual price source keyed by priced instruments>,
-    price_column=PriceTypeNames.CLOSE,
+    valuation_source_instance=<actual valuation source keyed by priced instruments>,
+    valuation_column="close",
     portfolio_prices_frequency="1d",
     valuation_asset_unique_identifier="USDT__BINANCE",
     valuation_resolver_instance=<resolver mapping held assets to priced instruments>,
@@ -189,11 +189,11 @@ The portfolio engine currently assigns prices to weights by asset identifier ali
 ```text
 PortfoliosDataNode
   required assets = signal weight columns
-  price_source.get_df_between_dates(asset_identifier in required assets)
-  rebalancer.apply_rebalance_logic(signal_weights, prices_df, price_type)
+  valuation_source.get_df_between_dates(asset_identifier in required assets)
+  rebalancer.apply_rebalance_logic(signal_weights, valuations_df, valuation_column)
 
 ImmediateSignal
-  pivots prices_df by asset_identifier
+  pivots valuations_df by asset_identifier
   copies close into price_current for the same asset_identifier
 ```
 
@@ -302,7 +302,7 @@ The builder should:
 2. Resolve source price assets from held portfolio assets plus the valuation asset.
 3. Build `InterpolatedPrices` for source price assets.
 4. Build/configure the portfolio valuation resolver.
-5. Pass the real `InterpolatedPrices` source as `PortfolioBuildConfiguration.price_source_instance`.
+5. Pass the real `InterpolatedPrices` source as `PortfolioBuildConfiguration.valuation_source_instance`.
 6. Pass `valuation_asset_unique_identifier` and the valuation resolver into the portfolio build
    configuration.
 7. Keep `ImmediateSignal` as the rebalance strategy.

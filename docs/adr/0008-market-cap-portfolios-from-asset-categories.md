@@ -39,7 +39,7 @@ is to **reuse this 100%, not reimplement weighting/backtesting**:
 - **Portfolio engine** — `msm_portfolios.data_nodes.PortfoliosDataNode` consumes signal weights +
   prices and writes `PortfolioWeightsTS` (executed weights) and `PortfoliosTS` (NAV/return).
 - **Price contract** — the portfolio build receives an explicit
-  `PortfolioBuildConfiguration.price_source_instance`. For this project that instance is
+  `PortfolioBuildConfiguration.valuation_source_instance`. For this project that instance is
   `msm_portfolios.contrib.prices.InterpolatedPrices`, configured with the registered Binance
   trade-time bars table as its source and `ffill` interpolation.
 - **Identity** — `msm.api.portfolios.Portfolio.upsert(unique_identifier, calendar_uid,
@@ -144,7 +144,7 @@ path.
 Resolve the market-cap `AssetCategory` `unique_identifier` to an explicit base-asset list. The
 portfolio builder derives tradable source price assets from that list plus the valuation quote asset.
 
-### 2. `src/portfolios/prices.py` — resolve the price source
+### 2. `src/portfolios/prices.py` — resolve the valuation source
 The Binance bar storage keys on the ms-markets **`asset_identifier`** dimension (ADR 0005 /
 `binance_bars_storage.py`, conformed to the `AssetIndexedDataNode` contract), so `PortfoliosDataNode`
 reads it **directly — no bridge/re-key**. This module resolves the registered trade-time bars
@@ -163,7 +163,7 @@ supply per asset (`MarketCapEntry.circulating_supply`, `src/extractors/market_ca
 ### 4. `src/portfolios/builder.py` — orchestration (the only "new logic")
 Assembles the ms-markets config and runs it:
 - `InterpolatedPricesConfig(source_time_index_meta_table_uid=<bars uid>, upsample_frequency_id=…, intraday_bar_interpolation_rule="ffill", asset_list=…)`
-- `PortfolioBuildConfiguration(price_source_instance=<InterpolatedPrices>, price_column="close", …)`
+- `PortfolioBuildConfiguration(valuation_source_instance=<InterpolatedPrices>, valuation_column="close", …)`
 - `MarketCapConfig(asset_list=…, market_cap_time_series=MarketsTimeSeries(unique_identifier=<our market-cap series>), …)` → `MarketCap.from_signal_configuration(...)`
 - `ImmediateSignal(calendar_key="24/7")` (crypto trades 24/7)
 - `PortfolioConfiguration(PortfolioBuildConfiguration(...), PortfolioMarketsConfig(portfolio_name=…))`

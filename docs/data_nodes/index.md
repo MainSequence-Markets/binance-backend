@@ -34,7 +34,7 @@ The migrated nodes are intentionally split by dataset meaning instead of reusing
 Each dataset's identity and column schema is owned by a storage-first StorageTable in `src/data_nodes/binance_bars_storage.py`:
 
 - `BinanceTradeImbalanceBarsStorage` — fixed identifier, declared as a plain class.
-- `kline_bars_storage(frequency_id)` / `trade_time_bars_storage(frequency_id)` — memoised factories that build one StorageTable subclass per frequency (off a shared plain columns mixin), each with a distinct `__metatable_identifier__` and `__cadence__` set to the bar interval (`1m`, `1h`, `1d` …). The SDK folds `__cadence__` into the storage hash, so same-shape per-frequency tables stay on separate physical tables (replacing the old `__metatable_extra_hash_components__` frequency tag).
+- `kline_bars_storage(frequency_id)` / `trade_time_bars_storage(frequency_id)` — memoised factories that build one StorageTable subclass per frequency (off a shared plain columns mixin), each with a distinct `__metatable_identifier__` and `__cadence__` set to the bar interval (`1m`, `1h`, `1d` …), so same-shape per-frequency datasets keep separate logical and physical table identities.
 
 Every StorageTable declares the `(time_index, unique_identifier)` index and the canonical `unique_identifier -> AssetTable.unique_identifier` foreign key. The node binds to its StorageTable (`_required_storage_table()` for the imbalance node; `storage_table=<factory>(frequency_id)` for the kline and trade-time nodes) and no longer defines `get_table_metadata()` / `get_column_metadata()`. The identifiers and columns below are unchanged by the migration.
 

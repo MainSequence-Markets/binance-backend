@@ -7,13 +7,13 @@ Update the Binance market-cap portfolio workflow to match the current `msm_portf
 ```text
 BinanceTradeTimeBarsNode
   -> InterpolatedPrices(ffill)
-  -> PortfoliosDataNode.price_source_instance
+  -> PortfoliosDataNode.valuation_source_instance
 ```
 
 The example must stop treating the bar table UID as a passive price configuration that
 `PortfoliosDataNode` will wrap internally. The project must build an explicit
 `InterpolatedPrices` DataNode from the Binance bars and pass that instance into
-`PortfolioBuildConfiguration.price_source_instance`.
+`PortfolioBuildConfiguration.valuation_source_instance`.
 
 ## Success Criteria
 
@@ -27,8 +27,8 @@ The task is complete when:
    - `upsample_frequency_id=<portfolio frequency, initially "1d">`
    - `asset_list=<resolved portfolio universe>`
 3. `PortfolioBuildConfiguration` receives:
-   - `price_source_instance=<the InterpolatedPrices node>`
-   - `price_column=PriceTypeNames.CLOSE`
+   - `valuation_source_instance=<the InterpolatedPrices node>`
+   - `valuation_column="close"`
    - `portfolio_prices_frequency=<portfolio frequency>`
 4. `PortfolioBuildConfiguration` no longer receives `assets_configuration`.
 5. `MarketCapConfig` is updated to the current contract and receives `asset_list=...`, not
@@ -39,7 +39,7 @@ The task is complete when:
    Publication is driven by `portfolio_values_node.run(update_tree=True, ...)`.
 8. Dynamic interpolated-price storage is prepared and verified before any graph run that needs to
    publish `InterpolatedPrices`.
-9. Tests prove the price-source and market-cap graph shape and prevent regressions back to
+9. Tests prove the valuation-source and market-cap graph shape and prevent regressions back to
    `PricesConfiguration.source_time_index_meta_table_uid` inside portfolio configuration.
 
 ## Current Gap
@@ -75,7 +75,7 @@ BinanceTradeTimeBarsNode(config=BinanceTradeTimeBarsConfig(...))
          upsample_frequency_id="1d",
        )
      )
-  -> PortfolioBuildConfiguration.price_source_instance
+  -> PortfolioBuildConfiguration.valuation_source_instance
   -> PortfoliosDataNode
 ```
 
@@ -143,7 +143,7 @@ Status: selected.
 ### Option C - Change ms-markets
 
 Extend `msm_portfolios.contrib.signals.market_cap.MarketCapConfig` to support an explicit
-`market_cap_source_instance`, mirroring `PortfolioBuildConfiguration.price_source_instance` and
+`market_cap_source_instance`, mirroring `PortfolioBuildConfiguration.valuation_source_instance` and
 `InterpolatedPricesConfig.source_price_instance`.
 
 This is the cleanest library contract long-term, but it belongs in ms-markets, not this project.
@@ -207,8 +207,8 @@ Build the current portfolio config:
 ```python
 portfolio_configuration = PortfolioConfiguration(
     portfolio_build_configuration=PortfolioBuildConfiguration(
-        price_source_instance=interpolated_prices_node,
-        price_column=PriceTypeNames.CLOSE,
+        valuation_source_instance=interpolated_prices_node,
+        valuation_column="close",
         portfolio_prices_frequency=frequency_id,
         execution_configuration=PortfolioExecutionConfiguration(
             commission_fee=commission_fee,
@@ -275,7 +275,7 @@ project injects the `BinanceMarketCap` DataNode instance.
 
 The wrapper configuration must be serializable in the same style as current `msm_portfolios`
 configuration objects. If direct `DataNode` serialization is needed, use the SDK serializer pattern
-already used by `PortfolioBuildConfiguration.price_source_instance`.
+already used by `PortfolioBuildConfiguration.valuation_source_instance`.
 
 ### 6. Run one coherent graph
 
@@ -286,7 +286,7 @@ build bars node
 build interpolated prices node from bars node
 build market-cap node from the same bars source
 build BinanceMarketCapSignal from the market-cap node
-build PortfolioBuildConfiguration with interpolated prices as price_source_instance
+build PortfolioBuildConfiguration with interpolated prices as valuation_source_instance
 run portfolio_values_node with update_tree=True
 ```
 
@@ -409,7 +409,7 @@ Do not print only "running graph" before entering long SDK calls.
 - `tests/test_portfolio_builder.py`
   - replace tests that assert `_run_source_bars_update(...).run(...)`
   - add tests that assert `InterpolatedPricesConfig(source_price_instance=...)`
-  - add tests that assert `PortfolioBuildConfiguration(price_source_instance=...)`
+  - add tests that assert `PortfolioBuildConfiguration(valuation_source_instance=...)`
   - add tests that assert the signal dependency is `BinanceMarketCap`
   - add tests that assert no `AssetsConfiguration`/`PricesConfiguration` is passed into portfolio
     build configuration

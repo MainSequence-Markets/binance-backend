@@ -280,7 +280,7 @@ def run_ohlc_bars_datanode(
         return
 
     emit(f"DataNode identifier: {node.storage_table.__metatable_identifier__}")
-    emit(f"DataNode storage_hash: {node.storage_hash}")
+    emit(f"DataNode storage table: {node.storage_table.__table__.fullname}")
     emit(f"DataNode update_hash: {node.update_hash}")
     emit("Running DataNode update...")
     result = node.run(debug_mode=True, force_update=request.force_update)

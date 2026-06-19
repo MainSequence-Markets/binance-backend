@@ -1,9 +1,9 @@
-"""Resolve the Binance bars table used as the portfolio price source.
+"""Resolve the Binance bars table used as the portfolio valuation source.
 
-The current ms-markets portfolio contract takes an explicit price DataNode instance. The portfolio
+The current ms-markets portfolio contract takes an explicit valuation DataNode instance. The portfolio
 builder uses this UID to attach the registered Binance trade-time bars table, derive the dynamic
 ``InterpolatedPrices`` output storage, and construct that interpolation node before handing it to
-``PortfolioBuildConfiguration.price_source_instance``.
+``PortfolioBuildConfiguration.valuation_source_instance``.
 """
 
 from __future__ import annotations

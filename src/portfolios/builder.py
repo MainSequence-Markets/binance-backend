@@ -550,7 +550,6 @@ def build_market_cap_portfolio(
         InterpolatedPricesConfig,
     )
     from msm_portfolios.contrib.signals.market_cap import MarketCapConfig
-    from msm_portfolios.enums import PriceTypeNames
     from msm_portfolios.rebalance_strategy import ImmediateSignal
 
     from ..assets.binance_spot_scope import (
@@ -714,8 +713,8 @@ def build_market_cap_portfolio(
 
     portfolio_configuration = PortfolioConfiguration(
         portfolio_build_configuration=PortfolioBuildConfiguration(
-            price_source_instance=interpolated_prices_node,
-            price_column=PriceTypeNames.CLOSE,
+            valuation_source_instance=interpolated_prices_node,
+            valuation_column="close",
             portfolio_prices_frequency=frequency_id,
             execution_configuration=PortfolioExecutionConfiguration(
                 commission_fee=commission_fee
