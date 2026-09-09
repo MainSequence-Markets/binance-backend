@@ -1,6 +1,6 @@
 # ADR 0010: Adopt ms-markets 1.0.13 And The Capability API
 
-Status: Accepted
+Status: Superseded in part by [ADR 0011](0011-consume-ms-markets-http-toolkit.md)
 
 Date: 2026-09-09
 

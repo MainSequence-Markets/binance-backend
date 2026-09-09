@@ -51,13 +51,12 @@ For offline contract tests, `create_app(attach_runtime=False)` skips platform at
 
 ## Shared Package Boundary
 
-`ms-markets` 1.0.13 already supplies the reusable row APIs and service operations used here, including
-account lists/details, account holdings, asset rows, and CRUD. Its source repository also contains a
-broader FastAPI application, but that application is not shipped in the 1.0.13 wheel. Therefore this
-repository keeps only the minimum HTTP collection/discovery/preflight/error facade required for the
-Binance adapter. Moving those remaining HTTP-only helpers into an installable `ms-markets` API extra
-requires an upstream `ms-markets` packaging/release change; they should be deleted here once that
-released surface is available.
+`ms-markets` 1.0.14 ships the provider-neutral `msm.api.http` toolkit. This adapter imports its
+collection and discovery contracts, bulk-action request and preflight contracts, sanitized error
+mapping, and observable-operation models and store. Binance keeps only provider resource declarations,
+request schemas, credential handling, registration callbacks, and holdings behavior.
 
-Asset-registration operation state is currently process-local. A multi-worker or restart-safe release
-requires the same upstream durable operation store before enabling more than one API worker.
+The shared `InMemoryOperationStore` used for asset registration is process-local. It provides the
+canonical owner-scoped observable-operation contract but is not restart-safe or suitable for multiple
+API workers. A multi-worker deployment must replace it with a durable shared store implementing the
+same contract.

@@ -80,7 +80,7 @@ markupsafe==3.0.3
     # via mako
 mdurl==0.1.2
     # via markdown-it-py
-ms-markets==1.0.13
+ms-markets==1.0.14
     # via binance-connectors
 narwhals==2.22.1
     # via scikit-learn

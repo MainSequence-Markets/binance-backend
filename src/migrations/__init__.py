@@ -1,6 +1,6 @@
 """Project-local SDK MetaTable migration provider for binance-connectors.
 
-Built on the SDK 8 migration builders (``mainsequence`` 8.1.8 / ``ms-markets`` 1.0.13):
+Built on the SDK 8 migration builders (``mainsequence`` 8.1.8 / ``ms-markets`` 1.0.14):
 ``build_alembic_version_metatable`` + ``build_metatable_migration_provider`` replace the previously
 hand-written ``AlembicVersionMetaTable`` subclass, ``AlembicMetaTableMigration`` construction, and the
 per-namespace version-location logic (the SDK now derives the per-namespace version directory from

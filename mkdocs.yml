@@ -2,14 +2,37 @@ site_name: Binance Connectors
 
 nav:
   - Home: index.md
-  - Agents: agents.md
-  - Project Structure: project_structure.md
-  - Settings: settings.md
-  - Markets: markets.md
-  - Instruments: instruments.md
-  - DataNodes: data_nodes.md
+  - Project:
+      - Project Structure: project/structure.md
+      - Settings: project/settings.md
+  - Assets:
+      - Asset Registration: assets/registration.md
+      - Markets: assets/markets.md
+      - Instruments: assets/instruments.md
+  - Accounts: accounts/index.md
+  - Capability API: api.md
+  - DataNodes: data_nodes/index.md
+  - Portfolios:
+      - Overview: portfolios/index.md
+      - Account Valuation Resolver: portfolios/binance_account_valuation_resolver.md
+      - Market-Cap Interpolated Prices Graph: portfolios/market_cap_interpolated_prices_graph.md
+  - Operations:
+      - Overview: operations/index.md
+      - CLI Reference: operations/cli.md
+  - Implementation Tasks:
+      - Overview: implementation_tasks/index.md
+      - Portfolio Quote Valuation Asset Configuration: implementation_tasks/adr-0009-portfolio-quote-valuation-asset-configuration.md
   - Architecture Decisions:
       - Overview: adr/index.md
       - Binance Asset Characteristics SimpleTable: adr/0001-binance-asset-characteristics-simple-table.md
-  - Dashboards: dashboards.md
-  - Operations: operations.md
+      - Binance Spot Registration To ms-markets CurrencySpot: adr/0002-migrate-binance-spot-registration-to-ms-markets-currencyspot.md
+      - Binance Spot DataNodes To Asset Characteristics: adr/0003-migrate-binance-spot-datanodes-to-binanceassetcharacteristics.md
+      - Binance Futures Registration To ms-markets Future: adr/0004-migrate-binance-futures-registration-to-ms-markets-future.md
+      - Binance Bar DataNodes To Storage-First MetaTables: adr/0005-migrate-binance-bar-datanodes-to-storage-first-metatables.md
+      - SDK-Managed MetaTable Migration Provider: adr/0006-adopt-sdk-managed-metatable-migration-provider.md
+      - Binance Account Registration And Holdings: adr/0007-binance-account-registration-and-holdings.md
+      - Market-Cap Portfolios From Asset Categories: adr/0008-market-cap-portfolios-from-asset-categories.md
+      - Portfolio Quote Valuation Asset Configuration: adr/0009-portfolio-quote-valuation-asset-configuration.md
+      - ms-markets 1.0.13 And Capability API: adr/0010-ms-markets-1-0-13-and-capability-api.md
+      - Consume The ms-markets HTTP Toolkit: adr/0011-consume-ms-markets-http-toolkit.md
+  - Documentation Summary: SUMMARY.md

@@ -32,3 +32,4 @@
   - [ADR 0008: Market-Cap Portfolios From Binance Asset Categories](adr/0008-market-cap-portfolios-from-asset-categories.md)
   - [ADR 0009: Portfolio Quote Valuation Asset Configuration](adr/0009-portfolio-quote-valuation-asset-configuration.md)
   - [ADR 0010: ms-markets 1.0.13 And Capability API](adr/0010-ms-markets-1-0-13-and-capability-api.md)
+  - [ADR 0011: Consume The ms-markets HTTP Toolkit](adr/0011-consume-ms-markets-http-toolkit.md)

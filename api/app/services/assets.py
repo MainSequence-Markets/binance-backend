@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-import copy
-import datetime as dt
-import threading
-import uuid
 from typing import Any
 
 from msm.api.base import operation_result_rows
+from msm.api.http import (
+    InMemoryOperationStore,
+    ObservableOperation,
+    OperationError,
+    OperationNotFoundError,
+)
 from msm.repositories.crud import get_model_by_uid, search_model
 from msm.services import get_asset_record, list_asset_rows_response
 
@@ -26,8 +28,7 @@ from ..schemas import (
 )
 from .common import collection_response, json_safe
 
-_OPERATIONS: dict[str, dict[str, Any]] = {}
-_OPERATIONS_LOCK = threading.Lock()
+_OPERATIONS = InMemoryOperationStore[AssetRegistrationRequest, dict[str, Any]]()
 
 
 def _context():
@@ -160,39 +161,25 @@ def execute_assets(request: AssetRegistrationRequest) -> AssetRegistrationExecut
     )
 
 
-def _operation_model(operation: dict[str, Any]) -> AssetRegistrationOperationResponse:
-    return AssetRegistrationOperationResponse.model_validate(
-        {key: value for key, value in operation.items() if key != "owner_uid"}
-    )
+def _operation_model(
+    operation: ObservableOperation[AssetRegistrationRequest, dict[str, Any]],
+) -> AssetRegistrationOperationResponse:
+    return AssetRegistrationOperationResponse.model_validate(operation.model_dump(mode="python"))
 
 
 def start_operation(
     *, action: str, request: AssetRegistrationRequest, owner_uid: str | None
 ) -> AssetRegistrationOperationResponse:
-    now = dt.datetime.now(dt.timezone.utc)
-    operation_uid = str(uuid.uuid4())
-    operation = {
-        "operation_uid": operation_uid,
-        "owner_uid": owner_uid,
-        "action": action,
-        "status": "queued",
-        "current_step": "queued",
-        "steps": [
-            {"key": "prepare", "label": "Prepare", "status": "pending"},
-            {"key": action, "label": action.title(), "status": "pending"},
-            {"key": "finalize", "label": "Finalize", "status": "pending"},
+    operation = _OPERATIONS.create(
+        action=action,
+        request=request,
+        owner_uid=owner_uid,
+        steps=[
+            ("prepare", "Prepare"),
+            (action, action.title()),
+            ("finalize", "Finalize"),
         ],
-        "request": request.model_dump(mode="json"),
-        "result": None,
-        "error": None,
-        "created_at": now,
-        "started_at": None,
-        "updated_at": now,
-        "completed_at": None,
-        "poll_after_ms": 500,
-    }
-    with _OPERATIONS_LOCK:
-        _OPERATIONS[operation_uid] = operation
+    )
     return _operation_model(operation)
 
 
@@ -202,65 +189,35 @@ def run_operation(
     action: str,
     request: AssetRegistrationRequest,
 ) -> None:
-    started = dt.datetime.now(dt.timezone.utc)
-    with _OPERATIONS_LOCK:
-        operation = _OPERATIONS[operation_uid]
-        operation.update(
-            status="running",
-            current_step=action,
-            started_at=started,
-            updated_at=started,
-        )
-        operation["steps"][0]["status"] = "succeeded"
-        operation["steps"][1]["status"] = "running"
+    _OPERATIONS.start(operation_uid, step_key="prepare")
+    _OPERATIONS.advance(operation_uid, step_key=action)
     try:
         result = plan_assets(request) if action == "plan" else execute_assets(request)
     except Exception as exc:
-        finished = dt.datetime.now(dt.timezone.utc)
         http_error = api_http_error(exc)
         detail = http_error.detail if isinstance(http_error.detail, dict) else {}
-        error = {
-            "code": str(detail.get("code") or "dependency_unavailable"),
-            "message": str(
-                detail.get("message")
-                or "The operation could not be completed by a required service."
+        _OPERATIONS.fail(
+            operation_uid,
+            error=OperationError(
+                code=str(detail.get("code") or "dependency_unavailable"),
+                message=str(
+                    detail.get("message")
+                    or "The operation could not be completed by a required service."
+                ),
+                retryable=bool(detail.get("retryable", http_error.status_code >= 500)),
             ),
-            "retryable": bool(detail.get("retryable", http_error.status_code >= 500)),
-        }
-        with _OPERATIONS_LOCK:
-            operation.update(
-                status="failed",
-                current_step=action,
-                error=error,
-                updated_at=finished,
-                completed_at=finished,
-            )
-            operation["steps"][1]["status"] = "failed"
-            operation["steps"][1]["completed_at"] = finished
+        )
         return
 
-    finished = dt.datetime.now(dt.timezone.utc)
-    with _OPERATIONS_LOCK:
-        operation.update(
-            status="succeeded",
-            current_step=None,
-            result=result.model_dump(mode="json"),
-            updated_at=finished,
-            completed_at=finished,
-        )
-        operation["steps"][1]["status"] = "succeeded"
-        operation["steps"][1]["completed_at"] = finished
-        operation["steps"][2]["status"] = "succeeded"
-        operation["steps"][2]["started_at"] = finished
-        operation["steps"][2]["completed_at"] = finished
+    _OPERATIONS.advance(operation_uid, step_key="finalize")
+    _OPERATIONS.succeed(operation_uid, result=result.model_dump(mode="json"))
 
 
 def get_operation(
     operation_uid: str, *, owner_uid: str | None
 ) -> AssetRegistrationOperationResponse:
-    with _OPERATIONS_LOCK:
-        operation = _OPERATIONS.get(operation_uid)
-        if operation is None or operation["owner_uid"] != owner_uid:
-            raise LookupError(f"Asset registration operation {operation_uid} does not exist.")
-        snapshot = copy.deepcopy(operation)
-    return _operation_model(snapshot)
+    try:
+        operation = _OPERATIONS.get(operation_uid, owner_uid=owner_uid)
+    except OperationNotFoundError as exc:
+        raise LookupError(f"Asset registration operation {operation_uid} does not exist.") from exc
+    return _operation_model(operation)

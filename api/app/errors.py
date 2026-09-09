@@ -1,28 +1,7 @@
-from __future__ import annotations
+"""Compatibility imports for the shared ms-markets HTTP error boundary."""
 
-from fastapi import HTTPException
+from msm.api.http import api_http_error as api_http_error
+from msm.api.http import bad_request as bad_request
+from msm.api.http import not_found as not_found
 
-
-def bad_request(message: str) -> HTTPException:
-    return HTTPException(status_code=400, detail={"code": "bad_request", "message": message})
-
-
-def not_found(message: str) -> HTTPException:
-    return HTTPException(status_code=404, detail={"code": "not_found", "message": message})
-
-
-def api_http_error(exc: Exception) -> HTTPException:
-    if isinstance(exc, HTTPException):
-        return exc
-    if isinstance(exc, LookupError):
-        return not_found(str(exc))
-    if isinstance(exc, (TypeError, ValueError)):
-        return bad_request(str(exc))
-    return HTTPException(
-        status_code=503,
-        detail={
-            "code": "dependency_unavailable",
-            "message": "The operation could not be completed by a required service.",
-            "retryable": True,
-        },
-    )
+__all__ = ["api_http_error", "bad_request", "not_found"]

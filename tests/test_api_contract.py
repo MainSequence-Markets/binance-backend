@@ -3,10 +3,25 @@ from __future__ import annotations
 from api.app.main import create_app
 from api.app.schemas import (
     AccountRegistrationRequest,
+    AssetRegistrationOperationResponse,
     AssetRegistrationPlanResponse,
     AssetRegistrationRequest,
+    ResourceCollection,
+    ResourceDiscoveryResponse,
 )
 from fastapi.testclient import TestClient
+from msm.api.http import (
+    BulkActionPreflightResponse,
+    InMemoryOperationStore,
+    ObservableOperation,
+    ResourceDiscovery,
+)
+from msm.api.http import (
+    ResourceCollection as MarketsResourceCollection,
+)
+from msm.api.http import (
+    api_http_error as markets_api_http_error,
+)
 from pydantic import ValidationError
 
 EXPECTED_CAPABILITY_OPERATIONS = {
@@ -58,14 +73,43 @@ def test_api_exposes_alpaca_compatible_core_route_structure() -> None:
 def test_health_and_discovery_work_without_platform_io() -> None:
     with TestClient(create_app(attach_runtime=False)) as client:
         health = client.get("/health")
-        discovery = client.get("/v1/assets/discovery")
+        asset_discovery = client.get("/v1/assets/discovery")
+        account_discovery = client.get("/v1/accounts/discovery")
+        holdings_discovery = client.get("/v1/accounts/example/holdings/discovery")
 
     assert health.status_code == 200
     assert health.json() == {"status": "ok"}
-    assert discovery.status_code == 200
-    assert discovery.json()["contract"] == "command-center.resource_discovery@v1"
-    assert discovery.headers["cache-control"] == "private, max-age=0, must-revalidate"
-    assert "Authorization" in discovery.headers["vary"]
+    assert asset_discovery.status_code == 200
+    assert asset_discovery.json()["contract"] == "command-center.resource_discovery@v1"
+    assert asset_discovery.json()["resource"]["label"] == "Registered Binance assets"
+    assert account_discovery.json()["resource"]["label"] == "Binance Accounts"
+    assert holdings_discovery.json()["resource"]["label"] == "Account Holdings"
+    assert asset_discovery.headers["cache-control"] == "private, max-age=0, must-revalidate"
+    assert "Authorization" in asset_discovery.headers["vary"]
+    ResourceDiscovery.model_validate(asset_discovery.json())
+
+
+def test_http_contract_machinery_comes_from_ms_markets() -> None:
+    from api.app.errors import api_http_error
+    from api.app.services import assets
+
+    assert issubclass(ResourceCollection, MarketsResourceCollection)
+    assert issubclass(ResourceDiscoveryResponse, ResourceDiscovery)
+    assert issubclass(AssetRegistrationOperationResponse, ObservableOperation)
+    assert api_http_error is markets_api_http_error
+    assert isinstance(assets._OPERATIONS, InMemoryOperationStore)
+
+    app = create_app(attach_runtime=False)
+    shared_preflight_paths = {
+        route.path
+        for route in app.routes
+        if getattr(route, "response_model", None) is BulkActionPreflightResponse
+    }
+    assert shared_preflight_paths == {
+        "/v1/accounts/actions/remove/preflight",
+        "/v1/accounts/actions/capture-holdings/preflight",
+        "/v1/accounts/{account_uid}/holdings/actions/capture/preflight",
+    }
 
 
 def test_asset_registration_normalizes_exact_symbols() -> None:

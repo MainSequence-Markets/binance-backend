@@ -3,7 +3,20 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from ..schemas import PageInfo, ResourceCollection, ResourceDiscoveryResponse
+from msm.api.http import (
+    BulkActionDefinition,
+    ResourceBooleanFilter,
+    ResourceColumn,
+    ResourceDescriptor,
+    ResourceIdentity,
+    ResourceListControls,
+    ResourceListDiscovery,
+    ResourceSearchControl,
+    ResourceTextFilter,
+    build_resource_collection,
+)
+
+from ..schemas import ResourceCollection, ResourceDiscoveryResponse
 
 
 def json_safe(value: Any) -> Any:
@@ -32,16 +45,13 @@ def collection_response(
         json_safe(item.model_dump(mode="json") if hasattr(item, "model_dump") else item)
         for item in items
     ]
-    return ResourceCollection(
+    response = build_resource_collection(
         items=serialized,
-        pageInfo=PageInfo(
-            pageIndex=offset // limit,
-            pageSize=limit,
-            totalItems=total,
-            hasNextPage=offset + len(serialized) < total,
-            hasPreviousPage=offset > 0,
-        ),
+        limit=limit,
+        offset=offset,
+        total_items=total,
     )
+    return ResourceCollection.model_validate(response.model_dump(by_alias=True))
 
 
 def resource_discovery(
@@ -57,45 +67,52 @@ def resource_discovery(
     filter_types: dict[str, str] | None = None,
     orderable_fields: list[str] | None = None,
 ) -> ResourceDiscoveryResponse:
-    normalized_columns = []
+    normalized_columns: list[ResourceColumn] = []
     for column in columns:
         raw_id = str(column["id"])
         normalized_columns.append(
-            {
-                "default_visible": True,
-                "hideable": True,
-                **column,
-                "id": raw_id.replace("_", "-"),
-                "value_path": column.get("value_path", raw_id.replace("-", "_")),
-                "data_type": column.get("data_type", "text"),
-            }
+            ResourceColumn.model_validate(
+                {
+                    "default_visible": True,
+                    "hideable": True,
+                    **column,
+                    "id": raw_id.replace("_", "-"),
+                    "value_path": column.get("value_path", raw_id.replace("-", "_")),
+                    "data_type": column.get("data_type", "text"),
+                }
+            )
         )
+    filters = []
+    for field in filterable_fields or []:
+        filter_type = (filter_types or {}).get(field, "text")
+        filter_label = field.replace("_", " ").title()
+        if filter_type == "boolean":
+            filters.append(ResourceBooleanFilter(key=field, label=filter_label))
+        elif filter_type == "text":
+            filters.append(ResourceTextFilter(key=field, label=filter_label))
+        else:
+            raise ValueError(f"Unsupported resource discovery filter type {filter_type!r}.")
     return ResourceDiscoveryResponse(
-        contract="command-center.resource_discovery@v1",
-        resource={
-            "id": resource_id,
-            "label": label,
-            "item_label": item_label,
-            "identity": {"fields": identity_fields},
-        },
-        list={
-            "controls": {
-                "search": (
-                    {"placeholder": f"Search {label.lower()}", "fields": searchable_fields}
+        resource=ResourceDescriptor(
+            id=resource_id,
+            label=label,
+            item_label=item_label,
+            identity=ResourceIdentity(fields=identity_fields),
+        ),
+        list=ResourceListDiscovery(
+            controls=ResourceListControls(
+                search=(
+                    ResourceSearchControl(
+                        placeholder=f"Search {label.lower()}",
+                        fields=searchable_fields,
+                    )
                     if searchable_fields
                     else None
                 ),
-                "filters": [
-                    {
-                        "key": field,
-                        "label": field.replace("_", " ").title(),
-                        "type": (filter_types or {}).get(field, "text"),
-                    }
-                    for field in (filterable_fields or [])
-                ],
-                "ordering": orderable_fields or [],
-            },
-            "columns": normalized_columns,
-        },
-        bulk_actions=actions or [],
+                filters=filters,
+                ordering=orderable_fields or [],
+            ),
+            columns=normalized_columns,
+        ),
+        bulk_actions=[BulkActionDefinition.model_validate(action) for action in actions or []],
     )
