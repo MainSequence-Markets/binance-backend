@@ -142,7 +142,10 @@ For the current CLI shape:
 - `--frequency-id`
 - `--asset-category` and `--ticker` are runtime scope selectors
 - `--asset-class` is only used for ticker-based resolution
-- `--force-update` controls the update cycle only
+
+The runner calls the current SDK `TimeIndexTableUpdater.run()` contract. Incremental state and the
+node's update statistics decide the required range; removed SDK 4-era `debug_mode` and
+`force_update` keywords are not exposed.
 
 The important split is:
 
@@ -243,10 +246,9 @@ Not yet verified here (requires MainSequence auth):
   and data-source UID)
 - any live table update against MainSequence
 
-Operational detail: importing `src.data_nodes` triggers the `msm` / `mainsequence` SDK bootstrap, so
-without the required auth environment the import fails before a node can be instantiated. `pytest` is
-not installed in the project venv; run tests with
-`PYTHONWARNINGS=ignore .venv/bin/python -m unittest tests.<module>`.
+Operational detail: constructing live nodes requires the `msm` / `mainsequence` runtime to have an
+authenticated, migrated project context. Offline unit and contract tests run with
+`.venv/bin/pytest -q`.
 
 ## Required Workflow
 

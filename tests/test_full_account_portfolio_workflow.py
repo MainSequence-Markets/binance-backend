@@ -151,142 +151,34 @@ class FullAccountPortfolioWorkflowTests(unittest.TestCase):
         self.assertIn("exact example revision", revision_args)
         self.assertIn("binance-connectors.FakeTable", revision_args)
 
-    def test_prepare_interpolated_prices_uses_runtime_bound_source_uid(self) -> None:
-        fake_source_storage = type(
-            "FakeSourceStorage",
-            (),
-            {
-                "__table__": SimpleNamespace(name="source_physical_table"),
-                "__cadence__": "1d",
-            },
+    def test_prepare_interpolated_prices_delegates_to_shared_service(self) -> None:
+        result = SimpleNamespace(
+            source_table_name="source_physical_table",
+            source_table_uid="source-uid",
+            source_cadence="1d",
+            source_cadence_repaired=False,
+            revision_created=False,
+            interpolated_table_name="dynamic_physical_table",
+            interpolated_table_uid="dynamic-uid",
         )
-        fake_dynamic_storage = type(
-            "FakeDynamicStorage",
-            (),
-            {"__table__": SimpleNamespace(name="dynamic_physical_table")},
-        )
-        fake_source_meta_table = SimpleNamespace(uid="source-uid")
-        fake_existing_dynamic = SimpleNamespace(uid="dynamic-uid")
-
         with (
             patch(
-                "src.data_nodes.binance_bars_storage.trade_time_bars_storage",
-                return_value=fake_source_storage,
-            ),
-            patch(
-                "src.portfolios.prices.resolve_bars_table_uid",
-                return_value="source-uid",
-            ) as resolve_bars_table_uid,
-            patch(
-                "mainsequence.client.metatables.TimeIndexMetaTable.get_by_uid",
-                return_value=fake_source_meta_table,
-            ) as get_by_uid,
-            patch(
-                "src.portfolios.interpolated_prices_schema.repair_source_cadence_metadata",
-                return_value=(fake_source_meta_table, "1d", False),
-            ),
-            patch(
-                "src.portfolios.interpolated_prices_schema.source_time_index_meta_table_uid",
-                return_value="source-uid",
-            ),
-            patch(
-                "src.portfolios.interpolated_prices_schema.configured_binance_interpolated_prices_storage",
-                return_value=fake_dynamic_storage,
-            ),
-            patch(
-                "src.portfolios.interpolated_prices_schema.find_interpolated_prices_storage_for_source",
-                return_value=(fake_dynamic_storage, fake_existing_dynamic),
-            ),
-            patch(
-                "src.portfolios.interpolated_prices_schema.dynamic_provider_env",
-                return_value={},
-            ),
+                "src.portfolios.interpolated_prices_setup.prepare_interpolated_prices_schema",
+                return_value=result,
+            ) as prepare,
             patch.object(workflow, "_print_section"),
             patch.object(workflow, "_print_kv"),
-            patch.object(workflow, "_revision_contains_table") as revision_contains_table,
-            patch.object(workflow, "_run_command") as run_command,
         ):
             workflow._prepare_interpolated_prices_schema(
                 frequency_id="1d",
-                revision_message=None,
+                revision_message="example setup",
             )
 
-        resolve_bars_table_uid.assert_called_once_with("1d")
-        get_by_uid.assert_called_once_with("source-uid")
-        revision_contains_table.assert_not_called()
-        run_command.assert_called_once()
-        self.assertEqual(run_command.call_args.args[0][3], "upgrade")
-
-    def test_prepare_interpolated_prices_creates_revision_before_upgrade_when_missing(
-        self,
-    ) -> None:
-        fake_source_storage = type(
-            "FakeSourceStorage",
-            (),
-            {
-                "__table__": SimpleNamespace(name="source_physical_table"),
-                "__cadence__": "1d",
-            },
+        prepare.assert_called_once_with(
+            frequency_id="1d",
+            revision_message="example setup",
+            emit=print,
         )
-        fake_dynamic_storage = type(
-            "FakeDynamicStorage",
-            (),
-            {"__table__": SimpleNamespace(name="mt_dynamic_prices_abcdef")},
-        )
-        fake_source_meta_table = SimpleNamespace(uid="source-uid")
-        fake_existing_dynamic = SimpleNamespace(uid="dynamic-uid")
-
-        with (
-            patch(
-                "src.data_nodes.binance_bars_storage.trade_time_bars_storage",
-                return_value=fake_source_storage,
-            ),
-            patch(
-                "src.portfolios.prices.resolve_bars_table_uid",
-                return_value="source-uid",
-            ),
-            patch(
-                "mainsequence.client.metatables.TimeIndexMetaTable.get_by_uid",
-                return_value=fake_source_meta_table,
-            ),
-            patch(
-                "src.portfolios.interpolated_prices_schema.repair_source_cadence_metadata",
-                return_value=(fake_source_meta_table, "1d", False),
-            ),
-            patch(
-                "src.portfolios.interpolated_prices_schema.source_time_index_meta_table_uid",
-                return_value="source-uid",
-            ),
-            patch(
-                "src.portfolios.interpolated_prices_schema.configured_binance_interpolated_prices_storage",
-                return_value=fake_dynamic_storage,
-            ),
-            patch(
-                "src.portfolios.interpolated_prices_schema.find_interpolated_prices_storage_for_source",
-                side_effect=[
-                    (fake_dynamic_storage, None),
-                    (fake_dynamic_storage, fake_existing_dynamic),
-                ],
-            ),
-            patch(
-                "src.portfolios.interpolated_prices_schema.dynamic_provider_env",
-                return_value={"DYNAMIC": "1"},
-            ),
-            patch.object(workflow, "_print_section"),
-            patch.object(workflow, "_print_kv"),
-            patch.object(workflow, "_revision_contains_table", return_value=False),
-            patch.object(workflow, "_run_command") as run_command,
-        ):
-            workflow._prepare_interpolated_prices_schema(
-                frequency_id="1d",
-                revision_message=None,
-            )
-
-        self.assertEqual(run_command.call_count, 2)
-        revision_args = run_command.call_args_list[0].args[0]
-        upgrade_args = run_command.call_args_list[1].args[0]
-        self.assertEqual(revision_args[3], "revision")
-        self.assertEqual(upgrade_args[3], "upgrade")
 
 
 if __name__ == "__main__":

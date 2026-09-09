@@ -57,21 +57,16 @@ def build_asset_snapshot_row(
     exchange_code: str | None = None,
     asset_ticker_group_id: str | None = None,
 ) -> dict[str, Any]:
-    resolved_symbol = (
-        symbol or binance_symbol_from_unique_identifier(asset_identifier)
-    ).strip()
+    resolved_symbol = (symbol or binance_symbol_from_unique_identifier(asset_identifier)).strip()
     if not resolved_symbol:
-        raise ValueError(
-            f"Cannot build AssetSnapshot row for {asset_identifier!r}: empty symbol."
-        )
+        raise ValueError(f"Cannot build AssetSnapshot row for {asset_identifier!r}: empty symbol.")
     return {
         "time_index": normalize_asset_snapshot_time(time_index),
         "asset_identifier": asset_identifier,
         "name": resolved_symbol,
         "ticker": resolved_symbol,
-        "exchange_code": exchange_code or binance_exchange_code_from_unique_identifier(
-            asset_identifier
-        ),
+        "exchange_code": exchange_code
+        or binance_exchange_code_from_unique_identifier(asset_identifier),
         "asset_ticker_group_id": asset_ticker_group_id or resolved_symbol[:12],
     }
 
@@ -129,7 +124,7 @@ def publish_asset_current_snapshots(
     from msm.data_nodes.assets import AssetSnapshot
 
     node = AssetSnapshot().set_snapshots(rows)
-    error_on_last_update, frame = node.run(debug_mode=True, force_update=True)
+    error_on_last_update, frame = node.run()
     if error_on_last_update:
         raise RuntimeError(
             "AssetSnapshot update failed for asset identifiers: "

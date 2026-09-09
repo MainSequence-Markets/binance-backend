@@ -110,8 +110,6 @@ class CliMainTests(unittest.TestCase):
         self.assertEqual(args.bars_command, "ohlc")
         self.assertEqual(args.frequency_id, "1d")
         self.assertEqual(args.asset_category_unique_identifier, "BINANCE__SPOT_PAIRS__USDT")
-        self.assertTrue(args.force_update)
-
         with patch("src.cli.main.run_ohlc_bars_datanode") as run_mock:
             exit_code = main(
                 [
@@ -125,7 +123,6 @@ class CliMainTests(unittest.TestCase):
                     "ETH/USDT",
                     "--asset-class",
                     "spot",
-                    "--no-force-update",
                 ]
             )
 
@@ -136,7 +133,7 @@ class CliMainTests(unittest.TestCase):
         self.assertEqual(request.tickers, ("BTC/USDT", "ETH/USDT"))
         self.assertEqual(request.asset_class, "spot")
         self.assertIsNone(request.asset_category_unique_identifier)
-        self.assertFalse(request.force_update)
+        self.assertFalse(hasattr(request, "force_update"))
 
     def test_create_asset_category_market_cap_dispatches_request(self) -> None:
         parser = build_parser()
@@ -216,11 +213,43 @@ class CliMainTests(unittest.TestCase):
         self.assertEqual(build_mock.call_args.args[0], "BINANCE__TOP_20_MCAP")
         self.assertEqual(build_mock.call_args.kwargs["quote_asset"], "USDT")
 
+    def test_portfolio_prepare_interpolated_prices_uses_shared_service(self) -> None:
+        result = type(
+            "Result",
+            (),
+            {
+                "interpolated_table_name": "dynamic_prices",
+                "interpolated_table_uid": "dynamic-uid",
+                "source_table_name": "source_prices",
+                "source_table_uid": "source-uid",
+                "source_cadence": "1d",
+            },
+        )()
+        with patch(
+            "src.portfolios.interpolated_prices_setup.prepare_interpolated_prices_schema",
+            return_value=result,
+        ) as prepare:
+            exit_code = main(
+                [
+                    "portfolio",
+                    "prepare-interpolated-prices",
+                    "--frequency-id",
+                    "1d",
+                    "--revision-message",
+                    "dynamic prices",
+                ]
+            )
+
+        self.assertEqual(exit_code, 0)
+        prepare.assert_called_once_with(
+            frequency_id="1d",
+            revision_message="dynamic prices",
+            emit=print,
+        )
+
     def test_register_asset_entry_prepends_subcommand(self) -> None:
         with patch("src.cli.register_asset_entry.cli_main") as cli_main_mock:
-            exit_code = register_asset_entry_main(
-                ["--asset-class", "spot", "--symbol", "BTC/USDT"]
-            )
+            exit_code = register_asset_entry_main(["--asset-class", "spot", "--symbol", "BTC/USDT"])
 
         self.assertEqual(exit_code, cli_main_mock.return_value)
         cli_main_mock.assert_called_once_with(
@@ -228,9 +257,7 @@ class CliMainTests(unittest.TestCase):
         )
 
     def test_register_top_market_cap_assets_entry_prepends_subcommand(self) -> None:
-        with patch(
-            "src.cli.register_top_market_cap_assets_entry.cli_main"
-        ) as cli_main_mock:
+        with patch("src.cli.register_top_market_cap_assets_entry.cli_main") as cli_main_mock:
             exit_code = register_top_market_cap_assets_entry_main(
                 ["--asset-class", "spot", "--top-n", "100"]
             )
@@ -271,9 +298,7 @@ class CliMainTests(unittest.TestCase):
             "src.cli.register_top_market_cap_assets_entry.sys.argv",
             ["register-top-market-cap-assets", "--help"],
         ):
-            with patch(
-                "src.cli.register_top_market_cap_assets_entry.cli_main"
-            ) as cli_main_mock:
+            with patch("src.cli.register_top_market_cap_assets_entry.cli_main") as cli_main_mock:
                 exit_code = register_top_market_cap_assets_entry_main()
 
         self.assertEqual(exit_code, cli_main_mock.return_value)
@@ -324,9 +349,7 @@ class CliMainTests(unittest.TestCase):
             side_effect=ValueError("Binance SPOT symbol 'BTCulo' was not found in exchangeInfo."),
         ):
             with redirect_stderr(stderr):
-                exit_code = main(
-                    ["register-asset", "--asset-class", "spot", "--symbol", "BTCulo"]
-                )
+                exit_code = main(["register-asset", "--asset-class", "spot", "--symbol", "BTCulo"])
 
         self.assertEqual(exit_code, 2)
         self.assertIn(

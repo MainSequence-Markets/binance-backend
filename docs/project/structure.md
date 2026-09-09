@@ -11,6 +11,7 @@
 - `src/settings.py`: shared Binance connector constants
 - `src/registration/`: asset-registration workflows and registration comparison helpers
 - `src/cli/`: packaged CLI entrypoints
+- `api/app/`: thin FastAPI routers and services over `ms-markets` plus Binance adapters
 - `scripts/`: remaining operational helper entrypoints
 - `data/`: optional local data scratch space
 - `dashboards/`: dashboard scaffold code
@@ -82,6 +83,12 @@ Category-only market-cap workflows now live under `src/categories/`:
 The same directory now also includes `scripts/sync_binance_raw_files.py`, which downloads raw Binance trade or kline files into a local or S3-compatible mirror and can resolve symbols from the shared top-N market-cap workflow when `--symbols` is omitted.
 
 The old daily bars runner script has been replaced by `src/cli/bars_datanode.py`, which is exposed through the packaged CLI as `binance-connectors run-bars-datanode`.
+
+### Capability API
+
+`api/app/main.py` creates the FastAPI application. Its asset, account, and holdings routers mirror the
+core Alpaca Connectors route structure. Application services delegate canonical row access to
+`ms-markets`; provider reads and writes call the reusable functions under `src/`.
 
 ## Current Implementation Boundaries
 

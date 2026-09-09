@@ -1,6 +1,6 @@
 # ADR 0009: Portfolio Quote Valuation Asset Configuration
 
-Status: Proposed
+Status: Superseded by [ADR 0010](0010-ms-markets-1-0-13-and-capability-api.md)
 
 Date: 2026-06-10
 

@@ -2,7 +2,8 @@
 
 Source decision: [ADR 0009](../adr/0009-portfolio-quote-valuation-asset-configuration.md)
 
-Status: Proposed
+Status: Superseded by the implemented ms-markets 1.0.13 graph in
+[ADR 0010](../adr/0010-ms-markets-1-0-13-and-capability-api.md)
 
 ## Success Criteria
 

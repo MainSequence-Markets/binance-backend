@@ -184,15 +184,11 @@ def build_parser() -> argparse.ArgumentParser:
             "artifact before category creation."
         ),
     )
-    market_cap_category_parser.set_defaults(
-        handler=_run_create_market_cap_asset_category
-    )
+    market_cap_category_parser.set_defaults(handler=_run_create_market_cap_asset_category)
 
     bars_parser = subparsers.add_parser(
         "run-bars-datanode",
-        help=(
-            "Run Binance bars DataNodes with explicit hash configuration and runtime scope."
-        ),
+        help=("Run Binance bars DataNodes with explicit hash configuration and runtime scope."),
     )
     bars_subparsers = bars_parser.add_subparsers(dest="bars_command", required=True)
 
@@ -230,21 +226,13 @@ def build_parser() -> argparse.ArgumentParser:
             "Do not pass it with --asset-category."
         ),
     )
-    ohlc_parser.add_argument(
-        "--force-update",
-        action=argparse.BooleanOptionalAction,
-        default=True,
-        help="Force one DataNode update cycle even if no new range is detected.",
-    )
     ohlc_parser.set_defaults(handler=_run_ohlc_bars_datanode)
 
     account_parser = subparsers.add_parser(
         "account",
         help="Register Binance accounts and snapshot their holdings into ms-markets.",
     )
-    account_subparsers = account_parser.add_subparsers(
-        dest="account_command", required=True
-    )
+    account_subparsers = account_parser.add_subparsers(dest="account_command", required=True)
 
     account_register_parser = account_subparsers.add_parser(
         "register",
@@ -282,9 +270,23 @@ def build_parser() -> argparse.ArgumentParser:
         "portfolio",
         help="Build market-cap portfolios from Binance asset categories (ADR 0008).",
     )
-    portfolio_subparsers = portfolio_parser.add_subparsers(
-        dest="portfolio_command", required=True
+    portfolio_subparsers = portfolio_parser.add_subparsers(dest="portfolio_command", required=True)
+
+    portfolio_prepare_prices_parser = portfolio_subparsers.add_parser(
+        "prepare-interpolated-prices",
+        help="Create, migrate, and verify the dynamic ms-markets portfolio price storage.",
     )
+    portfolio_prepare_prices_parser.add_argument(
+        "--frequency-id",
+        default="1d",
+        help="Bar cadence used as the portfolio valuation source (default: 1d).",
+    )
+    portfolio_prepare_prices_parser.add_argument(
+        "--revision-message",
+        default=None,
+        help="Optional Alembic revision message when a new dynamic table revision is required.",
+    )
+    portfolio_prepare_prices_parser.set_defaults(handler=_run_prepare_interpolated_prices)
 
     portfolio_market_cap_parser = portfolio_subparsers.add_parser(
         "market-cap",
@@ -454,7 +456,6 @@ def _run_ohlc_bars_datanode(args: argparse.Namespace) -> int:
         asset_category_unique_identifier=args.asset_category_unique_identifier,
         tickers=tuple(args.ticker or ()),
         asset_class=args.asset_class,
-        force_update=args.force_update,
     )
     try:
         run_ohlc_bars_datanode(request=request)
@@ -514,6 +515,28 @@ def _run_create_market_cap_portfolio(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_prepare_interpolated_prices(args: argparse.Namespace) -> int:
+    from ..portfolios.interpolated_prices_setup import (
+        prepare_interpolated_prices_schema,
+    )
+
+    try:
+        result = prepare_interpolated_prices_schema(
+            frequency_id=args.frequency_id,
+            revision_message=args.revision_message,
+            emit=print,
+        )
+    except ValueError as exc:
+        raise CliError(str(exc), exit_code=2) from exc
+
+    print(
+        f"Prepared {result.interpolated_table_name} "
+        f"(uid={result.interpolated_table_uid}, source={result.source_table_name}, "
+        f"source_uid={result.source_table_uid}, cadence={result.source_cadence})"
+    )
+    return 0
+
+
 def _run_portfolio_mkcap(args: argparse.Namespace) -> int:
     import re
 
@@ -521,9 +544,7 @@ def _run_portfolio_mkcap(args: argparse.Namespace) -> int:
 
     match = re.fullmatch(r"top_?(\d+)", str(args.spec).strip().lower())
     if not match:
-        raise CliError(
-            f"Invalid spec {args.spec!r}; expected top_<N>, e.g. top_50.", exit_code=2
-        )
+        raise CliError(f"Invalid spec {args.spec!r}; expected top_<N>, e.g. top_50.", exit_code=2)
     top_n = int(match.group(1))
 
     try:
@@ -583,8 +604,7 @@ def _run_migrations_revision(args: argparse.Namespace) -> int:
         for model in models
     ]
     print(
-        f"Generated revision {name!r} scoped to {len(models)} table(s): "
-        + ", ".join(model_names)
+        f"Generated revision {name!r} scoped to {len(models)} table(s): " + ", ".join(model_names)
     )
     return 0
 

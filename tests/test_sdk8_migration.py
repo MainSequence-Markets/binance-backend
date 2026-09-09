@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from importlib.metadata import version
+from pathlib import Path
 from types import SimpleNamespace
 
 from src.data_nodes.binance_bars import (
@@ -57,3 +58,15 @@ def test_provider_models_have_sdk8_catalog_metadata() -> None:
             assert column.info.get(
                 "description"
             ), f"{model.__name__}.{column.name} has no description"
+
+
+def test_production_code_does_not_use_removed_updater_run_keywords() -> None:
+    project_root = Path(__file__).resolve().parents[1]
+    production_files = [
+        *project_root.joinpath("src").rglob("*.py"),
+        *project_root.joinpath("examples").rglob("*.py"),
+    ]
+    source = "\n".join(path.read_text() for path in production_files)
+
+    assert "debug_mode=" not in source
+    assert "force_update=" not in source

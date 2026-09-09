@@ -34,9 +34,9 @@ Prerequisites (all real, all required — the script will fail fast with guidanc
             `mainsequence migrations upgrade head --provider src.migrations:migration`
       - DYNAMIC interpolation table — the project-owned `InterpolatedPrices` storage derived from
         the runtime-bound trade-time bars MetaTable UID. Default setup applies this provider after
-        the project tables are migrated and the runtime has attached the bars storage:
-            `mainsequence migrations upgrade \
-                 --provider src.portfolios.interpolated_prices_migration:migration head`
+        the project tables are migrated and the runtime has attached the bars storage. The same
+        shared setup service is available through the packaged CLI:
+            `binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d`
         Setup checks for the exact source UID-specific interpolation revision name, creates it when
         absent, upgrades it, and then verifies that one dynamic storage table is registered.
       - ms-markets tables (Account, AccountTargetAllocation, PositionSet, TargetPositionsStorage,
@@ -169,8 +169,7 @@ class SetupCommandError(RuntimeError):
         displayed_output = output
         if len(displayed_output) > 12_000:
             displayed_output = (
-                "... output truncated to last 12000 characters ...\n"
-                + displayed_output[-12_000:]
+                "... output truncated to last 12000 characters ...\n" + displayed_output[-12_000:]
             )
         super().__init__(
             "Subprocess failed while running setup command.\n"
@@ -228,22 +227,6 @@ def _revision_message_exists(message: str, *, versions_dir: Path | None = None) 
     return False
 
 
-def _revision_contains_table(table_name: str, *, versions_dir: Path | None = None) -> bool:
-    directory = versions_dir or _project_versions_dir()
-    if not directory.exists():
-        return False
-
-    for path in sorted(directory.glob("*.py")):
-        if path.name == "__init__.py":
-            continue
-        try:
-            if table_name in path.read_text(encoding="utf-8"):
-                return True
-        except (OSError, UnicodeDecodeError):
-            continue
-    return False
-
-
 def _registered_physical_tables(
     table_names: list[str],
     *,
@@ -279,9 +262,7 @@ def _registered_project_tables(models: list[type[Any]]) -> set[str]:
 def _assert_project_tables_registered(models: list[type[Any]]) -> None:
     registered = _registered_project_tables(models)
     missing = [
-        _model_table_name(model)
-        for model in models
-        if _model_table_name(model) not in registered
+        _model_table_name(model) for model in models if _model_table_name(model) not in registered
     ]
     if missing:
         raise RuntimeError(
@@ -378,132 +359,29 @@ def _ensure_project_revision_exists(
     )
 
 
-def _interpolated_prices_revision_message(
-    *,
-    revision_message: str | None,
-    storage_table_name: str,
-) -> str:
-    table_suffix = storage_table_name.rsplit("_", 1)[-1]
-    return (
-        f"{revision_message} interpolated prices"
-        if revision_message
-        else f"full account portfolio interpolated prices {table_suffix}"
-    )
-
-
 def _prepare_interpolated_prices_schema(
     *,
     frequency_id: str,
     revision_message: str | None,
 ) -> None:
     """Create + apply the dynamic ``InterpolatedPrices`` storage for the bar source."""
-
-    from mainsequence.client.metatables import TimeIndexMetaTable
-    from src.data_nodes.binance_bars_storage import trade_time_bars_storage
-    from src.portfolios.interpolated_prices_schema import (
-        DYNAMIC_MIGRATION_PROVIDER,
-        configured_binance_interpolated_prices_storage,
-        dynamic_provider_env,
-        find_interpolated_prices_storage_for_source,
-        repair_source_cadence_metadata,
-        source_time_index_meta_table_uid,
+    from src.portfolios.interpolated_prices_setup import (
+        prepare_interpolated_prices_schema,
     )
-    from src.portfolios.prices import resolve_bars_table_uid
 
-    frequency_id = normalize_market_cap_portfolio_frequency(frequency_id)
     _print_section("Step 0c — Make + apply the interpolated-prices migration")
-
-    source_storage = trade_time_bars_storage(frequency_id)
-    source_table_name = _model_table_name(source_storage)
-    source_uid = resolve_bars_table_uid(frequency_id)
-    try:
-        source_meta_table = TimeIndexMetaTable.get_by_uid(source_uid)
-    except Exception as exc:
-        raise RuntimeError(
-            "Trade-time bars MetaTable UID was resolved from the attached runtime, but "
-            f"the backend row could not be loaded by uid={source_uid!r}. Cannot derive "
-            "the dynamic InterpolatedPrices storage."
-        ) from exc
-
-    expected_cadence = str(getattr(source_storage, "__cadence__", frequency_id))
-    source_meta_table, source_cadence, source_cadence_repaired = (
-        repair_source_cadence_metadata(
-            source_meta_table,
-            expected_cadence=expected_cadence,
-        )
-    )
-    source_uid = source_time_index_meta_table_uid(source_meta_table)
-    storage_table = configured_binance_interpolated_prices_storage(
-        source_time_index_meta_table_uid=source_uid,
-        source_cadence=source_cadence,
-        upsample_frequency_id=frequency_id,
-    )
-    provider_env = dynamic_provider_env(
-        source_time_index_meta_table_uid=source_uid,
-        source_cadence=source_cadence,
-        upsample_frequency_id=frequency_id,
-    )
-
-    _print_kv("source bars table", source_table_name)
-    _print_kv("source bars uid", source_uid)
-    _print_kv("source bars cadence", source_cadence)
-    _print_kv("source cadence repaired", source_cadence_repaired)
-    _print_kv("dynamic provider", DYNAMIC_MIGRATION_PROVIDER)
-    _print_kv("interpolated table", storage_table.__table__.name)
-
-    upgrade_args = [
-        "-m",
-        "mainsequence",
-        "migrations",
-        "upgrade",
-        "--provider",
-        DYNAMIC_MIGRATION_PROVIDER,
-        "head",
-    ]
-
-    message = _interpolated_prices_revision_message(
+    result = prepare_interpolated_prices_schema(
+        frequency_id=frequency_id,
         revision_message=revision_message,
-        storage_table_name=storage_table.__table__.name,
+        emit=print,
     )
-    _, existing = find_interpolated_prices_storage_for_source(
-        source_time_index_meta_table_uid=source_uid,
-        source_cadence=source_cadence,
-        upsample_frequency_id=frequency_id,
-    )
-    if existing is not None:
-        _print_kv("dynamic table already registered", getattr(existing, "uid", None))
-    elif _revision_contains_table(storage_table.__table__.name):
-        _print_kv("dynamic revision contains table", storage_table.__table__.name)
-    else:
-        _run_command(
-            [
-                "-m",
-                "mainsequence",
-                "migrations",
-                "revision",
-                "--provider",
-                DYNAMIC_MIGRATION_PROVIDER,
-                "--autogenerate",
-                "-m",
-                message,
-            ],
-            env=provider_env,
-        )
-        _print_kv("dynamic revision requested", message)
-
-    _run_command(upgrade_args, env=provider_env)
-    _, existing = find_interpolated_prices_storage_for_source(
-        source_time_index_meta_table_uid=source_uid,
-        source_cadence=source_cadence,
-        upsample_frequency_id=frequency_id,
-    )
-    if existing is None:
-        raise RuntimeError(
-            "Dynamic InterpolatedPrices table is still not registered after upgrade: "
-            f"{storage_table.__table__.name}"
-        )
-    _print_kv("interpolated table uid", existing.uid)
-    _print_kv("interpolated physical table", getattr(existing, "physical_table_name", None))
+    _print_kv("source bars table", result.source_table_name)
+    _print_kv("source bars uid", result.source_table_uid)
+    _print_kv("source bars cadence", result.source_cadence)
+    _print_kv("source cadence repaired", result.source_cadence_repaired)
+    _print_kv("dynamic revision created", result.revision_created)
+    _print_kv("interpolated table", result.interpolated_table_name)
+    _print_kv("interpolated table uid", result.interpolated_table_uid)
 
 
 def setup_example_schema(
@@ -633,9 +511,7 @@ def _runtime_models(frequency_id: str) -> list[Any]:
         BinanceSpotAccountDetails,  # project: spot account detail sidecar (step 1)
         BinanceAssetCharacteristicsTable,  # project: asset_char (written by spot registration)
         BinanceMarketCapStorage,  # project: mktcap series (step 3)
-        trade_time_bars_storage(
-            frequency_id
-        ),  # project: trade-time bars / prices (step 3)
+        trade_time_bars_storage(frequency_id),  # project: trade-time bars / prices (step 3)
     ]
 
 
@@ -683,9 +559,7 @@ def run_full_account_portfolio_workflow(
     # ── Step 0a (default; skip with --skip-setup): make + apply the project-table migration ───────
     # MUST run before the runtime attach below — the attach fails if these tables aren't registered.
     if setup:
-        setup_example_schema(
-            frequency_id=frequency_id, revision_message=revision_message
-        )
+        setup_example_schema(frequency_id=frequency_id, revision_message=revision_message)
 
     # ── Step 0b: attach ONE comprehensive markets runtime for the whole workflow ─────────────────
     # Like the ms-markets full example, attach every table the four steps touch up front (the runtime
@@ -753,9 +627,7 @@ def run_full_account_portfolio_workflow(
     # build_market_cap_portfolio first updates the real 1d Binance bars producer, then publishes the
     # return-anchored market-cap series and runs the ms-markets signal/portfolio graph. It fails before
     # entering the portfolio graph if the source bars or market-cap series are empty.
-    _print_section(
-        f"Step 3 — Build the top-{top_n} market-cap portfolio (updates the DataNodes)"
-    )
+    _print_section(f"Step 3 — Build the top-{top_n} market-cap portfolio (updates the DataNodes)")
     build_result = build_market_cap_portfolio(
         category_unique_identifier,
         frequency_id=frequency_id,
@@ -776,9 +648,7 @@ def run_full_account_portfolio_workflow(
     #   PositionSet             – one timestamped set of target positions for that allocation
     #   TargetPositions DataNode – persists the actual exposure rows
     # We declare exactly one target position: 100% (weight_notional_exposure = 1.0) to the portfolio.
-    _print_section(
-        "Step 4 — Target position: route 100% of the account to the portfolio"
-    )
+    _print_section("Step 4 — Target position: route 100% of the account to the portfolio")
 
     # ms-markets account/target APIs are imported here (deferred) so the module imports offline.
     from msm.api.accounts import (
@@ -843,14 +713,9 @@ def run_full_account_portfolio_workflow(
 
     target_positions_node = TargetPositions(config=TargetPositions.default_config())
     target_positions_node.set_frame(target_positions_frame)
-    error_on_update, persisted_frame = target_positions_node.run(
-        debug_mode=True,
-        force_update=True,
-    )
+    error_on_update, persisted_frame = target_positions_node.run()
     if error_on_update:
-        raise RuntimeError(
-            "TargetPositions update failed; inspect the DataNode run logs above."
-        )
+        raise RuntimeError("TargetPositions update failed; inspect the DataNode run logs above.")
     _print_kv("target-position rows persisted", len(persisted_frame))
     _print_kv("exposure routed to portfolio", "100% (weight_notional_exposure=1.0)")
 

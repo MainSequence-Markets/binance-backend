@@ -112,6 +112,34 @@ def create_futures_markets_runtime(
     return _ensure_markets_engine(requested, **schema_kwargs)
 
 
+def create_api_markets_runtime(**schema_kwargs: Any) -> Any:
+    """Attach the complete model union required by the Binance capability API.
+
+    Runtime attachment is process-scoped in ms-markets, so the API must declare its complete model
+    set before any request-level service tries to reuse it.
+    """
+
+    from msm.data_nodes.accounts.storage import AccountHoldingsStorage
+    from msm.models import AccountHoldingsSetTable, AccountTable
+
+    from ..account.binance_account_details import (
+        BinanceFuturesAccountDetail,
+        BinanceSpotAccountDetails,
+    )
+
+    requested: list[Any] = [
+        *_spot_markets_models(include_categories=True),
+        *_futures_markets_models(include_categories=True),
+        AccountTable,
+        AccountHoldingsSetTable,
+        AccountHoldingsStorage,
+        BinanceSpotAccountDetails,
+        BinanceFuturesAccountDetail,
+    ]
+    deduplicated = list(dict.fromkeys(requested))
+    return _ensure_markets_engine(deduplicated, **schema_kwargs)
+
+
 def attach_bars_runtime(
     storage_tables: Sequence[Any],
     *,
@@ -155,6 +183,7 @@ register_bars_storage_runtime = attach_bars_runtime
 __all__ = [
     "attach_bars_runtime",
     "create_futures_markets_runtime",
+    "create_api_markets_runtime",
     "create_spot_markets_runtime",
     "register_bars_storage_runtime",
 ]

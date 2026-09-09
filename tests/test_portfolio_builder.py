@@ -81,7 +81,7 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "supports only '1d'"):
             builder.normalize_market_cap_portfolio_frequency("4h")
 
-    def test_run_source_bars_update_attaches_and_runs_trade_time_bars(self) -> None:
+    def test_build_source_bars_node_attaches_without_running_dependency(self) -> None:
         fake_storage = object()
         fake_node = MagicMock()
         fake_node.get_asset_list.return_value = ["BTC/USDT__BINANCE"]
@@ -99,8 +99,7 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
                 return_value=fake_node,
             ) as node_factory,
         ):
-            result = builder._run_source_bars_update(
-                asset_category_unique_identifier="BINANCE__TOP_1_MCAP",
+            result = builder._build_source_bars_node(
                 asset_identifiers=["BTC/USDT__BINANCE"],
                 frequency_id="1d",
                 namespace=None,
@@ -108,20 +107,17 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
             )
 
         storage_factory.assert_called_once_with("1d")
-        attach_runtime.assert_called_once_with(
-            [fake_storage], include_futures_scope=False
-        )
+        attach_runtime.assert_called_once_with([fake_storage], include_futures_scope=False)
         fake_node.get_asset_list.assert_called_once_with()
         self.assertEqual(
             node_factory.call_args.kwargs["config"].asset_list,
             ["BTC/USDT__BINANCE"],
         )
-        fake_node.run.assert_called_once_with(debug_mode=True, force_update=True)
-        self.assertIs(result, fake_node.run.return_value)
+        fake_node.run.assert_not_called()
+        self.assertIs(result, fake_node)
         self.assertTrue(any("source bars scope resolved" in line for line in emitted))
-        self.assertTrue(any("source bars update completed" in line for line in emitted))
 
-    def test_run_source_bars_update_attaches_futures_scope_for_futures_assets(
+    def test_build_source_bars_node_attaches_futures_scope_for_futures_assets(
         self,
     ) -> None:
         fake_storage = object()
@@ -140,17 +136,14 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
                 return_value=fake_node,
             ),
         ):
-            builder._run_source_bars_update(
-                asset_category_unique_identifier="BINANCE__TOP_1_MCAP",
+            builder._build_source_bars_node(
                 asset_identifiers=["BTC/USDT__BINANCE_FUTURES"],
                 frequency_id="1d",
                 namespace=None,
                 emit=None,
             )
 
-        attach_runtime.assert_called_once_with(
-            [fake_storage], include_futures_scope=True
-        )
+        attach_runtime.assert_called_once_with([fake_storage], include_futures_scope=True)
 
     def test_raise_if_run_failed_detects_nested_portfolio_failure(self) -> None:
         result = {
@@ -158,9 +151,7 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
             "portfolio_values": (True, pd.DataFrame()),
         }
 
-        with self.assertRaisesRegex(
-            RuntimeError, "Portfolio values DataNode update failed"
-        ):
+        with self.assertRaisesRegex(RuntimeError, "Portfolio values DataNode update failed"):
             builder._raise_if_run_failed(result, "Portfolio values")
 
     def test_interpolated_price_asset_scope_uses_plain_tradable_identifiers(
@@ -231,13 +222,9 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
             "src.assets.binance_asset_characteristics.load_binance_asset_characteristics_lookup",
             return_value=lookup,
         ) as load_lookup:
-            bindings = builder._resolve_portfolio_market_cap_bindings(
-                ["BTC/USDT__BINANCE"]
-            )
+            bindings = builder._resolve_portfolio_market_cap_bindings(["BTC/USDT__BINANCE"])
 
-        load_lookup.assert_called_once_with(
-            asset_unique_identifiers=["BTC/USDT__BINANCE"]
-        )
+        load_lookup.assert_called_once_with(asset_unique_identifiers=["BTC/USDT__BINANCE"])
         self.assertEqual(bindings[0].unique_identifier, "BTC__BINANCE")
         self.assertEqual(bindings[0].asset_identifier, "BTC/USDT__BINANCE")
         self.assertEqual(
@@ -322,6 +309,10 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
 
         self.assertIn("valuation_source_instance=interpolated_prices_node", source)
         self.assertIn('valuation_column="close"', source)
+        self.assertIn("valuation_alignment_policy=ValuationAlignmentPolicy()", source)
+        self.assertIn("source_price_instance=source_bars_node", source)
+        self.assertIn("source_price_instance=source_bars_node", source)
+        self.assertNotIn("portfolio_prices_frequency", source)
         self.assertNotIn("price_source_instance=interpolated_prices_node", source)
         self.assertNotIn("price_column=PriceTypeNames.CLOSE", source)
 
@@ -347,23 +338,6 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
         self.assertIs(result, signal)
         self.assertIs(signal._historical_market_cap_ts, market_cap_node)
 
-    def test_read_source_bars_frame_uses_time_index_table_ref(self) -> None:
-        fake_api_node = MagicMock()
-        fake_api_node.get_df_between_dates.return_value = _asset_frame()
-
-        with patch(
-            "mainsequence.meta_tables.TimeIndexTableRef.from_uid",
-            return_value=fake_api_node,
-        ) as build_from_uid:
-            frame = builder._read_source_bars_frame(
-                "bars-table-uid",
-                ["BTC/USDT__BINANCE"],
-            )
-
-        build_from_uid.assert_called_once_with("bars-table-uid")
-        fake_api_node.get_df_between_dates.assert_called_once()
-        self.assertFalse(frame.empty)
-
     def test_ensure_portfolio_calendar_uses_fixed_daily_window(self) -> None:
         fake_calendar = object()
 
@@ -386,75 +360,6 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
         self.assertIn("1 rows", summary)
         self.assertIn("1 assets", summary)
         self.assertIn("2026-01-01", summary)
-
-    def test_portfolio_graph_window_preflight_logs_existing_output_after_upstream(
-        self,
-    ) -> None:
-        emitted: list[str] = []
-        portfolio_values_node = SimpleNamespace(
-            update_statistics=SimpleNamespace(
-                index_progress={
-                    "portfolio-a": dt.datetime(2026, 1, 3, tzinfo=dt.timezone.utc)
-                },
-            )
-        )
-
-        builder._assert_portfolio_graph_window_is_valid(
-            portfolio_values_node=portfolio_values_node,
-            portfolio_identifier="portfolio-a",
-            available_source_bars=_asset_frame_at("2026-01-02T00:00:00Z"),
-            available_market_cap=_asset_frame_at("2026-01-02T00:00:00Z", "BTC__BINANCE"),
-            emit=emitted.append,
-        )
-
-        self.assertTrue(any("no-op update window" in line for line in emitted))
-
-    def test_portfolio_graph_window_preflight_allows_existing_output_at_upstream_end(
-        self,
-    ) -> None:
-        emitted: list[str] = []
-        portfolio_values_node = SimpleNamespace(
-            update_statistics=SimpleNamespace(
-                index_progress={
-                    "portfolio-a": dt.datetime(2026, 1, 2, tzinfo=dt.timezone.utc)
-                },
-            )
-        )
-
-        builder._assert_portfolio_graph_window_is_valid(
-            portfolio_values_node=portfolio_values_node,
-            portfolio_identifier="portfolio-a",
-            available_source_bars=_asset_frame_at("2026-01-02T00:00:00Z"),
-            available_market_cap=_asset_frame_at("2026-01-02T00:00:00Z", "BTC__BINANCE"),
-            emit=emitted.append,
-        )
-
-        self.assertTrue(any("portfolio graph date preflight" in line for line in emitted))
-
-    def test_portfolio_graph_window_preflight_ignores_global_max_for_other_portfolios(
-        self,
-    ) -> None:
-        emitted: list[str] = []
-        portfolio_values_node = SimpleNamespace(
-            update_statistics=SimpleNamespace(
-                index_progress={
-                    "other-portfolio": dt.datetime(
-                        2026, 5, 27, tzinfo=dt.timezone.utc
-                    )
-                },
-                max_time_index_value=dt.datetime(2026, 5, 27, tzinfo=dt.timezone.utc),
-            )
-        )
-
-        builder._assert_portfolio_graph_window_is_valid(
-            portfolio_values_node=portfolio_values_node,
-            portfolio_identifier="this-portfolio",
-            available_source_bars=_asset_frame_at("2025-01-01T00:00:00Z"),
-            available_market_cap=_asset_frame_at("2025-01-01T00:00:00Z", "BTC__BINANCE"),
-            emit=emitted.append,
-        )
-
-        self.assertTrue(any("this-portfolio through None" in line for line in emitted))
 
 
 if __name__ == "__main__":

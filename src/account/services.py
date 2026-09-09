@@ -67,7 +67,7 @@ class BinanceAccountSnapshot:
     account_family: str
     api_key_fingerprint: str
     balances: list[dict[str, Any]]  # [{asset, quantity}, ...] with non-zero total
-    raw_payload: dict[str, Any]     # full response sans balances/positions
+    raw_payload: dict[str, Any]  # full response sans balances/positions
 
 
 def resolve_api_keys(
@@ -162,7 +162,9 @@ def _signed_get(
         url,
         headers={"User-Agent": DEFAULT_USER_AGENT, "X-MBX-APIKEY": api_key},
     )
-    with urllib.request.urlopen(request, context=build_ssl_context(), timeout=timeout_seconds) as resp:
+    with urllib.request.urlopen(
+        request, context=build_ssl_context(), timeout=timeout_seconds
+    ) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -270,8 +272,7 @@ def _markets_operation_context(runtime: Any) -> Any:
     if callable(getattr(runtime, "scope_table", None)):
         return runtime
     raise TypeError(
-        "Expected an ms-markets runtime with a repository context, got "
-        f"{type(runtime).__name__}."
+        f"Expected an ms-markets runtime with a repository context, got {type(runtime).__name__}."
     )
 
 
@@ -287,13 +288,92 @@ class AccountRegistrationResult:
     account_uid: str
     account_family: str
     detail_table: str
+    holdings_set_uid: str
+    snapshot_time: dt.datetime
     holdings_rows: int
+
+
+def _required_named_secret(
+    secret_name: str,
+    *,
+    secret_lookup: Callable[[str], str | None] | None = None,
+) -> str:
+    """Resolve a named platform Secret without exposing its value in errors."""
+
+    name = str(secret_name).strip()
+    if not name:
+        raise ValueError("Secret reference names must be non-empty.")
+    lookup = secret_lookup or get_platform_secret_value
+    value = (lookup(name) or "").strip()
+    if not value:
+        raise LookupError(f"MainSequence Secret {name!r} does not exist or has no value.")
+    return value
+
+
+def _referenced_credential_lookup(
+    *,
+    api_key_secret_name: str,
+    api_secret_secret_name: str,
+    secret_lookup: Callable[[str], str | None] | None = None,
+) -> tuple[str, Callable[[str], str | None]]:
+    """Resolve API credentials and return a lookup compatible with the signed client."""
+
+    api_key = _required_named_secret(api_key_secret_name, secret_lookup=secret_lookup)
+    api_secret = _required_named_secret(api_secret_secret_name, secret_lookup=secret_lookup)
+
+    def lookup(requested_name: str) -> str | None:
+        if requested_name == BINANCE_API_KEY_SECRET_NAME:
+            return api_key
+        if requested_name == BINANCE_API_SECRET_SECRET_NAME or requested_name.startswith(
+            f"{BINANCE_API_SECRET_SECRET_NAME}__"
+        ):
+            return api_secret
+        return None
+
+    return api_key, lookup
+
+
+def plan_binance_account(
+    *,
+    account_family: str,
+    api_key_secret_name: str,
+    api_secret_secret_name: str,
+    secret_lookup: Callable[[str], str | None] | None = None,
+) -> dict[str, Any]:
+    """Validate referenced credentials and return a safe, write-free registration plan."""
+
+    family = normalize_account_family(account_family)
+    api_key, credential_lookup = _referenced_credential_lookup(
+        api_key_secret_name=api_key_secret_name,
+        api_secret_secret_name=api_secret_secret_name,
+        secret_lookup=secret_lookup,
+    )
+    snapshot = read_binance_account(
+        account_family=family,
+        api_key=api_key,
+        secret_lookup=credential_lookup,
+    )
+    return {
+        "allowed": True,
+        "detail": "The Binance credentials are valid and the account can be registered.",
+        "account_family": family,
+        "account_unique_identifier": build_account_unique_identifier(
+            account_family=family,
+            api_key=api_key,
+        ),
+        "balance_count": len(snapshot.balances),
+        "can_trade": snapshot.raw_payload.get("canTrade"),
+        "blockers": [],
+        "warnings": [],
+    }
 
 
 def register_binance_account(
     *,
     account_family: str,
     api_key: str | None = None,
+    api_key_secret_name: str | None = None,
+    api_secret_secret_name: str | None = None,
     account_name: str | None = None,
     is_paper: bool = False,
     secret_lookup: Callable[[str], str | None] | None = None,
@@ -317,9 +397,24 @@ def register_binance_account(
     from ..assets.msm_runtime import create_futures_markets_runtime, create_spot_markets_runtime
 
     family = normalize_account_family(account_family)
-    resolved_api_key = resolve_api_key(api_key, secret_lookup=secret_lookup)
+    if (api_key_secret_name is None) != (api_secret_secret_name is None):
+        raise ValueError(
+            "api_key_secret_name and api_secret_secret_name must be provided together."
+        )
+    credential_lookup = secret_lookup
+    if api_key_secret_name is not None and api_secret_secret_name is not None:
+        resolved_api_key, credential_lookup = _referenced_credential_lookup(
+            api_key_secret_name=api_key_secret_name,
+            api_secret_secret_name=api_secret_secret_name,
+            secret_lookup=secret_lookup,
+        )
+    else:
+        resolved_api_key = resolve_api_key(api_key, secret_lookup=secret_lookup)
     snapshot = read_binance_account(
-        account_family=family, api_key=resolved_api_key, secret_lookup=secret_lookup, now_ms=now_ms
+        account_family=family,
+        api_key=resolved_api_key,
+        secret_lookup=credential_lookup,
+        now_ms=now_ms,
     )
     unique_identifier = build_account_unique_identifier(
         account_family=family, api_key=resolved_api_key
@@ -340,12 +435,22 @@ def register_binance_account(
     operation_context = _markets_operation_context(runtime_ctx)
 
     # (1) get-or-create the account, then upsert the detail row.
-    account = Account.upsert(
-        unique_identifier=unique_identifier,
-        account_name=account_name or unique_identifier,
-        is_paper=is_paper,
-        account_is_active=True,
-    )
+    account_values: dict[str, Any] = {
+        "unique_identifier": unique_identifier,
+        "account_name": account_name or unique_identifier,
+        "is_paper": is_paper,
+        "account_is_active": True,
+    }
+    if api_key_secret_name is not None and api_secret_secret_name is not None:
+        account_values["metadata_json"] = {
+            "provider": "binance",
+            "account_family": family,
+            "credential_references": {
+                "api_key_secret_name": api_key_secret_name,
+                "api_secret_secret_name": api_secret_secret_name,
+            },
+        }
+    account = Account.upsert(**account_values)
     upsert_model(
         operation_context,
         model=detail_model,
@@ -374,11 +479,9 @@ def register_binance_account(
         )
         node = AccountHoldings(config=AccountHoldings.default_config())
         node.set_frame(frame)
-        error_on_last_update, _ = node.run(debug_mode=True, force_update=True)
+        error_on_last_update, _ = node.run()
         if error_on_last_update:
-            raise RuntimeError(
-                f"Account holdings snapshot failed for {unique_identifier!r}."
-            )
+            raise RuntimeError(f"Account holdings snapshot failed for {unique_identifier!r}.")
         holdings_written = len(rows)
 
     return AccountRegistrationResult(
@@ -386,6 +489,8 @@ def register_binance_account(
         account_uid=str(account.uid),
         account_family=family,
         detail_table=detail_model.__metatable_identifier__,
+        holdings_set_uid=str(holdings_set.uid),
+        snapshot_time=when,
         holdings_rows=holdings_written,
     )
 
@@ -435,9 +540,7 @@ def _fetch_registered_identifiers(candidate_identifiers: set[str]) -> set[str]:
         in_filters={"unique_identifier": candidates},
         limit=max(500, len(candidates)),
     )
-    return {
-        Asset.model_validate(row).unique_identifier for row in operation_result_rows(result)
-    }
+    return {Asset.model_validate(row).unique_identifier for row in operation_result_rows(result)}
 
 
 def _ensure_currency_assets_registered(candidate_identifiers: set[str]) -> set[str]:
@@ -544,6 +647,7 @@ __all__ = [
     "AccountRegistrationResult",
     "BinanceAccountSnapshot",
     "binance_asset_to_currency_identifier",
+    "plan_binance_account",
     "read_binance_account",
     "register_binance_account",
     "resolve_api_key",

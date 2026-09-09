@@ -87,6 +87,130 @@ def _serialize_asset_uids(assets_by_unique_identifier: dict[str, Any]) -> dict[s
     }
 
 
+def _prepare_single_asset_registration(
+    request: SingleAssetRegistrationRequest,
+    *,
+    timeout: float | None = None,
+) -> tuple[Any, Any | None, dict[str, Any]]:
+    """Build and resolve one plan exactly once for plan and execution callers."""
+
+    spec = _build_registration_spec(request.asset_class)
+    plan = spec.build_plan(request.symbol)
+    response: dict[str, Any] = {
+        "asset_class": request.asset_class,
+        "symbol": request.symbol,
+        "plan_summary": plan.summary(),
+        "can_register": True,
+        "blockers": [],
+    }
+
+    if request.asset_class == OPTION_ASSET_CLASS:
+        response["resolution_summary"] = {
+            "planned": sum(plan.summary().values()),
+        }
+        return plan, None, response
+
+    if request.asset_class == SPOT_ASSET_CLASS:
+        from ..assets import resolve_binance_spot_registration_plan
+
+        resolution = resolve_binance_spot_registration_plan(plan, timeout=timeout)
+    else:
+        from ..assets import resolve_binance_futures_registration_plan
+
+        resolution = resolve_binance_futures_registration_plan(plan, timeout=timeout)
+
+    conflicts = dict(resolution.conflicting_assets_by_unique_identifier)
+    response.update(
+        resolution_summary=resolution.summary(),
+        can_register=not bool(conflicts),
+        blockers=(
+            ["Conflicting registered assets: " + ", ".join(sorted(conflicts))] if conflicts else []
+        ),
+    )
+    return plan, resolution, response
+
+
+def plan_single_asset_registration(
+    request: SingleAssetRegistrationRequest,
+    *,
+    timeout: float | None = None,
+) -> dict[str, Any]:
+    """Return the provider-neutral plan envelope used by CLI and HTTP adapters."""
+
+    _, _, response = _prepare_single_asset_registration(request, timeout=timeout)
+    return response
+
+
+def execute_single_asset_registration(
+    request: SingleAssetRegistrationRequest,
+    *,
+    timeout: float | None = None,
+) -> dict[str, Any]:
+    """Register one exact Binance symbol and return a stable execution envelope."""
+
+    plan, resolution, plan_result = _prepare_single_asset_registration(
+        request,
+        timeout=timeout,
+    )
+    if not plan_result["can_register"]:
+        raise RuntimeError("; ".join(plan_result["blockers"]))
+
+    if request.asset_class == SPOT_ASSET_CLASS:
+        from ..assets import register_binance_spot_assets
+
+        result = register_binance_spot_assets(
+            plan=plan,
+            attach_pricing_details=request.attach_pricing_details,
+            registration_resolution=resolution,
+            timeout=timeout,
+        )
+        resolved = {**result["currencies"], **result["spot_pairs"]}
+        existing = {**result["existing_currencies"], **result["existing_spot_pairs"]}
+        created = {**result["created_currencies"], **result["created_spot_pairs"]}
+    elif request.asset_class == OPTION_ASSET_CLASS:
+        from ..assets import register_binance_options_assets
+
+        result = register_binance_options_assets(
+            plan=plan,
+            attach_pricing_details=request.attach_pricing_details,
+            timeout=timeout,
+        )
+        resolved = {**result["currencies"], **result["options"]}
+        existing = {**result["existing_currencies"], **result["existing_options"]}
+        created = {**result["created_currencies"], **result["created_options"]}
+    else:
+        from ..assets import register_binance_futures_assets
+
+        result = register_binance_futures_assets(
+            plan,
+            attach_pricing_details=request.attach_pricing_details,
+            registration_resolution=resolution,
+            timeout=timeout,
+        )
+        resolved = {
+            **result["currency_references"],
+            **result["underlying_indexes"],
+            **result["futures"],
+        }
+        existing = {
+            **result["existing_currency_references"],
+            **result["existing_underlying_indexes"],
+            **result["existing_futures"],
+        }
+        created = {
+            **result["created_currency_references"],
+            **result["created_underlying_indexes"],
+            **result["created_futures"],
+        }
+
+    return {
+        **plan_result,
+        "assets_by_unique_identifier": _serialize_asset_uids(resolved),
+        "existing_asset_uids_by_unique_identifier": _serialize_asset_uids(existing),
+        "created_asset_uids_by_unique_identifier": _serialize_asset_uids(created),
+    }
+
+
 def _run_spot_single_asset_registration(
     request: SingleAssetRegistrationRequest,
     *,
@@ -197,18 +321,12 @@ def _run_futures_single_asset_registration(
             "symbol": request.symbol,
             "plan_summary": plan.summary(),
             "existing_counts": {
-                "currency_references": len(
-                    resolution.existing_currency_uids_by_unique_identifier
-                ),
-                "underlying_indexes": len(
-                    resolution.existing_index_uids_by_unique_identifier
-                ),
+                "currency_references": len(resolution.existing_currency_uids_by_unique_identifier),
+                "underlying_indexes": len(resolution.existing_index_uids_by_unique_identifier),
                 "futures": len(resolution.existing_future_uids_by_unique_identifier),
             },
             "to_create_counts": {
-                "currency_references": len(
-                    resolution.missing_currency_unique_identifiers
-                ),
+                "currency_references": len(resolution.missing_currency_unique_identifiers),
                 "underlying_indexes": len(resolution.missing_indexes),
                 "futures": len(resolution.missing_futures),
             },
@@ -241,9 +359,7 @@ def _run_futures_single_asset_registration(
         {
             "asset_class": request.asset_class,
             "symbol": request.symbol,
-            "resolved_currency_references": _serialize_asset_uids(
-                results["currency_references"]
-            ),
+            "resolved_currency_references": _serialize_asset_uids(results["currency_references"]),
             "resolved_underlying_indexes": {
                 unique_identifier: str(index.uid)
                 for unique_identifier, index in results["underlying_indexes"].items()
@@ -311,9 +427,7 @@ def _run_options_single_asset_registration(
             "symbol": request.symbol,
             "resolved_currencies": _serialize_asset_uids(results["currencies"]),
             "resolved_options": _serialize_asset_uids(results["options"]),
-            "existing_currencies": _serialize_asset_uids(
-                results["existing_currencies"]
-            ),
+            "existing_currencies": _serialize_asset_uids(results["existing_currencies"]),
             "existing_options": _serialize_asset_uids(results["existing_options"]),
             "created_currencies": _serialize_asset_uids(results["created_currencies"]),
             "created_options": _serialize_asset_uids(results["created_options"]),
@@ -362,8 +476,10 @@ __all__ = [
     "COINM_FUTURE_ASSET_CLASS",
     "OPTION_ASSET_CLASS",
     "SPOT_ASSET_CLASS",
-    "SingleAssetRegistrationRequest",
     "USDM_DELIVERY_FUTURE_ASSET_CLASS",
     "USDM_FUTURE_ASSET_CLASS",
+    "SingleAssetRegistrationRequest",
+    "execute_single_asset_registration",
+    "plan_single_asset_registration",
     "run_single_asset_registration",
 ]

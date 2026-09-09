@@ -46,7 +46,6 @@ from .prices import resolve_bars_table_uid
 from .valuation import PortfolioValuationResolver, ValuationMappedPortfoliosDataNode
 
 EmitFn = Callable[[str], None]
-_PORTFOLIO_DATA_START = dt.datetime(2017, 1, 1, tzinfo=dt.timezone.utc)
 _PORTFOLIO_CALENDAR_START = dt.date(2018, 1, 1)
 _PORTFOLIO_CALENDAR_END = dt.date(2028, 1, 1)
 
@@ -101,17 +100,6 @@ def normalize_market_cap_portfolio_frequency(frequency_id: str) -> str:
     return normalized
 
 
-def _to_utc_datetime(value: Any) -> dt.datetime | None:
-    if value is None:
-        return None
-    timestamp = pd.Timestamp(value)
-    if timestamp.tzinfo is None:
-        timestamp = timestamp.tz_localize(dt.timezone.utc)
-    else:
-        timestamp = timestamp.tz_convert(dt.timezone.utc)
-    return timestamp.to_pydatetime()
-
-
 def _currency_symbol(asset_unique_identifier: str) -> str:
     symbol = str(asset_unique_identifier).split("__", 1)[0].strip().upper()
     if not symbol:
@@ -144,9 +132,8 @@ def _source_price_asset_identifiers_for_market_cap_assets(
     source_identifiers: list[str] = []
     for asset_identifier in asset_identifiers:
         normalized_identifier = str(asset_identifier)
-        if (
-            _is_spot_pair_identifier(normalized_identifier)
-            or normalized_identifier.endswith(BINANCE_FUTURES_UID_SUFFIX)
+        if _is_spot_pair_identifier(normalized_identifier) or normalized_identifier.endswith(
+            BINANCE_FUTURES_UID_SUFFIX
         ):
             source_identifiers.append(normalized_identifier)
             continue
@@ -253,9 +240,7 @@ def _market_cap_signal_asset_scope(
     return [
         MarketCapSignalAsset(
             asset_identifier=binding.unique_identifier,
-            spot_reference_asset_unique_identifier=(
-                binding.spot_reference_asset_unique_identifier
-            ),
+            spot_reference_asset_unique_identifier=(binding.spot_reference_asset_unique_identifier),
         )
         for binding in bindings
     ]
@@ -292,9 +277,7 @@ def _run_result_frame(result: Any) -> pd.DataFrame | None:
 
 def _raise_if_run_failed(result: Any, label: str) -> None:
     if _run_result_failed(result):
-        raise RuntimeError(
-            f"{label} DataNode update failed. See SDK logs above for details."
-        )
+        raise RuntimeError(f"{label} DataNode update failed. See SDK logs above for details.")
 
 
 def _frame_summary(frame: pd.DataFrame | None) -> str:
@@ -311,113 +294,6 @@ def _frame_summary(frame: pd.DataFrame | None) -> str:
         time_index = frame.index.get_level_values("time_index")
         parts.append(f"{time_index.min()} -> {time_index.max()}")
     return ", ".join(parts)
-
-
-def _frame_max_time_index(frame: pd.DataFrame | None) -> dt.datetime | None:
-    if frame is None or frame.empty or "time_index" not in frame.index.names:
-        return None
-    return _to_utc_datetime(frame.index.get_level_values("time_index").max())
-
-
-def _node_update_statistics_for_identity(
-    node: Any,
-    identity_value: str,
-) -> dt.datetime | None:
-    stats = getattr(node, "update_statistics", None)
-    if stats is None:
-        manager = getattr(node, "local_persist_manager", None)
-        if manager is not None and hasattr(manager, "get_update_statistics_for_table"):
-            try:
-                stats = manager.get_update_statistics_for_table()
-            except Exception as exc:
-                if exc.__class__.__name__ != "DoesNotExist":
-                    raise
-                return None
-        elif hasattr(node, "get_update_statistics"):
-            try:
-                stats = node.get_update_statistics()
-            except Exception as exc:
-                if exc.__class__.__name__ != "DoesNotExist":
-                    raise
-                return None
-    if stats is None:
-        return None
-
-    identity_getter = getattr(stats, "get_last_update_for_identity", None)
-    if callable(identity_getter):
-        return _to_utc_datetime(identity_getter(identity_value))
-
-    progress = getattr(stats, "index_progress", None) or {}
-    progress_value = progress.get(identity_value)
-    if isinstance(progress_value, Mapping):
-        return _to_utc_datetime(
-            progress_value.get("max") or progress_value.get("time_index")
-        )
-    if progress_value is not None:
-        return _to_utc_datetime(progress_value)
-
-    return None
-
-
-def _assert_portfolio_graph_window_is_valid(
-    *,
-    portfolio_values_node: Any,
-    portfolio_identifier: str,
-    available_source_bars: pd.DataFrame,
-    available_market_cap: pd.DataFrame,
-    emit: EmitFn | None,
-) -> None:
-    source_bars_end = _frame_max_time_index(available_source_bars)
-    market_cap_end = _frame_max_time_index(available_market_cap)
-    if source_bars_end is None or market_cap_end is None:
-        raise RuntimeError(
-            "Cannot run the portfolio graph because upstream date coverage could not be "
-            f"resolved: source_bars_end={source_bars_end}, market_cap_end={market_cap_end}."
-        )
-
-    upstream_end = min(source_bars_end, market_cap_end)
-    existing_portfolio_end = _node_update_statistics_for_identity(
-        portfolio_values_node,
-        portfolio_identifier,
-    )
-    _emit(
-        emit,
-        "portfolio graph date preflight: "
-        f"source bars through {source_bars_end}, "
-        f"market cap through {market_cap_end}, "
-        f"existing portfolio {portfolio_identifier} through {existing_portfolio_end}",
-    )
-    if existing_portfolio_end is not None and existing_portfolio_end > upstream_end:
-        _emit(
-            emit,
-            "portfolio graph date preflight: existing portfolio values are already "
-            f"updated through {existing_portfolio_end} for {portfolio_identifier}, "
-            f"while upstream source data is available through {upstream_end}; "
-            "ms-markets should treat this as a no-op update window.",
-        )
-
-
-def _read_available_frame(node: Any, asset_identifiers: Sequence[str]) -> pd.DataFrame:
-    frame = node.get_df_between_dates(
-        start_date=_PORTFOLIO_DATA_START,
-        great_or_equal=True,
-        dimension_filters={ASSET_IDENTIFIER_DIMENSION: list(asset_identifiers)},
-    )
-    if frame is None:
-        return pd.DataFrame()
-    return frame
-
-
-def _read_source_bars_frame(
-    bars_table_uid: str,
-    asset_identifiers: Sequence[str],
-) -> pd.DataFrame:
-    from mainsequence.meta_tables import TimeIndexTableRef
-
-    return _read_available_frame(
-        TimeIndexTableRef.from_uid(bars_table_uid),
-        asset_identifiers,
-    )
 
 
 def _ensure_portfolio_calendar(emit: EmitFn | None = None) -> Any:
@@ -441,15 +317,14 @@ def _attach_market_cap_source(signal: Any, market_cap_node: Any) -> Any:
     return signal
 
 
-def _run_source_bars_update(
+def _build_source_bars_node(
     *,
-    asset_category_unique_identifier: str,
     asset_identifiers: Sequence[str],
     frequency_id: str,
     namespace: str | None,
     emit: EmitFn | None,
 ) -> Any:
-    """Run the real Binance trade-time bar producer before consumers read its table by UID."""
+    """Build the shared Binance bar dependency used by both portfolio graph branches."""
 
     from ..assets.msm_runtime import attach_bars_runtime
     from ..data_nodes.binance_bars_storage import trade_time_bars_storage
@@ -476,14 +351,7 @@ def _run_source_bars_update(
         emit,
         f"source bars scope resolved: {len(assets):,} assets for {frequency_id} trade-time bars",
     )
-    _emit(emit, "running source bars update ...")
-    result = node.run(debug_mode=True, force_update=True)
-    _raise_if_run_failed(result, f"Binance {frequency_id} trade bars")
-    _emit(
-        emit,
-        f"source bars update completed: {_frame_summary(_run_result_frame(result))}",
-    )
-    return result
+    return node
 
 
 class _ProjectPortfolioResolver:
@@ -544,6 +412,7 @@ def build_market_cap_portfolio(
         PortfolioConfiguration,
         PortfolioExecutionConfiguration,
         PortfolioMarketsConfig,
+        ValuationAlignmentPolicy,
     )
     from msm_portfolios.contrib.prices.data_nodes import (
         InterpolatedPrices,
@@ -603,8 +472,7 @@ def build_market_cap_portfolio(
         )
 
     # 2. Price source (our bars) + return-anchored market-cap series ------------------------------
-    _run_source_bars_update(
-        asset_category_unique_identifier=asset_category_unique_identifier,
+    source_bars_node = _build_source_bars_node(
         asset_identifiers=source_price_asset_identifiers,
         frequency_id=frequency_id,
         namespace=namespace,
@@ -612,57 +480,19 @@ def build_market_cap_portfolio(
     )
     bars_table_uid = resolve_bars_table_uid(frequency_id)
     _emit(emit, f"source bars table uid: {bars_table_uid}")
-    available_source_bars = _read_source_bars_frame(
-        bars_table_uid,
-        source_price_asset_identifiers,
-    )
-    if available_source_bars.empty:
-        raise RuntimeError(
-            f"Source {frequency_id!r} Binance trade bars are empty after the explicit "
-            f"price update for {asset_category_unique_identifier!r}. The portfolio workflow "
-            "is stopped before publishing market cap."
-        )
-    _emit(emit, f"source bars available: {_frame_summary(available_source_bars)}")
 
     market_cap_node = BinanceMarketCap(
-        bars_table_uid=bars_table_uid,
+        source_price_instance=source_bars_node,
         asset_identifiers=portfolio_market_cap_bindings,
         supply_map=supply_map,
         namespace=namespace,
     )
-    _emit(emit, "publishing return-anchored market-cap series ...")
-    market_cap_result = market_cap_node.run(
-        debug_mode=True, update_tree=False, force_update=True
-    )
-    _raise_if_run_failed(market_cap_result, "Binance market-cap")
-    market_cap_run_frame = _run_result_frame(market_cap_result)
-    _emit(emit, f"market-cap run produced: {_frame_summary(market_cap_run_frame)}")
-    if market_cap_run_frame is not None and market_cap_run_frame.empty:
-        raise RuntimeError(
-            "BinanceMarketCap.run(...) returned an empty frame after the source bars "
-            "were explicitly updated. The portfolio workflow is stopped before entering "
-            "the ms-markets signal/NAV graph."
-        )
-    available_market_cap = _read_available_frame(
-        market_cap_node,
-        market_cap_asset_identifiers,
-    )
-    if available_market_cap.empty:
-        raise RuntimeError(
-            "Market-cap series is empty after explicitly updating the source bars. "
-            f"Check that {frequency_id!r} Binance trade bars exist for "
-            f"{asset_category_unique_identifier!r}; the portfolio workflow is stopped before "
-            "entering the ms-markets signal/NAV graph."
-        )
-    _emit(emit, f"market-cap series available: {_frame_summary(available_market_cap)}")
 
     # 3. ms-markets config: assets + prices + market-cap signal + rebalance -----------------------
     _emit(emit, "configuring MarketCap signal and immediate rebalance strategy ...")
     price_asset_scope = _interpolated_price_asset_scope(source_price_asset_identifiers)
     signal_asset_scope = _market_cap_signal_asset_scope(portfolio_market_cap_bindings)
-    valuation_resolver = PortfolioValuationResolver.from_bindings(
-        portfolio_market_cap_bindings
-    )
+    valuation_resolver = PortfolioValuationResolver.from_bindings(portfolio_market_cap_bindings)
     _emit(
         emit,
         "portfolio scopes resolved: "
@@ -674,12 +504,10 @@ def build_market_cap_portfolio(
 
     source_meta_table = TimeIndexMetaTable.get(uid=bars_table_uid)
     source_cadence = source_cadence_from_meta_table(source_meta_table)
-    interpolated_storage, interpolated_meta_table = (
-        assert_interpolated_prices_storage_registered(
-            source_time_index_meta_table_uid=bars_table_uid,
-            source_cadence=source_cadence,
-            upsample_frequency_id=frequency_id,
-        )
+    interpolated_storage, interpolated_meta_table = assert_interpolated_prices_storage_registered(
+        source_time_index_meta_table_uid=bars_table_uid,
+        source_cadence=source_cadence,
+        upsample_frequency_id=frequency_id,
     )
     _emit(
         emit,
@@ -692,7 +520,7 @@ def build_market_cap_portfolio(
             asset_list=price_asset_scope,
             upsample_frequency_id=frequency_id,
             intraday_bar_interpolation_rule="ffill",
-            source_time_index_meta_table_uid=bars_table_uid,
+            source_price_instance=source_bars_node,
         ),
         hash_namespace=namespace,
     )
@@ -709,16 +537,14 @@ def build_market_cap_portfolio(
         namespace=namespace,
     )
     _attach_market_cap_source(signal, market_cap_node)
-    rebalancer = ImmediateSignal(calendar_key=PORTFOLIO_CALENDAR_IDENTIFIER)
+    rebalancer = ImmediateSignal()
 
     portfolio_configuration = PortfolioConfiguration(
         portfolio_build_configuration=PortfolioBuildConfiguration(
             valuation_source_instance=interpolated_prices_node,
             valuation_column="close",
-            portfolio_prices_frequency=frequency_id,
-            execution_configuration=PortfolioExecutionConfiguration(
-                commission_fee=commission_fee
-            ),
+            valuation_alignment_policy=ValuationAlignmentPolicy(),
+            execution_configuration=PortfolioExecutionConfiguration(commission_fee=commission_fee),
             backtesting_weights_configuration=BacktestingWeightsConfig(
                 signal_weights_instance=signal,
                 rebalance_strategy_instance=rebalancer,
@@ -738,9 +564,7 @@ def build_market_cap_portfolio(
         description="Portfolio index.",
     )
     published_index = Index.upsert(
-        unique_identifier=build_published_index_unique_identifier(
-            asset_category_unique_identifier
-        ),
+        unique_identifier=build_published_index_unique_identifier(asset_category_unique_identifier),
         index_type=PORTFOLIO_INDEX_TYPE,
         display_name=f"Market-cap index — {asset_category_unique_identifier}",
     )
@@ -753,27 +577,19 @@ def build_market_cap_portfolio(
         published_index_uid=published_index.uid,
     )
 
-    portfolio_values_node = ValuationMappedPortfoliosDataNode(
-        namespace=namespace
-    ).set_portfolio_configuration(
-        portfolio_configuration,
-        portfolio_resolver=_ProjectPortfolioResolver(
-            portfolio=portfolio
-        ),
-        portfolio_description=f"Return-anchored market-cap portfolio for {asset_category_unique_identifier}.",
-    ).set_valuation_resolver(
-        valuation_resolver
-    )
-    _assert_portfolio_graph_window_is_valid(
-        portfolio_values_node=portfolio_values_node,
-        portfolio_identifier=portfolio_unique_identifier,
-        available_source_bars=available_source_bars,
-        available_market_cap=available_market_cap,
-        emit=emit,
+    portfolio_values_node = (
+        ValuationMappedPortfoliosDataNode(namespace=namespace)
+        .set_portfolio_configuration(
+            portfolio_configuration,
+            portfolio_resolver=_ProjectPortfolioResolver(portfolio=portfolio),
+            portfolio_description=f"Return-anchored market-cap portfolio for {asset_category_unique_identifier}.",
+        )
+        .set_valuation_resolver(valuation_resolver)
     )
     _emit(emit, "running ms-markets portfolio values DataNode graph ...")
     portfolio_result = portfolio_values_node.run(
-        debug_mode=True, update_tree=True, force_update=True
+        update_tree=True,
+        update_pointers=True,
     )
     _raise_if_run_failed(portfolio_result, "Portfolio values")
     registered_portfolio = portfolio_result["portfolio"]

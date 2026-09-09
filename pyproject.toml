@@ -4,15 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "binance-connectors"
-version = "0.1.22"
+version = "0.1.23"
 readme = "README.md"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "boto3>=1.42.78",
+    "fastapi>=0.135.3",
     "mainsequence>=8.1.8",
     "ms-markets[portfolios]>=1.0.13",
     "pip>=26.0.1",
     "setuptools>=82.0.1",
+    "uvicorn>=0.44.0",
 ]
 
 [project.optional-dependencies]
@@ -30,12 +32,12 @@ run-bars-datanode = "src.cli.run_bars_datanode_entry:main"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["src*", "agents*"]
+include = ["src*", "api*", "agents*"]
 
 [tool.ruff]
 line-length = 100                 # Max line length for Ruff/Black.
 target-version = "py313"          # Match the supported project runtime.
-src = ["src", "agents"]
+src = ["src", "api", "agents"]
 extend-exclude = [                # Extra paths to ignore.
   "build", "dist", ".venv", ".tox", ".mypy_cache", ".ruff_cache"
 ]
@@ -86,6 +88,7 @@ known-first-party = ["mainsequence","src","agents"]
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.12.0",
     "pytest>=9.1.1",
     "ruff>=0.16.5",
 ]

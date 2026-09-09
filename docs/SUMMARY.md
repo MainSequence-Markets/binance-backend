@@ -9,6 +9,7 @@
   - [Markets](assets/markets.md)
   - [Instruments](assets/instruments.md)
 - [Accounts](accounts/index.md)
+- [Capability API](api.md)
 - [DataNodes](data_nodes/index.md)
 - Portfolios
   - [Overview](portfolios/index.md)
@@ -30,3 +31,4 @@
   - [ADR 0007: Binance Account Registration And Holdings Snapshots](adr/0007-binance-account-registration-and-holdings.md)
   - [ADR 0008: Market-Cap Portfolios From Binance Asset Categories](adr/0008-market-cap-portfolios-from-asset-categories.md)
   - [ADR 0009: Portfolio Quote Valuation Asset Configuration](adr/0009-portfolio-quote-valuation-asset-configuration.md)
+  - [ADR 0010: ms-markets 1.0.13 And Capability API](adr/0010-ms-markets-1-0-13-and-capability-api.md)

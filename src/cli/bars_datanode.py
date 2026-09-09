@@ -25,7 +25,6 @@ class OhlcBarsDatanodeRunRequest:
     asset_category_unique_identifier: str | None = None
     tickers: tuple[str, ...] = ()
     asset_class: str | None = None
-    force_update: bool = True
 
 
 def _load_repo_env() -> None:
@@ -140,9 +139,7 @@ def _resolve_usdm_futures_assets_for_tickers(
         resolve_registered_futures_assets_by_unique_identifier,
     )
 
-    normalized_symbols = [
-        _normalize_ticker_selector(ticker).replace("/", "") for ticker in tickers
-    ]
+    normalized_symbols = [_normalize_ticker_selector(ticker).replace("/", "") for ticker in tickers]
     characteristics_by_symbol = load_binance_asset_characteristics_by_binance_symbol(
         binance_symbols=normalized_symbols,
         asset_family=BINANCE_USDM_FUTURES_ASSET_FAMILY,
@@ -155,18 +152,12 @@ def _resolve_usdm_futures_assets_for_tickers(
     ]
     if missing_symbols:
         raise ValueError(
-            "No registered Binance usdm-future asset matched Binance symbols: "
-            f"{missing_symbols!r}."
+            f"No registered Binance usdm-future asset matched Binance symbols: {missing_symbols!r}."
         )
 
-    ordered_characteristics = [
-        characteristics_by_symbol[symbol] for symbol in normalized_symbols
-    ]
+    ordered_characteristics = [characteristics_by_symbol[symbol] for symbol in normalized_symbols]
     assets_by_unique_identifier = resolve_registered_futures_assets_by_unique_identifier(
-        [
-            characteristics.asset_unique_identifier
-            for characteristics in ordered_characteristics
-        ]
+        [characteristics.asset_unique_identifier for characteristics in ordered_characteristics]
     )
     assets: list[Any] = []
     for characteristics in ordered_characteristics:
@@ -193,16 +184,11 @@ def _build_assets_summary(assets: list[Any]) -> dict[str, Any]:
     def identifier(asset: Any) -> str:
         if isinstance(asset, str):
             return asset
-        return str(
-            getattr(asset, "asset_identifier", None)
-            or getattr(asset, "unique_identifier")
-        )
+        return str(getattr(asset, "asset_identifier", None) or getattr(asset, "unique_identifier"))
 
     return {
         "resolved_asset_unique_identifiers": [identifier(asset) for asset in assets],
-        "resolved_asset_ids": {
-            identifier(asset): getattr(asset, "id", None) for asset in assets
-        },
+        "resolved_asset_ids": {identifier(asset): getattr(asset, "id", None) for asset in assets},
         "resolved_asset_uids": {
             identifier(asset): str(getattr(asset, "uid", ""))
             if getattr(asset, "uid", None) is not None
@@ -210,8 +196,7 @@ def _build_assets_summary(assets: list[Any]) -> dict[str, Any]:
             for asset in assets
         },
         "resolved_tickers": [
-            identifier(asset).split("__", maxsplit=1)[0].replace("/", "")
-            for asset in assets
+            identifier(asset).split("__", maxsplit=1)[0].replace("/", "") for asset in assets
         ],
     }
 
@@ -291,7 +276,7 @@ def run_ohlc_bars_datanode(
     emit(f"DataNode storage table: {node.output_table.__table__.fullname}")
     emit(f"DataNode update_hash: {node.update_hash}")
     emit("Running DataNode update...")
-    result = node.run(debug_mode=True, force_update=request.force_update)
+    result = node.run()
     emit(f"Run completed with result type: {type(result).__name__}")
     emit(str(result))
 

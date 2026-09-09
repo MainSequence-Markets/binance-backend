@@ -42,7 +42,7 @@ including the two account detail tables — are registered by the **SDK migratio
 runtime. Runtime only *attaches*. Before any `account register` run, migrate:
 
 ```bash
-mainsequence migrations upgrade head --provider src.migrations:migration
+mainsequence migrations upgrade --provider src.migrations:migration head
 ```
 
 If the tables are not migrated, registration fails with `CatalogBootstrapError` and the same guidance.
@@ -68,6 +68,11 @@ variable, never a CLI flag, never logged, never stored in a MetaTable or `raw_ac
 2. the `BINANCE_API_SECRET` MainSequence secret (shared).
 
 The API key is only fingerprinted for identity; it is never stored raw.
+
+The HTTP API uses the stricter Secret-reference contract. Its account registration request accepts
+`api_key_secret_name` and `api_secret_secret_name`, resolves both values inside the provider service,
+and stores only those names in `Account.metadata_json` so later refresh/capture actions can resolve
+the same credentials. Raw credential fields are rejected by the API schema.
 
 ```bash
 # Create the secrets once in the platform store:

@@ -25,6 +25,10 @@ mainsequence code-repository refresh-token --path .
 
 Those checks confirm the selected project context and refresh the local token before backend operations.
 
+As of 2026-09-09, the repository migration chain is live at revision `0005 (head)` in the resolved
+CodeRepository environment. Revision `0005` is the dynamic interpolation storage bound to the active
+daily bars MetaTable UID, and the complete API runtime model union attaches successfully.
+
 For any Python process that imports `src.data_nodes`, make sure the MainSequence auth environment is present as well. The current SDK bootstraps project and auth context during import, so a plain import without the required token variables fails before a DataNode can be instantiated.
 
 ## Managed Bars Job
@@ -65,8 +69,8 @@ The canonical top-N asset registration entrypoint is:
 ./.venv/bin/binance-connectors register-asset --asset-class usdm-delivery-future --symbol BTCUSDT_260626
 ./.venv/bin/binance-connectors register-asset --asset-class coinm-future --symbol BTCUSD_PERP
 ./.venv/bin/binance-connectors run-bars-datanode ohlc --frequency-id 1d --asset-class spot --ticker BTC/USDT
-./.venv/bin/binance-connectors run-bars-datanode ohlc --frequency-id 1d --asset-class spot --ticker BTC/USDT
 ./.venv/bin/binance-connectors run-bars-datanode ohlc --frequency-id 1d --asset-class usdm-future --ticker BTC/USDT
+./.venv/bin/binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d
 ./.venv/bin/python scripts/sync_binance_raw_files.py --data-kind trades --destination-root s3://your-raw-mirror
 ./.venv/bin/python scripts/sync_binance_raw_files.py --asset-class spot --data-kind trades --symbols BTCUSDT ETHUSDT --start-date 2024-01-01 --end-date 2024-03-31
 ./.venv/bin/python scripts/register_single_option.py --symbol BTC-260327-100000-C
@@ -104,7 +108,8 @@ To refresh the market-cap state artifact from Binance before registration:
 - `--frequency-id` is hashed configuration for the OHLC DataNode.
 - `--asset-category` or `--ticker` are runtime scope selectors. Exactly one must be provided.
 - When `--ticker` is used, `--asset-class` is required so the CLI can resolve the registered Binance spot or USD-M perpetual asset without ambiguity.
-- The current `ohlc` command is backed by `BinanceTradeTimeBarsNode` and runs one update cycle with `debug_mode=True`.
+- The current `ohlc` command is backed by `BinanceTradeTimeBarsNode` and calls the current SDK
+  `TimeIndexTableUpdater.run()` contract. Incremental update state determines the required range.
 - Verify created assets or updates through the MainSequence CLI instead of assuming success.
 - Use isolated namespaces first for future DataNode work.
 - Keep explicit records of the exact command and outcome when a validation fails.

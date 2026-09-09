@@ -9,3 +9,4 @@
 - [ADR 0007: Binance Account Registration And Holdings Snapshots](0007-binance-account-registration-and-holdings.md)
 - [ADR 0008: Market-Cap Portfolios From Binance Asset Categories](0008-market-cap-portfolios-from-asset-categories.md)
 - [ADR 0009: Portfolio Quote Valuation Asset Configuration](0009-portfolio-quote-valuation-asset-configuration.md)
+- [ADR 0010: Adopt ms-markets 1.0.13 And The Capability API](0010-ms-markets-1-0-13-and-capability-api.md)

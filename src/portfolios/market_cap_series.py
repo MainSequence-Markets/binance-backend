@@ -54,9 +54,7 @@ def binance_market_cap_asset_identifier(asset_identifier: str) -> str:
 
     base = value.split("__", 1)[0].split("/", 1)[0]
     if not base:
-        raise ValueError(
-            f"Cannot derive market-cap asset identifier from {asset_identifier!r}."
-        )
+        raise ValueError(f"Cannot derive market-cap asset identifier from {asset_identifier!r}.")
     return build_currency_unique_identifier(base)
 
 
@@ -70,15 +68,11 @@ def _source_asset_identifier(asset: object) -> str:
     if isinstance(asset, str):
         return asset
 
-    value = (
-        _scope_field(asset, ASSET_IDENTIFIER_DIMENSION)
-        or _scope_field(asset, "asset_identifier")
-        or _scope_field(asset, "unique_identifier")
-    )
+    value = _scope_field(asset, ASSET_IDENTIFIER_DIMENSION)
     if not isinstance(value, str) or not value.strip():
         raise TypeError(
             "BinanceMarketCap asset scope items must be strings or expose "
-            f"{ASSET_IDENTIFIER_DIMENSION!r}/'asset_identifier'."
+            f"the canonical {ASSET_IDENTIFIER_DIMENSION!r} field."
         )
     return value
 
@@ -94,8 +88,7 @@ def _market_cap_reference_identifier(asset: object) -> str:
     )
     if not isinstance(value, str) or not value.strip():
         raise TypeError(
-            "BinanceMarketCap asset scope items must expose a market-cap base "
-            "asset reference."
+            "BinanceMarketCap asset scope items must expose a market-cap base asset reference."
         )
     return value
 
@@ -320,9 +313,7 @@ class BinanceMarketCap(AssetIndexedDataNode):
         out["price"] = bars["close"].to_numpy()
         out["volume"] = bars["volume"].to_numpy()
         supply = market_cap_asset_level.map(self._supply_map)
-        out["market_cap"] = (
-            bars["close"].to_numpy() * supply.to_numpy(dtype="float64")
-        )
+        out["market_cap"] = bars["close"].to_numpy() * supply.to_numpy(dtype="float64")
         out = out.dropna(subset=["market_cap"])  # assets with no known supply are skipped
         out.index = _ensure_time_index_utc_ns(out.index)
         index_names = list(out.index.names)

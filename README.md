@@ -29,6 +29,7 @@ Project documentation lives under `docs/`:
 - `docs/assets/markets.md`: Binance asset identity rules and the current split between migrated ms-markets paths and legacy options
 - `docs/assets/instruments.md`: pricing configuration details
 - `docs/accounts/index.md`: Binance account registration and holdings snapshots
+- `docs/api.md`: Alpaca-compatible capability API, credential boundary, and local serving
 - `docs/data_nodes/index.md`: current DataNode implementation, supported asset metadata, and raw-file mirror workflow
 - `docs/portfolios/index.md`: market-cap portfolio workflow and portfolio task notes
 - `docs/operations/index.md`: local setup and validation workflow
@@ -60,6 +61,7 @@ The repository now tracks a commit-safe `.env.example` with placeholders for Mai
 - Asset-category workflows: `src/categories/`
 - Packaged CLI entrypoints: `src/cli/`
 - Registration workflows: `src/registration/`
+- FastAPI capability surface: `api/app/`
 - CLI-only bars runner: `src/cli/bars_datanode.py`
 - Binance bar DataNodes: `src/data_nodes/binance_bars.py`
 - Binance bar StorageTables (storage-first schema): `src/data_nodes/binance_bars_storage.py`

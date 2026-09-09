@@ -14,6 +14,7 @@ This repository is a MainSequence project for modeling Binance market identities
 - A Binance bar DataNode module for spot pairs and USD-M perpetuals
 - Binance account registration with holdings snapshots
 - Market-cap portfolios built from asset categories (ms-markets portfolio engine)
+- A FastAPI capability surface for project state, assets, accounts, and holdings
 - A command-line interface for all of the above (see CLI Reference)
 
 ## What Does Not Exist Yet
@@ -31,6 +32,7 @@ This repository is a MainSequence project for modeling Binance market identities
 - [Markets](assets/markets.md)
 - [Instruments](assets/instruments.md)
 - [Accounts](accounts/index.md)
+- [Capability API](api.md)
 - [DataNodes](data_nodes/index.md)
 - [Portfolios](portfolios/index.md)
 - [CLI Reference](operations/cli.md)

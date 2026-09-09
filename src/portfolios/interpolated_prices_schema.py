@@ -9,9 +9,7 @@ from typing import Any
 from .config import DEFAULT_PORTFOLIO_FREQUENCY_ID
 
 PRICE_INTERPOLATION_RULE = "ffill"
-DYNAMIC_SOURCE_TIME_INDEX_META_TABLE_UID_ENV = (
-    "BINANCE_PORTFOLIO_SOURCE_TIME_INDEX_META_TABLE_UID"
-)
+DYNAMIC_SOURCE_TIME_INDEX_META_TABLE_UID_ENV = "BINANCE_PORTFOLIO_SOURCE_TIME_INDEX_META_TABLE_UID"
 DYNAMIC_SOURCE_CADENCE_ENV = "BINANCE_PORTFOLIO_SOURCE_CADENCE"
 DYNAMIC_UPSAMPLE_FREQUENCY_ENV = "BINANCE_PORTFOLIO_UPSAMPLE_FREQUENCY"
 DYNAMIC_INTERPOLATION_RULE_ENV = "BINANCE_PORTFOLIO_INTERPOLATION_RULE"
@@ -117,9 +115,7 @@ def dynamic_provider_env(
     """Return the environment used by the dynamic migration provider."""
 
     return {
-        DYNAMIC_SOURCE_TIME_INDEX_META_TABLE_UID_ENV: str(
-            source_time_index_meta_table_uid
-        ),
+        DYNAMIC_SOURCE_TIME_INDEX_META_TABLE_UID_ENV: str(source_time_index_meta_table_uid),
         DYNAMIC_SOURCE_CADENCE_ENV: str(source_cadence),
         DYNAMIC_UPSAMPLE_FREQUENCY_ENV: str(upsample_frequency_id),
         DYNAMIC_INTERPOLATION_RULE_ENV: str(intraday_bar_interpolation_rule),
@@ -129,17 +125,15 @@ def dynamic_provider_env(
 def dynamic_storage_from_env() -> type[Any]:
     """Build the dynamic interpolation storage class for Alembic autogenerate."""
 
-    source_time_index_meta_table_uid = os.environ.get(
-        DYNAMIC_SOURCE_TIME_INDEX_META_TABLE_UID_ENV
-    )
+    source_time_index_meta_table_uid = os.environ.get(DYNAMIC_SOURCE_TIME_INDEX_META_TABLE_UID_ENV)
     source_cadence = os.environ.get(DYNAMIC_SOURCE_CADENCE_ENV)
     if source_time_index_meta_table_uid in (None, "") or source_cadence in (None, ""):
         raise RuntimeError(
             "Dynamic portfolio interpolation migration provider requires "
             f"{DYNAMIC_SOURCE_TIME_INDEX_META_TABLE_UID_ENV} and "
             f"{DYNAMIC_SOURCE_CADENCE_ENV}. Run "
-            "examples/full_account_portfolio_workflow.py without --skip-setup, or "
-            "run its setup step before invoking the provider directly."
+            "`binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d`, or "
+            "run the full account portfolio example without --skip-setup."
         )
 
     return configured_binance_interpolated_prices_storage(
@@ -211,9 +205,8 @@ def assert_interpolated_prices_storage_registered(
         raise RuntimeError(
             "Configured interpolated price storage is missing: "
             f"{storage_table.__table__.name}. Run "
-            "python examples/full_account_portfolio_workflow.py without --skip-setup "
-            "before running the portfolio workflow, or apply the dynamic migration provider "
-            f"{DYNAMIC_MIGRATION_PROVIDER} with the source table environment variables."
+            "`binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d` "
+            "before running the portfolio workflow."
         )
 
     bind = getattr(storage_table, "_bind_meta_table", None)
