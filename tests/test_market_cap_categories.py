@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
 import unittest
 import uuid
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from src.categories.market_cap import (

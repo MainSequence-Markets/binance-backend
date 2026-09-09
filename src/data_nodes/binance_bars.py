@@ -17,7 +17,7 @@ from msm.data_nodes import (
     AssetIndexedDataNodeConfiguration,
 )
 from msm.data_nodes.assets import MarketAssetScopeItem
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from ..assets.binance_asset_characteristics import (
     BinanceAssetCharacteristics,
@@ -28,28 +28,6 @@ from ..assets.binance_asset_characteristics import (
 from ..assets.binance_spot_scope import (
     looks_like_binance_spot_category_unique_identifier,
     resolve_spot_assets_from_category_unique_identifier,
-)
-from .binance_bars_support import (
-    BinanceAssetBinding,
-    DEFAULT_TRADE_BATCH_UPDATE_DAYS,
-    KLINE_BATCH_UPDATE_DAYS,
-    LAST_AVAILABLE_DAYS,
-    _InformationBarState,
-    _accumulate_time_bar_rows_from_zip,
-    _build_information_bars_from_zip,
-    _build_time_bar_frame_from_agg,
-    _build_kline_frame_from_zip,
-    _env_int,
-    _filter_frame_to_requested_range,
-    _range_window,
-    _request_json_payload,
-    _spot_status_map,
-    _usdm_perpetual_status_map,
-)
-from .binance_bars_storage import (
-    BinanceTradeImbalanceBarsStorage,
-    kline_bars_storage,
-    trade_time_bars_storage,
 )
 from ..binance_raw_locations import (
     SPOT_SOURCE_KIND,
@@ -76,6 +54,28 @@ from ..settings import (
     BINANCE_VENUE,
     PERPETUAL_CONTRACT_TYPE,
 )
+from .binance_bars_storage import (
+    BinanceTradeImbalanceBarsStorage,
+    kline_bars_storage,
+    trade_time_bars_storage,
+)
+from .binance_bars_support import (
+    DEFAULT_TRADE_BATCH_UPDATE_DAYS,
+    KLINE_BATCH_UPDATE_DAYS,
+    LAST_AVAILABLE_DAYS,
+    BinanceAssetBinding,
+    _accumulate_time_bar_rows_from_zip,
+    _build_information_bars_from_zip,
+    _build_kline_frame_from_zip,
+    _build_time_bar_frame_from_agg,
+    _env_int,
+    _filter_frame_to_requested_range,
+    _InformationBarState,
+    _range_window,
+    _request_json_payload,
+    _spot_status_map,
+    _usdm_perpetual_status_map,
+)
 
 UTC = dt.timezone.utc
 MS_MARKETS_SPOT_ASSET_TYPE = "currency_spot"
@@ -91,8 +91,33 @@ class BinanceBarsBaseConfig(AssetIndexedDataNodeConfiguration):
     asset_category_unique_identifier: str | None = Field(
         default=None,
         description="Optional AssetCategory unique_identifier used to resolve the updater universe.",
-        json_schema_extra={"update_only": True},
     )
+
+    @field_validator("asset_list", mode="before")
+    @classmethod
+    def normalize_asset_scope(cls, value):
+        """Normalize SDK/API Asset rows to the SDK-8 asset scope contract."""
+
+        if value is None:
+            return None
+
+        identifiers: list[str] = []
+        for asset in value:
+            if isinstance(asset, str):
+                identifier = asset
+            elif isinstance(asset, Mapping):
+                identifier = asset.get("asset_identifier") or asset.get("unique_identifier")
+            else:
+                identifier = getattr(asset, "asset_identifier", None) or getattr(
+                    asset, "unique_identifier", None
+                )
+            if not isinstance(identifier, str) or not identifier.strip():
+                raise TypeError(
+                    "Binance bar asset scopes require strings or Asset rows with a "
+                    "non-empty asset_identifier/unique_identifier."
+                )
+            identifiers.append(identifier.strip())
+        return identifiers
 
 
 class BinanceKlineBarsConfig(BinanceBarsBaseConfig):
@@ -273,7 +298,7 @@ class BaseBinanceBarsNode(AssetIndexedDataNode):
         self,
         unique_identifier: str,
     ) -> BinanceAssetCharacteristics | None:
-        cached = self._characteristics_by_unique_identifier
+        cached = getattr(self, "_characteristics_by_unique_identifier", None)
         if cached is None:
             lookup = load_binance_asset_characteristics_lookup(
                 asset_unique_identifiers=[unique_identifier],
@@ -292,7 +317,8 @@ class BaseBinanceBarsNode(AssetIndexedDataNode):
             spot_assets = resolve_spot_assets_from_category_unique_identifier(
                 asset_category_unique_identifier,
             )
-            return self.validate_asset_list(spot_assets, allow_empty=True) or []
+            spot_identifiers = [str(asset.unique_identifier) for asset in spot_assets]
+            return self.validate_asset_list(spot_identifiers, allow_empty=True) or []
 
         from msm.api.assets import Asset, AssetCategory, AssetCategoryMembership
         from msm.api.base import operation_result_rows
@@ -339,7 +365,11 @@ class BaseBinanceBarsNode(AssetIndexedDataNode):
                 "from ms-markets AssetTable: "
                 f"{missing!r}"
             )
-        return [assets_by_uid[_coerce_uuid(asset_uid)] for asset_uid in asset_uids]
+        asset_identifiers = [
+            str(assets_by_uid[_coerce_uuid(asset_uid)].unique_identifier)
+            for asset_uid in asset_uids
+        ]
+        return self.validate_asset_list(asset_identifiers, allow_empty=True) or []
 
     def _build_asset_binding(self, asset: MarketAssetScopeItem) -> BinanceAssetBinding:
         unique_identifier = self._asset_unique_identifier(asset)
@@ -1014,7 +1044,7 @@ class BinanceKlineBarsNode(BaseBinanceBarsNode):
         self.frequency_id = normalize_frequency_id(config.frequency_id)
         super().__init__(
             config=config,
-            storage_table=kline_bars_storage(self.frequency_id),
+            output_table=kline_bars_storage(self.frequency_id),
             *args,
             **kwargs,
         )
@@ -1105,7 +1135,7 @@ class BinanceTradeTimeBarsNode(BaseBinanceBarsNode):
         self.frequency_id = normalize_frequency_id(config.frequency_id)
         super().__init__(
             config=config,
-            storage_table=trade_time_bars_storage(self.frequency_id),
+            output_table=trade_time_bars_storage(self.frequency_id),
             *args,
             **kwargs,
         )
@@ -1208,7 +1238,7 @@ class BinanceTradeImbalanceBarsNode(BaseBinanceBarsNode):
         super().__init__(config=config, *args, **kwargs)
 
     @classmethod
-    def _required_storage_table(cls) -> type[BinanceTradeImbalanceBarsStorage]:
+    def _required_output_table(cls) -> type[BinanceTradeImbalanceBarsStorage]:
         return BinanceTradeImbalanceBarsStorage
 
     def _batch_update_days(self) -> int:

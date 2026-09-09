@@ -5,9 +5,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from src.cli.bars_datanode import (
-    OhlcBarsDatanodeRunRequest,
     SPOT_ASSET_CLASS,
     USDM_FUTURE_ASSET_CLASS,
+    OhlcBarsDatanodeRunRequest,
     _resolve_assets_for_tickers,
     validate_ohlc_bars_request,
 )

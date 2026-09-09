@@ -4,9 +4,9 @@ from __future__ import annotations
 
 Each class is the single source of truth for one bar table's column schema, dtypes,
 descriptions, time index, and identity. The DataNodes in ``binance_bars.py`` bind to these
-StorageTables (via ``_required_storage_table()`` for the fixed-identity imbalance table, or via
-``storage_table=`` for the per-frequency kline and trade-time tables); the platform registers the
-table from the declaration on build/run.
+output tables (via ``_required_output_table()`` for the fixed-identity imbalance table, or via
+``output_table=`` for the per-frequency kline and trade-time tables). Alembic migrations register
+the declarations before an updater runs.
 
 These mirror the ms-markets storage pattern (``msm/data_nodes/storage.py``): subclass the
 ``MarketsTimeIndexMetaTableMixin, MarketsBase`` time-indexed bases, declare ``time_index`` +
@@ -150,6 +150,10 @@ class BinanceTradeImbalanceBarsStorage(
 
     __project_storage_concept__: ClassVar[str] = "barsimb"
     __markets_base_identifier__: ClassVar[str] = "binance_trade_imbalance_bars"
+    __metatable_description__ = (
+        "Information-driven Binance trade bars closed by signed-volume imbalance for each canonical "
+        "asset and observation timestamp."
+    )
     __metatable_extra_hash_components__: ClassVar[dict[str, Any]] = {
         "storage_name": "binance_trade_imbalance_bars",
     }
@@ -195,6 +199,10 @@ def _build_kline_bars_storage(normalized: str) -> type:
         {
             "__markets_base_identifier__": identifier,
             "__cadence__": normalized,
+            "__metatable_description__": (
+                f"Binance exchange kline bars at {normalized} cadence for each canonical asset and "
+                "bar-close timestamp."
+            ),
         },
     )
 
@@ -218,6 +226,10 @@ def _build_trade_time_bars_storage(normalized: str) -> type:
         {
             "__markets_base_identifier__": identifier,
             "__cadence__": normalized,
+            "__metatable_description__": (
+                f"Binance trade-derived OHLCV bars at {normalized} cadence for each canonical asset "
+                "and bar-close timestamp."
+            ),
         },
     )
 

@@ -398,8 +398,8 @@ def _prepare_interpolated_prices_schema(
 ) -> None:
     """Create + apply the dynamic ``InterpolatedPrices`` storage for the bar source."""
 
+    from mainsequence.client.metatables import TimeIndexMetaTable
     from src.data_nodes.binance_bars_storage import trade_time_bars_storage
-    from src.portfolios.prices import resolve_bars_table_uid
     from src.portfolios.interpolated_prices_schema import (
         DYNAMIC_MIGRATION_PROVIDER,
         configured_binance_interpolated_prices_storage,
@@ -408,7 +408,7 @@ def _prepare_interpolated_prices_schema(
         repair_source_cadence_metadata,
         source_time_index_meta_table_uid,
     )
-    from mainsequence.client.metatables import TimeIndexMetaTable
+    from src.portfolios.prices import resolve_bars_table_uid
 
     frequency_id = normalize_market_cap_portfolio_frequency(frequency_id)
     _print_section("Step 0c — Make + apply the interpolated-prices migration")

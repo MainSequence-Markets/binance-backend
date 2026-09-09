@@ -36,7 +36,11 @@ Each dataset's identity and column schema is owned by a storage-first StorageTab
 - `BinanceTradeImbalanceBarsStorage` — fixed identifier, declared as a plain class.
 - `kline_bars_storage(frequency_id)` / `trade_time_bars_storage(frequency_id)` — memoised factories that build one StorageTable subclass per frequency (off a shared plain columns mixin), each with a distinct `__metatable_identifier__` and `__cadence__` set to the bar interval (`1m`, `1h`, `1d` …), so same-shape per-frequency datasets keep separate logical and physical table identities.
 
-Every StorageTable declares the `(time_index, unique_identifier)` index and the canonical `unique_identifier -> AssetTable.unique_identifier` foreign key. The node binds to its StorageTable (`_required_storage_table()` for the imbalance node; `storage_table=<factory>(frequency_id)` for the kline and trade-time nodes) and no longer defines `get_table_metadata()` / `get_column_metadata()`. The identifiers and columns below are unchanged by the migration.
+Every output table declares the `(time_index, asset_identifier)` index and the canonical
+`asset_identifier -> AssetTable.unique_identifier` foreign key. The node binds to its output table
+(`_required_output_table()` for fixed-identity nodes; `output_table=<factory>(frequency_id)` for the
+per-frequency kline and trade-time nodes) and no longer defines inline table metadata. Alembic owns
+table registration; runtime startup only attaches to already-migrated tables.
 
 ### `BinanceKlineBarsNode`
 
@@ -224,8 +228,8 @@ Verified offline in this repository (see ADR 0005):
 
 - `import src.data_nodes` resolves and exports the three node + four config classes — the
   `mainsequence.tdag` import and the stale `msm.asset_indexed_data_node` path are gone.
-- the StorageTables build with the expected identifiers, columns, `(time_index, unique_identifier)`
-  index, and the `unique_identifier -> AssetTable.unique_identifier` foreign key.
+- the output tables build with the expected identifiers, columns, `(time_index, asset_identifier)`
+  index, and the `asset_identifier -> AssetTable.unique_identifier` foreign key.
 - each frequency maps to a distinct physical table and the storage factories are memoised
   (`tests/test_binance_bars_storage.py`).
 - the touched test suites pass under `unittest`
@@ -235,7 +239,7 @@ Verified offline in this repository (see ADR 0005):
 Not yet verified here (requires MainSequence auth):
 
 - live StorageTable registration via `msm.start_engine(models=[...])`
-- node construction (the SDK gates it on a registered `storage_table` with a resolved MetaTable UID
+- node construction (the SDK gates it on a registered `output_table` with a resolved MetaTable UID
   and data-source UID)
 - any live table update against MainSequence
 
@@ -248,11 +252,12 @@ not installed in the project venv; run tests with
 
 Before the first real validation run:
 
-1. Refresh the project token with `mainsequence project refresh_token --path .`.
+1. Refresh the project token with `mainsequence code-repository refresh-token --path .`.
 2. Ensure the Python process that imports `src.data_nodes` has the required MainSequence auth
-   environment, and export `BINANCE_MARKETS_DATA_SOURCE_UID` (the dynamic-table data-source UID).
-3. The CLI runner registers the StorageTable through `msm.start_engine(models=[...])` before building
-   the node; on the first run confirm the table is registered with the declared schema before any
-   rows are written.
+   environment. The selected branch supplies the default data source; export
+   `BINANCE_MARKETS_DATA_SOURCE_UID` only to override it explicitly.
+3. Apply the provider's Alembic migrations before the first run. The CLI runner then attaches the
+   migrated model through `msm.start_engine(models=[...])` before building the node; it does not
+   create or register tables at runtime.
 4. Start with a small asset set and a narrow date range, then re-run to confirm idempotency (no
    duplicate table; only new rows append).

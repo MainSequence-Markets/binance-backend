@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from decimal import Decimal
-from types import SimpleNamespace
 import unittest
 import uuid
+from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from src.extractors.market_cap import MarketCapEntry

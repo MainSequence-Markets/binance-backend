@@ -31,12 +31,11 @@ def resolve_category_asset_identifiers(
     that matches the asset class. Returns ``[]`` for an existing-but-empty category.
     """
 
-    from ..registration.top_market_cap import SPOT_ASSET_CLASS
-
     from ..assets.msm_runtime import (
         create_futures_markets_runtime,
         create_spot_markets_runtime,
     )
+    from ..registration.top_market_cap import SPOT_ASSET_CLASS
 
     if asset_class == SPOT_ASSET_CLASS:
         create_spot_markets_runtime(include_categories=True)

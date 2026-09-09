@@ -5,8 +5,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
-from mainsequence.client.metatables import UpdateStatistics
 
+from mainsequence.client.metatables import UpdateStatistics
 from src.portfolios import market_cap_series
 from src.portfolios.market_cap_series import (
     BinanceMarketCap,
@@ -48,7 +48,7 @@ class BinanceMarketCapTests(unittest.TestCase):
         api_node = MagicMock()
 
         with patch(
-            "src.portfolios.market_cap_series.APIDataNode.build_from_table_uid",
+            "src.portfolios.market_cap_series.TimeIndexTableRef.from_uid",
             return_value=api_node,
         ) as build_from_table_uid:
             bars_ts, bars_table_uid = BinanceMarketCap._resolve_bars_source(

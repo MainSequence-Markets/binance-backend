@@ -190,19 +190,27 @@ def _resolve_assets_for_tickers(
 
 
 def _build_assets_summary(assets: list[Any]) -> dict[str, Any]:
+    def identifier(asset: Any) -> str:
+        if isinstance(asset, str):
+            return asset
+        return str(
+            getattr(asset, "asset_identifier", None)
+            or getattr(asset, "unique_identifier")
+        )
+
     return {
-        "resolved_asset_unique_identifiers": [asset.unique_identifier for asset in assets],
+        "resolved_asset_unique_identifiers": [identifier(asset) for asset in assets],
         "resolved_asset_ids": {
-            asset.unique_identifier: getattr(asset, "id", None) for asset in assets
+            identifier(asset): getattr(asset, "id", None) for asset in assets
         },
         "resolved_asset_uids": {
-            asset.unique_identifier: str(getattr(asset, "uid", ""))
+            identifier(asset): str(getattr(asset, "uid", ""))
             if getattr(asset, "uid", None) is not None
             else None
             for asset in assets
         },
         "resolved_tickers": [
-            str(asset.unique_identifier).split("__", maxsplit=1)[0].replace("/", "")
+            identifier(asset).split("__", maxsplit=1)[0].replace("/", "")
             for asset in assets
         ],
     }
@@ -279,8 +287,8 @@ def run_ohlc_bars_datanode(
         emit("The selected runtime scope resolved no assets. Nothing to run.")
         return
 
-    emit(f"DataNode identifier: {node.storage_table.__metatable_identifier__}")
-    emit(f"DataNode storage table: {node.storage_table.__table__.fullname}")
+    emit(f"DataNode identifier: {node.output_table.__metatable_identifier__}")
+    emit(f"DataNode storage table: {node.output_table.__table__.fullname}")
     emit(f"DataNode update_hash: {node.update_hash}")
     emit("Running DataNode update...")
     result = node.run(debug_mode=True, force_update=request.force_update)

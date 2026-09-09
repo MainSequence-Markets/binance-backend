@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.4
-FROM ghcr.io/main-sequence-server-side/poddeploymentorchestrator-jupyterhub-py311:latest
+FROM mainsequencepublicacr.azurecr.io/workload-default/platform-catalog/base_pod_images/python-py313@sha256:b8bbb2c977e799f75ea9127d3fe54ea51bfcb3e77fb5e5460ab3d2a36a2e4374
 
 SHELL ["/bin/bash", "-lc"]
 

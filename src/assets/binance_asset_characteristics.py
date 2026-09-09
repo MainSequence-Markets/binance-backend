@@ -6,12 +6,6 @@ from collections.abc import Mapping
 from types import SimpleNamespace
 from typing import Any, ClassVar
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String
-from sqlalchemy.orm import Mapped, mapped_column
-from sqlalchemy.types import JSON
-from sqlalchemy.types import Uuid
-
 from msm.api.base import operation_result_rows
 from msm.base import (
     MarketsBase,
@@ -20,6 +14,10 @@ from msm.base import (
 from msm.models import AssetTable
 from msm.repositories.base import MarketsRepositoryContext
 from msm.repositories.crud import upsert_model
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String
+from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import JSON, Uuid
 
 from ..metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 from ..settings import (
@@ -31,7 +29,6 @@ from ..settings import (
     BINANCE_VENUE,
 )
 from .msm_runtime import create_spot_markets_runtime
-
 
 BINANCE_SPOT_ASSET_FAMILY = "spot"
 BINANCE_USDM_FUTURES_ASSET_FAMILY = "usdm_futures"
@@ -45,6 +42,10 @@ class BinanceAssetCharacteristicsTable(
 
     __project_storage_concept__ = "asset_char"
     __markets_base_identifier__ = "BinanceAssetCharacteristics"
+    __metatable_description__ = (
+        "Binance-specific instrument identity, lifecycle, and trading attributes linked one-to-one "
+        "to the canonical ms-markets asset record."
+    )
     __table_args__ = markets_table_args(
         __markets_base_identifier__,
         Index(None, "asset_unique_identifier", unique=True),
@@ -60,47 +61,140 @@ class BinanceAssetCharacteristicsTable(
         ),
         primary_key=True,
         nullable=False,
+        info={
+            "label": "Asset UID",
+            "description": "Canonical AssetTable.uid referenced by this Binance detail row.",
+        },
     )
-    asset_unique_identifier: Mapped[str] = mapped_column(String(255), nullable=False)
-    asset_family: Mapped[str] = mapped_column(String(32), nullable=False)
-    venue: Mapped[str] = mapped_column(String(64), nullable=False)
-    market_type: Mapped[str] = mapped_column(String(64), nullable=False)
-    asset_kind: Mapped[str] = mapped_column(String(32), nullable=False)
-    binance_symbol: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    display_symbol: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    status: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    base_asset_unique_identifier: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    quote_asset_unique_identifier: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    margin_asset_unique_identifier: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    underlying_index_unique_identifier: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    futures_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    pair: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    contract_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    maturity_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    asset_unique_identifier: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        info={"label": "Asset Identifier", "description": "Canonical AssetTable.unique_identifier."},
+    )
+    asset_family: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        info={"label": "Asset Family", "description": "Binance market family for the instrument."},
+    )
+    venue: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        info={"label": "Venue", "description": "Canonical Binance venue identifier."},
+    )
+    market_type: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        info={"label": "Market Type", "description": "Binance API market type used for discovery."},
+    )
+    asset_kind: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        info={"label": "Asset Kind", "description": "Project classification of the Binance instrument."},
+    )
+    binance_symbol: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        info={"label": "Binance Symbol", "description": "Native Binance exchange symbol."},
+    )
+    display_symbol: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        info={"label": "Display Symbol", "description": "Human-readable trading symbol."},
+    )
+    status: Mapped[str | None] = mapped_column(
+        String(32),
+        nullable=True,
+        info={"label": "Status", "description": "Latest trading status reported by Binance."},
+    )
+    base_asset_unique_identifier: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+        info={"label": "Base Asset", "description": "Canonical identifier of the instrument's base asset."},
+    )
+    quote_asset_unique_identifier: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+        info={"label": "Quote Asset", "description": "Canonical identifier of the instrument's quote asset."},
+    )
+    margin_asset_unique_identifier: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+        info={"label": "Margin Asset", "description": "Canonical identifier of the margin currency."},
+    )
+    underlying_index_unique_identifier: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+        info={"label": "Underlying Index", "description": "Canonical identifier of the underlying index."},
+    )
+    futures_type: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        info={"label": "Futures Type", "description": "Project futures-family classification."},
+    )
+    pair: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        info={"label": "Pair", "description": "Binance pair code associated with the instrument."},
+    )
+    contract_type: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        info={"label": "Contract Type", "description": "Binance derivative contract type."},
+    )
+    maturity_code: Mapped[str | None] = mapped_column(
+        String(32),
+        nullable=True,
+        info={"label": "Maturity Code", "description": "Exchange maturity code for dated contracts."},
+    )
     delivery_date: Mapped[dt.datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
+        info={"label": "Delivery Date", "description": "UTC delivery or expiry timestamp."},
     )
     onboard_date: Mapped[dt.datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
+        info={"label": "Onboard Date", "description": "UTC timestamp when Binance listed the instrument."},
     )
-    underlying_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    underlying_sub_type: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
-    contract_size: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    underlying_type: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        info={"label": "Underlying Type", "description": "Binance classification of the underlying."},
+    )
+    underlying_sub_type: Mapped[list[str] | None] = mapped_column(
+        JSON,
+        nullable=True,
+        info={"label": "Underlying Subtypes", "description": "Binance underlying subtype classifications."},
+    )
+    contract_size: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        info={"label": "Contract Size", "description": "Exchange contract-size value preserved as text."},
+    )
     spot_reference_unique_identifier: Mapped[str | None] = mapped_column(
         String(255),
         nullable=True,
+        info={"label": "Spot Reference", "description": "Canonical identifier of the related spot instrument."},
     )
-    is_spot_trading_allowed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    is_margin_trading_allowed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    is_spot_trading_allowed: Mapped[bool | None] = mapped_column(
+        Boolean,
+        nullable=True,
+        info={"label": "Spot Trading Allowed", "description": "Whether Binance reports spot trading as allowed."},
+    )
+    is_margin_trading_allowed: Mapped[bool | None] = mapped_column(
+        Boolean,
+        nullable=True,
+        info={"label": "Margin Trading Allowed", "description": "Whether Binance reports margin trading as allowed."},
+    )
     source_retrieved_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
+        info={"label": "Source Retrieved At", "description": "UTC timestamp when the source payload was retrieved."},
     )
     last_seen_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
+        info={"label": "Last Seen At", "description": "UTC timestamp of the most recent successful discovery."},
     )
 
 

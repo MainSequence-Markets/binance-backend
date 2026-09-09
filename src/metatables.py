@@ -18,11 +18,11 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from mainsequence.meta_tables import schema_table_name
 from msm.base import MarketsMetaTableMixin, MarketsTimeIndexMetaTableMixin
 from msm.settings import markets_auto_register_namespace, markets_configured_namespace
 from sqlalchemy.orm import declared_attr
 
+from mainsequence.meta_tables import schema_table_name
 from src.settings import PROJECT_NAMESPACE, PROJECT_TABLE_APP
 
 

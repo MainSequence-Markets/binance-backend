@@ -22,13 +22,14 @@ from collections.abc import Mapping, Sequence
 from typing import ClassVar
 
 import pandas as pd
-from mainsequence.meta_tables import APIDataNode, DataNode
 from msm.base import MarketsBase
 from msm.data_nodes import AssetIndexedDataNode, AssetIndexedDataNodeConfiguration
 from msm.models import AssetTable
 from msm.settings import ASSET_IDENTIFIER_DIMENSION
 from sqlalchemy import DateTime, Float, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
+
+from mainsequence.meta_tables import TimeIndexTableRef, TimeIndexTableUpdater
 
 from ..assets.binance_spot import build_currency_unique_identifier
 from ..metatables import BinanceMarketsTimeIndexMetaTableMixin, ProjectStorageNameMixin
@@ -140,6 +141,10 @@ class BinanceMarketCapStorage(
 
     __project_storage_concept__: ClassVar[str] = "mktcap"
     __markets_base_identifier__: ClassVar[str] = MARKET_CAP_SERIES_IDENTIFIER
+    __metatable_description__ = (
+        "Daily Binance asset market-cap estimates derived from closing prices and the latest "
+        "available circulating-supply observations."
+    )
     __time_index_name__: ClassVar[str] = "time_index"
     __cadence__: ClassVar[str] = DEFAULT_PORTFOLIO_FREQUENCY_ID
     __index_names__: ClassVar[list[str]] = ["time_index", ASSET_IDENTIFIER_DIMENSION]
@@ -184,10 +189,10 @@ class BinanceMarketCap(AssetIndexedDataNode):
     ----------
     bars_table_uid:
         Backward-compatible source path. Registered MetaTable uid of the Binance bar storage to source
-        ``close``/``volume`` from, wrapped with ``APIDataNode.build_from_table_uid``.
+        ``close``/``volume`` from, wrapped with ``TimeIndexTableRef.from_uid``.
     source_price_instance:
         Preferred source path for portfolio workflows. Pass the already-built Binance bars DataNode or
-        APIDataNode so both the interpolated-price branch and market-cap branch share the same source
+        TimeIndexTableRef so both the interpolated-price branch and market-cap branch share the same source
         object in the dependency graph.
     asset_identifiers:
         The source price universe. Items may be plain tradable asset identifiers or binding objects
@@ -203,7 +208,7 @@ class BinanceMarketCap(AssetIndexedDataNode):
         self,
         *,
         bars_table_uid: str | None = None,
-        source_price_instance: DataNode | APIDataNode | None = None,
+        source_price_instance: TimeIndexTableUpdater | TimeIndexTableRef | None = None,
         asset_identifiers: Sequence[object],
         supply_map: Mapping[str, float],
         namespace: str | None = None,
@@ -221,7 +226,7 @@ class BinanceMarketCap(AssetIndexedDataNode):
         self._asset_identifiers = self._derive_market_cap_asset_identifiers(source_asset_items)
         super().__init__(
             config=AssetIndexedDataNodeConfiguration(asset_list=self._asset_identifiers),
-            storage_table=BinanceMarketCapStorage,
+            output_table=BinanceMarketCapStorage,
             hash_namespace=namespace,
         )
 
@@ -229,8 +234,8 @@ class BinanceMarketCap(AssetIndexedDataNode):
     def _resolve_bars_source(
         *,
         bars_table_uid: str | None,
-        source_price_instance: DataNode | APIDataNode | None,
-    ) -> tuple[DataNode | APIDataNode, str | None]:
+        source_price_instance: TimeIndexTableUpdater | TimeIndexTableRef | None,
+    ) -> tuple[TimeIndexTableUpdater | TimeIndexTableRef, str | None]:
         has_uid = bars_table_uid not in (None, "")
         has_instance = source_price_instance is not None
         if has_uid == has_instance:
@@ -243,10 +248,10 @@ class BinanceMarketCap(AssetIndexedDataNode):
             return source_price_instance, None
 
         source_uid = str(bars_table_uid)
-        return APIDataNode.build_from_table_uid(source_uid), source_uid
+        return TimeIndexTableRef.from_uid(source_uid), source_uid
 
     @classmethod
-    def _required_storage_table(cls) -> type[BinanceMarketCapStorage]:
+    def _required_output_table(cls) -> type[BinanceMarketCapStorage]:
         return BinanceMarketCapStorage
 
     def get_asset_list(self) -> list[str]:
@@ -263,7 +268,7 @@ class BinanceMarketCap(AssetIndexedDataNode):
             }
         )
 
-    def dependencies(self) -> dict[str, DataNode | APIDataNode]:
+    def dependencies(self) -> dict[str, TimeIndexTableUpdater | TimeIndexTableRef]:
         return {"bars_ts": self.bars_ts}
 
     def _market_cap_asset_identifier(self, source_asset_identifier: str) -> str:

@@ -26,6 +26,7 @@ from .binance_usdm_futures_source import (
     load_binance_usdm_perpetual_symbols,
 )
 
+
 class BinanceUsdmAssetKind(StrEnum):
     CURRENCY = "currency"
     USDM_FUTURE = "usdm_future"

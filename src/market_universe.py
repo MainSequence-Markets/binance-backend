@@ -2,15 +2,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .assets.binance_usdm_futures_source import (
-    BinanceUsdmPerpetualSymbol,
-    fetch_binance_usdm_futures_exchange_info,
-    load_binance_usdm_perpetual_symbols,
-)
 from .assets.binance_spot_source import (
     BinanceSpotSymbol,
     fetch_binance_spot_exchange_info,
     load_binance_spot_symbols,
+)
+from .assets.binance_usdm_futures_source import (
+    BinanceUsdmPerpetualSymbol,
+    fetch_binance_usdm_futures_exchange_info,
+    load_binance_usdm_perpetual_symbols,
 )
 from .extractors import MarketCapEntry, get_market_cap_entries
 from .stablecoins import STABLE_COINS_SYMBOLS, STABLECOIN_SYMBOLS, is_stablecoin_symbol

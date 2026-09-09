@@ -5,14 +5,14 @@ import unittest
 from contextlib import redirect_stderr
 from unittest.mock import patch
 
-from src.cli.main import build_parser, main
+from src.categories.market_cap import USDM_FUTURE_ASSET_CLASS as CATEGORY_USDM_FUTURE_ASSET_CLASS
 from src.cli.create_asset_category_entry import main as create_asset_category_entry_main
+from src.cli.main import build_parser, main
 from src.cli.register_asset_entry import main as register_asset_entry_main
-from src.cli.run_bars_datanode_entry import main as run_bars_datanode_entry_main
 from src.cli.register_top_market_cap_assets_entry import (
     main as register_top_market_cap_assets_entry_main,
 )
-from src.categories.market_cap import USDM_FUTURE_ASSET_CLASS as CATEGORY_USDM_FUTURE_ASSET_CLASS
+from src.cli.run_bars_datanode_entry import main as run_bars_datanode_entry_main
 from src.registration.single_asset import OPTION_ASSET_CLASS
 from src.registration.top_market_cap import SPOT_ASSET_CLASS, USDM_FUTURE_ASSET_CLASS
 

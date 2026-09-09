@@ -2,9 +2,9 @@ from .single_asset import (
     COINM_FUTURE_ASSET_CLASS,
     OPTION_ASSET_CLASS,
     SPOT_ASSET_CLASS,
-    SingleAssetRegistrationRequest,
     USDM_DELIVERY_FUTURE_ASSET_CLASS,
     USDM_FUTURE_ASSET_CLASS,
+    SingleAssetRegistrationRequest,
     run_single_asset_registration,
 )
 from .top_market_cap import (

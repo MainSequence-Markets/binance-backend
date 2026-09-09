@@ -6,11 +6,10 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pandas as pd
-
-from mainsequence.client.metatables import UpdateStatistics
 from msm_portfolios.configuration import MarketsTimeSeries
 from msm_portfolios.contrib.signals.market_cap import MarketCapConfig
 
+from mainsequence.client.metatables import UpdateStatistics
 from src.portfolios.market_cap_signal import (
     BinanceMarketCapSignal,
     signal_asset_start_date,
@@ -55,7 +54,7 @@ class BinanceMarketCapSignalTests(unittest.TestCase):
         self,
     ) -> None:
         asset = SimpleNamespace(
-            unique_identifier="XLM__BINANCE",
+            asset_identifier="XLM__BINANCE",
             spot_reference_asset_unique_identifier="XLM__BINANCE",
         )
         signal = object.__new__(BinanceMarketCapSignal)

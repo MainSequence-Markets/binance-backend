@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import datetime, timezone
+import tempfile
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-import tempfile
 from typing import Any
 from urllib.parse import urlparse
 

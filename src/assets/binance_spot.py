@@ -20,7 +20,6 @@ from ..settings import (
     DEFAULT_CRYPTO_SECURITY_TYPE_2,
 )
 from ..stablecoins import STABLE_COINS_SYMBOLS
-from .msm_runtime import create_spot_markets_runtime
 from .binance_asset_characteristics import (
     attach_current_snapshot_from_binance_characteristics,
     write_binance_spot_asset_characteristics,
@@ -34,11 +33,12 @@ from .binance_spot_source import (
 )
 from .msm_asset_registry import (
     MsmAssetRegistrationDefinition,
-    MsmCurrencySpotRegistrationDefinition,
     MsmAssetTypeDefinition,
+    MsmCurrencySpotRegistrationDefinition,
     ensure_msm_assets,
     ensure_msm_currency_spot_assets,
 )
+from .msm_runtime import create_spot_markets_runtime
 
 if TYPE_CHECKING:
     import mainsequence.client as msc

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import datetime as dt
 import inspect
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pandas as pd
@@ -205,11 +205,11 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
             [item.model_dump() for item in scope],
             [
                 {
-                    "unique_identifier": "BTC__BINANCE",
+                    "asset_identifier": "BTC__BINANCE",
                     "spot_reference_asset_unique_identifier": "BTC__BINANCE",
                 },
                 {
-                    "unique_identifier": "ETH/USDT__BINANCE_FUTURES",
+                    "asset_identifier": "ETH/USDT__BINANCE_FUTURES",
                     "spot_reference_asset_unique_identifier": "ETH__BINANCE",
                 },
             ],
@@ -347,12 +347,12 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
         self.assertIs(result, signal)
         self.assertIs(signal._historical_market_cap_ts, market_cap_node)
 
-    def test_read_source_bars_frame_uses_api_data_node(self) -> None:
+    def test_read_source_bars_frame_uses_time_index_table_ref(self) -> None:
         fake_api_node = MagicMock()
         fake_api_node.get_df_between_dates.return_value = _asset_frame()
 
         with patch(
-            "mainsequence.meta_tables.APIDataNode.build_from_table_uid",
+            "mainsequence.meta_tables.TimeIndexTableRef.from_uid",
             return_value=fake_api_node,
         ) as build_from_uid:
             frame = builder._read_source_bars_frame(

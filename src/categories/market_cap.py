@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 import json
+from dataclasses import dataclass
 from typing import Any, Callable
 
 USDM_FUTURE_ASSET_CLASS = "usdm-future"

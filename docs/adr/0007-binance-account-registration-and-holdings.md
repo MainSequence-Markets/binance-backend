@@ -19,7 +19,7 @@ the `accounts/account_workflow` skill):
   `uid, unique_identifier, account_name, is_paper, account_is_active, account_group_uid,
   holdings_data_node_uid, metadata_json`.
 - `msm.data_nodes.accounts.AccountHoldings` — an asset-indexed DataNode whose
-  `_required_storage_table()` is `AccountHoldingsStorage`, keyed by
+  `_required_output_table()` is `AccountHoldingsStorage`, keyed by
   `(time_index, account_uid, unique_identifier)`. Holdings are published by attaching a frame
   (`set_frame(...)`) and calling `run(...)`.
 - `msm.services.build_account_holdings_frame(*, holdings_date, account_uid, positions,

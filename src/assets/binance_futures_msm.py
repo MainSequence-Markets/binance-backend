@@ -19,15 +19,14 @@ from ..settings import (
 from .binance_spot import build_currency_unique_identifier
 from .msm_asset_registry import (
     MsmAssetRegistrationDefinition,
+    MsmAssetTypeDefinition,
     MsmFutureRegistrationDefinition,
     MsmIndexRegistrationDefinition,
-    MsmAssetTypeDefinition,
     ensure_msm_assets,
     ensure_msm_future_assets,
     ensure_msm_indexes,
 )
 from .msm_runtime import create_futures_markets_runtime
-
 
 MSM_CURRENCY_ASSET_TYPE = "currency"
 MSM_FUTURE_ASSET_TYPE = "future"

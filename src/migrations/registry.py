@@ -7,8 +7,9 @@ dedupe them. The resulting tuple is what ``migrations:migration`` registers.
 
 from __future__ import annotations
 
-from mainsequence.meta_tables.migrations import build_metatable_model_registry
 from msm.base import MarketsBase
+
+from mainsequence.meta_tables.migrations import build_metatable_model_registry
 
 
 def _metatable_provider_model_sources() -> list[type[MarketsBase]]:

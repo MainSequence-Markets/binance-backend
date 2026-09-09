@@ -50,16 +50,16 @@ bound to its StorageTable.
   `__index_names__ = ["time_index", "unique_identifier"]`.
 - In `binance_bars.py`, import the node base from `msm.data_nodes`, delete the inline
   `get_table_metadata()` / `get_column_metadata()`, and bind each node to its StorageTable —
-  `_required_storage_table()` for the fixed-identifier imbalance node, `storage_table=<factory>(freq)`
+  `_required_output_table()` for the fixed-identifier imbalance node, `output_table=<factory>(freq)`
   for the per-frequency kline and trade-time nodes (the classmethod hook cannot see a per-instance
   frequency).
 - `update()` and the frame-building logic in `binance_bars_support.py` are unchanged; the node
-  returns the `(time_index, unique_identifier)`-indexed frame and the SDK base validates it against
+  returns the `(time_index, asset_identifier)`-indexed frame and the SDK base validates it against
   the registered storage contract.
 
 Registration is explicit and happens before node construction. A
-`register_bars_storage_runtime(storage_tables)` helper in `src/assets/msm_runtime.py` registers the
-StorageTables through `msm.start_engine(models=[...])`, and the CLI runner
+`attach_bars_runtime(storage_tables)` helper in `src/assets/msm_runtime.py` attaches the already
+migrated output tables through `msm.start_engine(models=[...])`, and the CLI runner
 (`src/cli/bars_datanode.py`)
 calls it before building the node.
 
@@ -84,7 +84,7 @@ calls it before building the node.
 
 The published table identifiers, columns, dtypes, and index are reproduced exactly so the migration
 continues the existing tables rather than creating new ones. Index for all three:
-`(time_index, unique_identifier)`. `open_time` stays `int64` UTC epoch nanoseconds (MainSequence
+`(time_index, asset_identifier)`. `open_time` stays `int64` UTC epoch nanoseconds (MainSequence
 forbids datetime payload columns outside `time_index`).
 
 | Node | identifier | payload columns |
@@ -101,7 +101,7 @@ This ADR includes:
 - switching the node base and config imports to `msm.data_nodes`
 - removing inline `get_table_metadata()` / `get_column_metadata()`
 - registering StorageTables via `msm.start_engine(...)` before node construction
-- preserving the published identifiers, columns, dtypes, and `(time_index, unique_identifier)` index
+- preserving the published identifiers, columns, dtypes, and `(time_index, asset_identifier)` index
 - contract-parity, asset-FK, per-frequency-distinctness, and memoisation unit tests
 
 This ADR does not include:
@@ -120,20 +120,20 @@ This ADR does not include:
   AssetIndexedDataNodeConfiguration` and `from msm.data_nodes.assets import MarketAssetScopeItem`;
   remove the `mainsequence.tdag` import and the stale `msm.asset_indexed_data_node` path.
 - [x] Delete inline `get_table_metadata()` / `get_column_metadata()`; bind each node to its
-  StorageTable (`_required_storage_table()` for imbalance, `storage_table=<factory>(freq)` for
+  output table (`_required_output_table()` for imbalance, `output_table=<factory>(freq)` for
   kline/trade-time).
 - [x] Add `register_bars_storage_runtime(...)` using `msm.start_engine(models=[...])` and call it
   from the CLI runner before node construction; fix the dropped `get_table_metadata().identifier`
   reference.
 - [x] Add `tests/test_binance_bars_storage.py` covering column/index contract, the
-  `unique_identifier -> AssetTable.unique_identifier` foreign key, per-frequency physical-table
+  `asset_identifier -> AssetTable.unique_identifier` foreign key, per-frequency physical-table
   distinctness, and factory memoisation.
 - [ ] Run authenticated register-then-update validation. Construct a bar node and run one
   frequency/ticker (for example `--frequency-id 1d --asset-class spot --ticker BTC/USDT`), confirm
   the StorageTable is registered with the declared schema before any rows are written, and confirm a
   re-run is idempotent. Blocked offline: node construction requires MainSequence auth plus a
   dynamic-table data-source UID (`BINANCE_MARKETS_DATA_SOURCE_UID`); the SDK gates node construction
-  on a registered `storage_table`.
+  on a registered `output_table`.
 
 ## Consequences
 
@@ -143,7 +143,7 @@ Benefits:
   storage-first ms-markets pattern.
 - Table schema has one source of truth (the StorageTable), so the published columns/dtypes cannot
   drift from a hand-written metadata block.
-- The `unique_identifier -> AssetTable.unique_identifier` foreign key ties bar rows to registered
+- The `asset_identifier -> AssetTable.unique_identifier` foreign key ties bar rows to registered
   assets.
 
 Costs and risks:
@@ -161,7 +161,7 @@ Costs and risks:
 
 Implementation should not be considered complete until:
 
-1. Unit tests prove each StorageTable's columns, dtypes, and `(time_index, unique_identifier)` index
+1. Unit tests prove each output table's columns, dtypes, and `(time_index, asset_identifier)` index
    match the frame produced by the corresponding support builder. (done)
 2. Unit tests prove the `unique_identifier` column declares the `AssetTable` foreign key. (done)
 3. Unit tests prove each frequency maps to a distinct physical table and the factory is memoised.

@@ -89,8 +89,8 @@ BinanceTradeTimeBarsNode
   -> PortfoliosDataNode
 ```
 
-Important: with the current ms-markets `MarketCap` implementation, the signal resolves its historical
-market-cap source with `APIDataNode.build_from_identifier(...)`. That means a pure
+Important: with the current ms-markets `MarketCap` implementation, the signal normally resolves its
+historical market-cap source as a read-only table reference. That means a pure
 `PortfoliosDataNode.run(update_tree=True, ...)` cannot automatically update the project-owned
 `BinanceMarketCap` producer unless the signal is changed or wrapped to depend on that producer
 instance. This project should implement that wrapper now so it owns both the market-cap producer and
@@ -257,15 +257,15 @@ Add a small project-owned signal wrapper, preferably in `src/portfolios/signals.
 
 ```python
 class BinanceMarketCapSignalConfig(MarketCapConfig):
-    market_cap_source_instance: DataNode | APIDataNode
+    market_cap_source_instance: TimeIndexTableUpdater | TimeIndexTableRef
 
 
 class BinanceMarketCapSignal(MarketCap):
     @property
-    def historical_market_cap_ts(self) -> DataNode | APIDataNode:
+    def historical_market_cap_ts(self) -> TimeIndexTableUpdater | TimeIndexTableRef:
         return self.signal_configuration.market_cap_source_instance
 
-    def dependencies(self) -> dict[str, DataNode | APIDataNode]:
+    def dependencies(self) -> dict[str, TimeIndexTableUpdater | TimeIndexTableRef]:
         return {"historical_market_cap_ts": self.historical_market_cap_ts}
 ```
 
@@ -430,7 +430,7 @@ python3 -m py_compile src/portfolios/builder.py src/portfolios/prices.py src/por
 Live validation after authentication and migrations:
 
 ```bash
-mainsequence project refresh_token --path .
+mainsequence code-repository refresh-token --path .
 .venv/bin/portfolio prepare-interpolated-prices --frequency-id 1d
 .venv/bin/portfolio mkcap top_20 --frequency-id 1d
 ```

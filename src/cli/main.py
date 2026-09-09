@@ -3,35 +3,45 @@ from __future__ import annotations
 import argparse
 import sys
 
+from ..account import (
+    BINANCE_SPOT_ACCOUNT_FAMILY,
+    BINANCE_USDM_FUTURES_ACCOUNT_FAMILY,
+)
+from ..categories.market_cap import (
+    USDM_FUTURE_ASSET_CLASS as CATEGORY_USDM_FUTURE_ASSET_CLASS,
+)
 from ..categories.market_cap import (
     TopMarketCapAssetCategoryRequest,
-    USDM_FUTURE_ASSET_CLASS as CATEGORY_USDM_FUTURE_ASSET_CLASS,
     create_top_market_cap_asset_category,
-)
-from .bars_datanode import (
-    OhlcBarsDatanodeRunRequest,
-    SPOT_ASSET_CLASS as BARS_SPOT_ASSET_CLASS,
-    USDM_FUTURE_ASSET_CLASS as BARS_USDM_FUTURE_ASSET_CLASS,
-    run_ohlc_bars_datanode,
 )
 from ..registration.single_asset import (
     COINM_FUTURE_ASSET_CLASS,
     OPTION_ASSET_CLASS,
-    SPOT_ASSET_CLASS as SINGLE_SPOT_ASSET_CLASS,
-    SingleAssetRegistrationRequest,
     USDM_DELIVERY_FUTURE_ASSET_CLASS,
-    USDM_FUTURE_ASSET_CLASS as SINGLE_USDM_FUTURE_ASSET_CLASS,
+    SingleAssetRegistrationRequest,
     run_single_asset_registration,
 )
-from ..account import (
-    BINANCE_SPOT_ACCOUNT_FAMILY,
-    BINANCE_USDM_FUTURES_ACCOUNT_FAMILY,
+from ..registration.single_asset import (
+    SPOT_ASSET_CLASS as SINGLE_SPOT_ASSET_CLASS,
+)
+from ..registration.single_asset import (
+    USDM_FUTURE_ASSET_CLASS as SINGLE_USDM_FUTURE_ASSET_CLASS,
 )
 from ..registration.top_market_cap import (
     SPOT_ASSET_CLASS,
     USDM_FUTURE_ASSET_CLASS,
     TopMarketCapRegistrationRequest,
     run_top_market_cap_registration,
+)
+from .bars_datanode import (
+    SPOT_ASSET_CLASS as BARS_SPOT_ASSET_CLASS,
+)
+from .bars_datanode import (
+    USDM_FUTURE_ASSET_CLASS as BARS_USDM_FUTURE_ASSET_CLASS,
+)
+from .bars_datanode import (
+    OhlcBarsDatanodeRunRequest,
+    run_ohlc_bars_datanode,
 )
 
 

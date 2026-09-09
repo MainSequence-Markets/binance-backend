@@ -1,8 +1,8 @@
 """Asset-category workflows for Binance connectors."""
 
 from .market_cap import (
-    TopMarketCapAssetCategoryRequest,
     USDM_FUTURE_ASSET_CLASS,
+    TopMarketCapAssetCategoryRequest,
     create_top_market_cap_asset_category,
 )
 

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import datetime as dt
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
 
 import pandas as pd
 

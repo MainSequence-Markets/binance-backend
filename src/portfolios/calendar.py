@@ -113,9 +113,8 @@ def _aggregate_calendar_coverage(
     session_label: str | None = None,
     is_primary: bool | None = None,
 ) -> _CoverageBounds:
-    from sqlalchemy import func, select
-
     from msm.repositories.base import compile_markets_statement, execute_markets_operation
+    from sqlalchemy import func, select
 
     statement = select(
         func.min(model.local_date).label("min_date"),

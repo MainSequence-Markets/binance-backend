@@ -109,6 +109,10 @@ class BinanceSpotAccountDetails(
 
     __project_storage_concept__ = "acct_spot"
     __markets_base_identifier__ = "BinanceSpotAccountDetails"
+    __metatable_description__ = (
+        "Current Binance spot account capabilities, commissions, and sanitized exchange metadata "
+        "linked one-to-one to a canonical ms-markets account."
+    )
     __metatable_extra_hash_components__: ClassVar[dict[str, str]] = {
         "storage_name": f"{PROJECT_NAMESPACE_SLUG}_binance_spot_account_details",
     }
@@ -150,6 +154,10 @@ class BinanceFuturesAccountDetail(
 
     __project_storage_concept__ = "acct_usdm"
     __markets_base_identifier__ = "BinanceFuturesAccountDetail"
+    __metatable_description__ = (
+        "Current Binance USD-M futures account capabilities and sanitized exchange metadata linked "
+        "one-to-one to a canonical ms-markets account."
+    )
     __metatable_extra_hash_components__: ClassVar[dict[str, str]] = {
         "storage_name": f"{PROJECT_NAMESPACE_SLUG}_binance_futures_account_detail",
     }

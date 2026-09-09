@@ -93,6 +93,7 @@ def resolve_scope(selection: list[str]) -> list[type]:
     """Resolve scope tokens (group names / ``bars:<freq>`` / explicit identifiers) to a model subset."""
 
     from msm.settings import markets_configured_namespace
+
     from src.settings import PROJECT_NAMESPACE
 
     groups = _scope_groups()

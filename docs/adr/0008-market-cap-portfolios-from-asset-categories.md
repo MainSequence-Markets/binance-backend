@@ -23,7 +23,7 @@ What already exists in this project:
   (`get_market_cap_entries()`). This is a **current snapshot**, not a historical series.
 - **Prices** — `src/data_nodes/binance_bars.py` (`BinanceTradeTimeBarsNode`) + per-frequency storage
   `binance_<freq>_trade_bars` / `binance_<freq>_kline_bars`
-  (`src/data_nodes/binance_bars_storage.py`), keyed `(time_index, unique_identifier)` with
+  (`src/data_nodes/binance_bars_storage.py`), keyed `(time_index, asset_identifier)` with
   `open/high/low/close/volume`. Bars can run for a whole category.
 - **Asset identity** — market-cap category members are base assets (`BASE__BINANCE`). Source price
   assets are derived later from the base asset plus the requested quote (`BASE/QUOTE__BINANCE`).
@@ -78,7 +78,7 @@ Legend:   [E] existing code        [N] new (src/portfolios)        [M] ms-market
         │
         ▼
 [E] BAR DATANODES ── binance_<freq>_*_bars
-                     key (time_index, unique_identifier) · open/high/low/close · volume
+                     key (time_index, asset_identifier) · open/high/low/close · volume
         │ close prices
         ├─────────────────────────────────────────────┐
         ▼                                               ▼
@@ -155,9 +155,9 @@ Publishes the `MarketCap` signal's `market_cap`/`price`/`volume` series using th
 estimate** (see *Historical market cap* above): `market_cap = bar.close × S_last`, `price = bar.close`,
 `volume = bar volume`, keyed `(time_index, asset_identifier)`. `S_last` is the last-observed circulating
 supply per asset (`MarketCapEntry.circulating_supply`, `src/extractors/market_cap.py`) folded in as a
-**static per-asset anchor** (not a DataNode). The node's only DataNode dependency is the bar DataNode —
-`dependencies() -> {"bars_ts": APIDataNode.build_from_table_uid(<bar table uid>)}` — mirroring
-`InterpolatedPrices`. Its project-owned storage table (`BinanceMarketCapStorage`, keyed
+**static per-asset anchor** (not a DataNode). The node's only updater dependency is the bar updater;
+when only a table UID is available, it uses `TimeIndexTableRef.from_uid(<bar table uid>)` for
+read-only access. Its project-owned output table (`BinanceMarketCapStorage`, keyed
 `(time_index, asset_identifier)`) is registered through the SDK migration provider per ADR 0006 (§6).
 
 ### 4. `src/portfolios/builder.py` — orchestration (the only "new logic")

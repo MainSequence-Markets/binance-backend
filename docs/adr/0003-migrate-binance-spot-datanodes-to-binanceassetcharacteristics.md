@@ -8,7 +8,7 @@ Date: 2026-05-27
 
 The first migration step for ADR 0003 is not the Binance metadata sidecar reader. The first step is
 to move Binance spot bars onto the supported `ms-markets` asset-indexed DataNode pattern, because
-spot bars are 2D asset-indexed datasets with `(time_index, unique_identifier)` as the effective
+spot bars are 2D asset-indexed datasets with `(time_index, asset_identifier)` as the effective
 row identity.
 
 For any DataNode that has assets in the index, the canonical contract is:
@@ -60,7 +60,7 @@ This migration needs its own ADR because the DataNode work is distinct from asse
 Handle Binance spot DataNode migration in a separate ADR from spot asset registration.
 
 For the migrated spot path, first update the spot DataNode implementation to use the supported
-`ms-markets` asset-indexed DataNode pattern for assets in the `(time_index, unique_identifier)`
+`ms-markets` asset-indexed DataNode pattern for assets in the `(time_index, asset_identifier)`
 index. The `unique_identifier` emitted by the DataNode remains the stable `AssetTable`
 `unique_identifier` of the registered Binance spot pair asset, for example `BTC/USDT__BINANCE`.
 
@@ -81,9 +81,9 @@ The pre-work requirements are:
 
 - use the concrete `ms-markets` asset-indexed DataNode base class or helpers available in the
   installed library instead of maintaining a spot-specific legacy asset-resolution path
-- keep the published spot bars index contract as `(time_index, unique_identifier)` unless
+- keep the published spot bars index contract as `(time_index, asset_identifier)` unless
   implementation discovers a documented SDK requirement to version the dataset contract
-- ensure `unique_identifier` values are the registered `AssetTable.unique_identifier` values for
+- ensure `asset_identifier` values are the registered `AssetTable.unique_identifier` values for
   Binance spot-pair assets created through `CurrencySpot.upsert(...)`
 - make `get_asset_list()` return the same effective updater scope selected by `asset_list`,
   ticker-based runtime selection, or `asset_category_unique_identifier`
@@ -132,7 +132,7 @@ This ADR does not include:
 - [x] Migrate spot bars to the supported ms-markets asset-indexed DataNode foundation.
   Scope: replace the migrated spot path's hand-rolled asset resolution with the concrete
   ms-markets-supported asset-indexed DataNode base class or helpers, while preserving the published
-  `(time_index, unique_identifier)` table contract.
+  `(time_index, asset_identifier)` table contract.
 
 - [x] Replace legacy spot category and ticker asset loading with ms-markets asset lookups.
   Scope: resolve direct ticker scope and `asset_category_unique_identifier` scope to ms-markets

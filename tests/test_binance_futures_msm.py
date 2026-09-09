@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import datetime as dt
-from decimal import Decimal
-from types import SimpleNamespace
 import unittest
 import uuid
+from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from src.assets.binance_asset_characteristics import (
+    write_binance_futures_asset_characteristics,
+)
 from src.assets.binance_futures_msm import (
     BinanceFuturesRegistrationResolution,
     build_binance_underlying_index_definition,
@@ -15,9 +18,6 @@ from src.assets.binance_futures_msm import (
     register_binance_futures_assets,
     resolve_registered_futures_assets_by_unique_identifier,
     shared_currency_reference_unique_identifier,
-)
-from src.assets.binance_asset_characteristics import (
-    write_binance_futures_asset_characteristics,
 )
 from src.settings import BINANCE_COINM_FUTURES_TYPE, BINANCE_FUTURES_TYPE
 

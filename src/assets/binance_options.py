@@ -22,12 +22,12 @@ from .binance_spot_source import (
 )
 from .binance_usdm_futures import _load_markets_constants
 from .binance_usdm_futures_source import _timestamp_ms_to_utc
-from .msm_runtime import create_spot_markets_runtime
 from .msm_asset_registry import (
     MsmAssetRegistrationDefinition,
     MsmAssetTypeDefinition,
     ensure_msm_assets,
 )
+from .msm_runtime import create_spot_markets_runtime
 
 MSM_CURRENCY_ASSET_TYPE = "currency"
 MSM_OPTION_ASSET_TYPE = "option"

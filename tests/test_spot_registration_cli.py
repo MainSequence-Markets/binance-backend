@@ -1,20 +1,24 @@
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
 import unittest
 import uuid
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from src.registration.single_asset import (
     OPTION_ASSET_CLASS,
-    SPOT_ASSET_CLASS as SINGLE_SPOT_ASSET_CLASS,
-    SingleAssetRegistrationRequest,
     USDM_FUTURE_ASSET_CLASS,
+    SingleAssetRegistrationRequest,
     run_single_asset_registration,
+)
+from src.registration.single_asset import (
+    SPOT_ASSET_CLASS as SINGLE_SPOT_ASSET_CLASS,
 )
 from src.registration.top_market_cap import (
     SPOT_ASSET_CLASS as TOP_SPOT_ASSET_CLASS,
+)
+from src.registration.top_market_cap import (
     TopMarketCapRegistrationRequest,
     run_top_market_cap_registration,
 )

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import os
 import subprocess
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from examples import full_account_portfolio_workflow as workflow

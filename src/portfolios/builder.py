@@ -21,22 +21,22 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 import pandas as pd
-from pydantic import BaseModel, ConfigDict
 from msm.settings import ASSET_IDENTIFIER_DIMENSION
+from pydantic import BaseModel, ConfigDict
 
 from ..binance_raw_locations import normalize_frequency_id
 from ..data_nodes import BinanceTradeTimeBarsConfig, BinanceTradeTimeBarsNode
 from ..settings import BINANCE_FUTURES_UID_SUFFIX
+from .calendar import ensure_crypto_24_7_calendar
 from .config import (
     DEFAULT_COMMISSION_FEE,
     DEFAULT_NUM_TOP_ASSETS,
     DEFAULT_PORTFOLIO_FREQUENCY_ID,
     PORTFOLIO_CALENDAR_IDENTIFIER,
     PORTFOLIO_INDEX_TYPE,
-    build_published_index_unique_identifier,
     build_portfolio_unique_identifier,
+    build_published_index_unique_identifier,
 )
-from .calendar import ensure_crypto_24_7_calendar
 from .market_cap_series import (
     BinanceMarketCap,
     BinanceMarketCapStorage,
@@ -83,7 +83,7 @@ class MarketCapSignalAsset(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    unique_identifier: str
+    asset_identifier: str
     spot_reference_asset_unique_identifier: str
 
 
@@ -252,7 +252,7 @@ def _market_cap_signal_asset_scope(
 ) -> list[MarketCapSignalAsset]:
     return [
         MarketCapSignalAsset(
-            unique_identifier=binding.unique_identifier,
+            asset_identifier=binding.unique_identifier,
             spot_reference_asset_unique_identifier=(
                 binding.spot_reference_asset_unique_identifier
             ),
@@ -412,10 +412,10 @@ def _read_source_bars_frame(
     bars_table_uid: str,
     asset_identifiers: Sequence[str],
 ) -> pd.DataFrame:
-    from mainsequence.meta_tables import APIDataNode
+    from mainsequence.meta_tables import TimeIndexTableRef
 
     return _read_available_frame(
-        APIDataNode.build_from_table_uid(bars_table_uid),
+        TimeIndexTableRef.from_uid(bars_table_uid),
         asset_identifiers,
     )
 

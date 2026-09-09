@@ -1,16 +1,16 @@
 from __future__ import annotations
 
 import datetime as dt
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from src.assets.binance_options import (
-    BinanceOptionsRegistrationPlan,
-    BinanceOptionsCurrencyAssetDefinition,
     BinanceOptionAssetDefinition,
-    BinanceOptionsPricingConfiguration,
     BinanceOptionsAssetKind,
+    BinanceOptionsCurrencyAssetDefinition,
+    BinanceOptionsPricingConfiguration,
+    BinanceOptionsRegistrationPlan,
     register_binance_options_assets,
 )
 

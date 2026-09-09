@@ -12,8 +12,9 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlparse
 from urllib.request import Request, urlopen
 
-import mainsequence.client as msc
 import pandas as pd
+
+import mainsequence.client as msc
 
 from ..assets import (
     fetch_binance_spot_exchange_info,

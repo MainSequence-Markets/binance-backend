@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
-
 from msm_portfolios.data_nodes import ASSET_IDENTIFIER, PortfoliosDataNode
 
 

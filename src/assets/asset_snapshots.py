@@ -15,7 +15,6 @@ from ..settings import (
     BINANCE_UID_SUFFIX,
 )
 
-
 SnapshotInput = Mapping[str, Any] | Any
 
 

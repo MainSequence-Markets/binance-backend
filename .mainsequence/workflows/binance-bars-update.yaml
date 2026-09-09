@@ -1,0 +1,16 @@
+api_version: 2.2.0
+name: binance-connectors-market-data
+resources:
+- key: binance-bars-update
+  kind: job
+  spec:
+    name: Binance Bars Update
+    description: Execute a Binance OHLCV bar update selected by per-run CLI arguments.
+    execution_path: src/cli/run_bars_datanode_entry.py
+    cpu_request: '1'
+    memory_request: '4'
+    max_runtime_seconds: 7200
+    spot: false
+    automatic_redeployment:
+      enabled: false
+      tag_regex: null

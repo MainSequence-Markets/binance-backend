@@ -11,6 +11,7 @@ from ..settings import (
     BINANCE_FUTURES_TYPE,
     BINANCE_FUTURES_VENUE,
 )
+from .binance_spot_source import fetch_binance_spot_exchange_info
 from .binance_usdm_futures import (
     BinanceUsdmCurrencyAssetDefinition,
     _build_currency_definition,
@@ -24,7 +25,6 @@ from .binance_usdm_futures_source import (
     load_binance_usdm_asset_info,
     load_binance_usdm_delivery_symbols,
 )
-from .binance_spot_source import fetch_binance_spot_exchange_info
 
 
 class BinanceUsdmDeliveryAssetKind(StrEnum):

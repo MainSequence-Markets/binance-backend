@@ -6,8 +6,8 @@ from pathlib import Path
 
 import streamlit as st
 
-from mainsequence.dashboards.streamlit.scaffold import PageConfig, run_page
 from mainsequence import logger
+from mainsequence.dashboards.streamlit.scaffold import PageConfig, run_page
 
 # Ensure repo root is importable (same as before)
 ROOT = Path(__file__).resolve().parent

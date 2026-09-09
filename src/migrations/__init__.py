@@ -1,6 +1,6 @@
 """Project-local SDK MetaTable migration provider for binance-connectors.
 
-Built on the SDK migration builders (``mainsequence`` 4.3.x / ``ms-markets`` 0.0.39):
+Built on the SDK 8 migration builders (``mainsequence`` 8.1.8 / ``ms-markets`` 1.0.13):
 ``build_alembic_version_metatable`` + ``build_metatable_migration_provider`` replace the previously
 hand-written ``AlembicVersionMetaTable`` subclass, ``AlembicMetaTableMigration`` construction, and the
 per-namespace version-location logic (the SDK now derives the per-namespace version directory from
@@ -10,12 +10,6 @@ table app (``PROJECT_TABLE_APP``), the ``src.``-prefixed script/version location
 
 from __future__ import annotations
 
-from mainsequence.meta_tables import POSTGRES_IDENTIFIER_MAX_LENGTH, bounded_identifier
-from mainsequence.meta_tables.migrations import (
-    build_alembic_version_metatable,
-    build_metatable_migration_provider,
-    metadata_for_models,
-)
 from msm.base import MARKETS_SCHEMA, MarketsBase, markets_table_name
 from msm.models import AccountGroupTable, AccountTable, AssetTable
 from msm.settings import (
@@ -23,9 +17,14 @@ from msm.settings import (
     markets_configured_namespace,
 )
 
+from mainsequence.meta_tables import POSTGRES_IDENTIFIER_MAX_LENGTH, bounded_identifier
+from mainsequence.meta_tables.migrations import (
+    build_alembic_version_metatable,
+    build_metatable_migration_provider,
+    metadata_for_models,
+)
 from src.migrations.registry import metatable_provider_models
 from src.settings import PROJECT_NAMESPACE, PROJECT_NAMESPACE_SLUG, PROJECT_TABLE_APP
-
 
 PROJECT_METATABLE_NAMESPACE = markets_configured_namespace(PROJECT_NAMESPACE)
 

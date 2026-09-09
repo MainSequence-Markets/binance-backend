@@ -8,12 +8,12 @@ return-anchored market-cap series the signal consumes. See ``docs/adr/0008-*.md`
 
 from __future__ import annotations
 
+from .calendar import ensure_crypto_24_7_calendar
 from .config import (
     DEFAULT_PORTFOLIO_FREQUENCY_ID,
     PORTFOLIO_CALENDAR_IDENTIFIER,
     build_portfolio_unique_identifier,
 )
-from .calendar import ensure_crypto_24_7_calendar
 from .flow import create_market_cap_portfolio_full
 from .market_cap_series import BinanceMarketCap, BinanceMarketCapStorage
 from .valuation import PortfolioValuationResolver, ValuationMappedPortfoliosDataNode
