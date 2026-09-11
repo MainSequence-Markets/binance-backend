@@ -1,0 +1,12 @@
+api_version: 2.2.0
+name: binance-connectors-api
+resources:
+- key: binance-connectors-api
+  kind: resource_release
+  spec:
+    release_kind: fastapi
+    resource_uid: c75b59fd-314a-430a-90a5-a7a615e03390
+    automatic_deployment: true
+    revision_retention_count: 3
+    cors_allowed_origins:
+    - https://*.site-dev.main-sequence.app
