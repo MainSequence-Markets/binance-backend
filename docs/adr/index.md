@@ -11,3 +11,5 @@
 - [ADR 0009: Portfolio Quote Valuation Asset Configuration](0009-portfolio-quote-valuation-asset-configuration.md)
 - [ADR 0010: Adopt ms-markets 1.0.13 And The Capability API](0010-ms-markets-1-0-13-and-capability-api.md)
 - [ADR 0011: Consume The ms-markets HTTP Toolkit](0011-consume-ms-markets-http-toolkit.md)
+- [ADR 0012: Universe-Configured Base-Currency Market-Cap Observations](0012-universe-configured-base-currency-market-cap.md)
+- [ADR 0013: Universe-Backed Market-Cap Portfolios](0013-universe-backed-market-cap-portfolios.md)

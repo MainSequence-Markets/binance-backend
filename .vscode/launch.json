@@ -1,6 +1,39 @@
 {
-  "version": "0.0.1",
+  "version": "0.2.0",
   "configurations": [
+    {
+      "name": "Local: Binance FastAPI",
+      "type": "python",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": [
+        "api.app.main:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8321",
+        "--reload"
+      ],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "envFile": "${workspaceFolder}/.env",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}",
+        "BINANCE_CONNECTORS_CORS_ORIGINS": "http://127.0.0.1:5174,http://localhost:5174"
+      },
+      "justMyCode": false,
+      "subProcess": true
+    },
+    {
+      "name": "Local: Binance monitor",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "npm run dev -- --host 127.0.0.1 --port 5174",
+      "cwd": "${workspaceFolder}/../binanceconnectorsmonitor-9bb7022a-7932-4a99-9c8f-07173aec8b1f",
+      "env": {
+        "VITE_API_BASE_URL": "http://127.0.0.1:8321"
+      }
+    },
     {
       "name": "Example Dashboard",
       "type": "python",
@@ -279,6 +312,16 @@
         "PYTHONPATH": "${workspaceFolder}"
       },
       "justMyCode": false
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Local: Binance API + monitor",
+      "configurations": [
+        "Local: Binance FastAPI",
+        "Local: Binance monitor"
+      ],
+      "stopAll": true
     }
   ]
 }

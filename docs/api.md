@@ -1,7 +1,7 @@
 # Capability API
 
 The repository exposes the same core capability structure as Alpaca Connectors for project state,
-assets, accounts, and immutable account holdings. The implementation is a thin provider adapter:
+assets, accounts, immutable account holdings, Universe sources, and Asset Universes. The implementation is a thin provider adapter:
 canonical account, asset, and holdings access delegates to `ms-markets`; Binance-specific discovery,
 credential validation, registration, and snapshots remain under `src/`.
 
@@ -13,6 +13,17 @@ credential validation, registration, and snapshots remain under `src/`.
   deactivation
 - `/v1/accounts/{account_uid}/holdings`, latest snapshots, capture preflight/action, and snapshot
   detail
+- `/v1/market-data/bar-configurations`, discovery, CRUD, and deterministic shared-dataset resolution
+- `/v1/signal-jobs`, discovery, CRUD, run/pause/resume/reconcile, Job runs, and signal observations
+- `/v1/portfolio-rebalance-configurations`, discovery, CRUD, and persisted-calendar policy
+- `/v1/portfolio-configurations`, discovery, CRUD, read-only preflight, run submission, and Job runs
+- `/v1/operations/job-runs/{job_run_uid}`, owned JobRun status, logs, image, commit, and failure details
+- `/v1/universe-sources`, discovery, CRUD, and read-only CoinLore preview
+- `/v1/universes`, discovery, CRUD, assets, dry-run/execute Run, activation, deactivation, and removal
+
+Signal creation accepts an `universe_uid` and resolves the project's single
+`BinanceMarketCapTS` table internally. Portfolio creation accepts a
+`bars_configuration_uid`; neither workflow accepts a TimeIndexMetaTable UID.
 
 Collection responses use `items` plus `pageInfo`. Discovery responses use
 `command-center.resource_discovery@v1`, and account bulk preflights use
@@ -44,8 +55,13 @@ After authentication and migrations:
 ```bash
 mainsequence code-repository refresh-token --path .
 mainsequence migrations upgrade --provider src.migrations:migration head
-uv run uvicorn api.app.main:app --host 0.0.0.0 --port 8000
+uv run uvicorn api.app.main:app --host 127.0.0.1 --port 8321 --reload
 ```
+
+From VS Code, select **Local: Binance API + monitor** to start this API and the sibling Binance
+monitor Vite site together. The compound launch uses `http://127.0.0.1:8321` for the API,
+`http://127.0.0.1:5174` for the site, enables the matching local CORS origin, and stops both
+processes when the debug session ends.
 
 For offline contract tests, `create_app(attach_runtime=False)` skips platform attachment.
 

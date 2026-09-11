@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+
+from src.universes.coinlore import CoinLoreMarketCapRecord
+from src.universes.services import build_market_cap_universe_plan
+from src.universes.sources import UniverseSource, normalize_source_values
+
+
+def _source(*, top_n: int = 2, exclude_stablecoins: bool = True) -> UniverseSource:
+    now = dt.datetime(2026, 9, 10, tzinfo=dt.timezone.utc)
+    return UniverseSource(
+        uid=uuid.uuid4(),
+        name="Top crypto",
+        source_kind="market_cap",
+        provider="coinlore",
+        top_n=top_n,
+        denomination="USD",
+        exclude_stablecoins=exclude_stablecoins,
+        enabled=True,
+        created_at=now,
+        updated_at=now,
+    )
+
+
+def _record(provider_id: str, symbol: str, rank: int, market_cap: str):
+    return CoinLoreMarketCapRecord(
+        provider_id=provider_id,
+        symbol=symbol,
+        name=symbol,
+        rank=rank,
+        market_cap=Decimal(market_cap),
+    )
+
+
+def test_source_normalization_enforces_supported_semantics() -> None:
+    assert normalize_source_values(name=" Top 10 ", top_n=10) == {
+        "name": "Top 10",
+        "source_kind": "market_cap",
+        "provider": "coinlore",
+        "top_n": 10,
+        "denomination": "USD",
+        "exclude_stablecoins": True,
+    }
+    with pytest.raises(ValueError, match="between"):
+        normalize_source_values(name="bad", top_n=0)
+    with pytest.raises(ValueError, match="coinlore"):
+        normalize_source_values(name="bad", top_n=1, provider="other")
+
+
+def test_market_cap_plan_selects_base_currency_assets_and_filters_stablecoins() -> None:
+    btc_uid = uuid.uuid4()
+    existing = {
+        "BTC__BINANCE": SimpleNamespace(uid=btc_uid, asset_type="currency"),
+    }
+    plan = build_market_cap_universe_plan(
+        _source(top_n=2),
+        provider_records=[
+            _record("90", "USDT", 1, "150000000000"),
+            _record("1", "BTC", 2, "1000000000000"),
+            _record("80", "ETH", 3, "500000000000"),
+        ],
+        binance_currency_symbols={"BTC", "ETH", "USDT"},
+        existing_assets_by_identifier=existing,
+        observed_at=dt.datetime(2026, 9, 10, tzinfo=dt.timezone.utc),
+    )
+
+    assert plan.selected_symbols == ("BTC", "ETH")
+    assert plan.asset_identifiers_by_symbol == {
+        "BTC": "BTC__BINANCE",
+        "ETH": "ETH__BINANCE",
+    }
+    assert plan.asset_uids_by_symbol == {"BTC": str(btc_uid)}
+    assert plan.missing_asset_identifiers == ("ETH__BINANCE",)
+    assert plan.exclusions == ({"symbol": "USDT", "reason": "stablecoin"},)
+    assert not plan.blockers
+
+
+def test_market_cap_plan_reports_collisions_and_catalog_blockers() -> None:
+    plan = build_market_cap_universe_plan(
+        _source(top_n=1, exclude_stablecoins=False),
+        provider_records=[
+            _record("a", "ABC", 1, "10"),
+            _record("b", "ABC", 2, "9"),
+            _record("c", "XYZ", 3, "8"),
+        ],
+        binance_currency_symbols={"XYZ"},
+        existing_assets_by_identifier={},
+    )
+
+    assert plan.selected_symbols == ("XYZ",)
+    assert plan.collisions == {"ABC": ("a", "b")}
+    assert any("ambiguous" in blocker for blocker in plan.blockers)
+
+
+def test_market_cap_plan_skips_non_binance_symbols_before_top_n_selection() -> None:
+    plan = build_market_cap_universe_plan(
+        _source(top_n=1, exclude_stablecoins=False),
+        provider_records=[
+            _record("a", "OFFCAT", 1, "10"),
+            _record("b", "BTC", 2, "9"),
+        ],
+        binance_currency_symbols={"BTC"},
+        existing_assets_by_identifier={},
+    )
+
+    assert plan.selected_symbols == ("BTC",)
+    assert {item["reason"] for item in plan.exclusions} == {"not_in_binance_catalog"}
+    assert not plan.blockers
+
+
+def test_universe_tables_use_distinct_project_contracts() -> None:
+    from src.data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
+    from src.universes.registry import AssetUniverseTable
+    from src.universes.sources import UniverseSourceTable
+
+    assert UniverseSourceTable.__markets_base_identifier__ == "UniverseSource"
+    assert AssetUniverseTable.__markets_base_identifier__ == "AssetUniverse"
+    assert BaseCurrencyMarketCapStorage.__markets_base_identifier__ == "BinanceMarketCapTS"
+    assert BaseCurrencyMarketCapStorage.__index_names__ == ["time_index", "asset_identifier"]
+    assert BaseCurrencyMarketCapStorage.__cadence__ == "1d"
+    assert set(BaseCurrencyMarketCapStorage.__table__.columns.keys()) == {
+        "time_index",
+        "asset_identifier",
+        "market_cap",
+        "price",
+        "volume",
+    }
+    source_indexes = list(UniverseSourceTable.__table__.indexes)
+    assert any(
+        index.unique
+        and {column.name for column in index.columns}
+        == {
+            "source_kind",
+            "provider",
+            "top_n",
+            "denomination",
+            "exclude_stablecoins",
+        }
+        for index in source_indexes
+    )
+
+
+def test_market_cap_plan_is_deeply_immutable() -> None:
+    plan = build_market_cap_universe_plan(
+        _source(top_n=1, exclude_stablecoins=False),
+        provider_records=[_record("1", "BTC", 1, "10")],
+        binance_currency_symbols={"BTC"},
+        existing_assets_by_identifier={},
+    )
+
+    with pytest.raises(TypeError):
+        plan.asset_identifiers_by_symbol["BTC"] = "changed"

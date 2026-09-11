@@ -11,7 +11,11 @@ table app (``PROJECT_TABLE_APP``), the ``src.``-prefixed script/version location
 from __future__ import annotations
 
 from msm.base import MARKETS_SCHEMA, MarketsBase, markets_table_name
-from msm.models import AccountGroupTable, AccountTable, AssetTable
+from msm.models import AccountGroupTable, AccountTable, AssetCategoryTable, AssetTable
+from msm.models.calendars import CalendarTable
+from msm.models.indices import IndexTable
+from msm.models.portfolios import PortfolioTable
+from msm.models.portfolios.signals import SignalMetadataTable
 from msm.settings import (
     markets_auto_register_namespace,
     markets_configured_namespace,
@@ -58,6 +62,11 @@ _DEPENDENCY_MODELS: tuple[type[MarketsBase], ...] = (
     AssetTable,
     AccountGroupTable,
     AccountTable,
+    AssetCategoryTable,
+    PortfolioTable,
+    CalendarTable,
+    IndexTable,
+    SignalMetadataTable,
 )
 
 
@@ -70,10 +79,7 @@ def project_target_metadata_for_models(models: list[type[MarketsBase]]):
 def project_include_object_hook(object_, name, type_, reflected, compare_to):
     """Keep ms-markets dependency tables available for FK resolution only."""
 
-    dependency_table_names = {
-        model.__table__.name
-        for model in _DEPENDENCY_MODELS
-    }
+    dependency_table_names = {model.__table__.name for model in _DEPENDENCY_MODELS}
     if type_ == "table" and name in dependency_table_names:
         return False
 

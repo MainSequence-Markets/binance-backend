@@ -22,6 +22,22 @@ Commands run in the active namespace (`MSM_AUTO_REGISTER_NAMESPACE`).
 
 `migrations` is available as `binance-connectors migrations …` (no dedicated script).
 
+## Market-cap Universes
+
+Create and preview a source, create its empty Universe, then dry-run and explicitly execute it:
+
+```bash
+binance-connectors universe-source create --name "Top 100 crypto" --top-n 100
+binance-connectors universe-source preview <SOURCE_UID>
+binance-connectors universe create --source-uid <SOURCE_UID>
+binance-connectors universe run <UNIVERSE_UID>
+binance-connectors universe run <UNIVERSE_UID> --execute
+binance-connectors run-market-cap-datanode --universe-uid <UNIVERSE_UID>
+```
+
+The source selects base currencies; it does not store a quote currency or register spot/futures
+instruments. Stablecoins are excluded by default.
+
 ## Assets
 
 Register a single Binance asset (spot pair or USD-M perpetual):
@@ -70,6 +86,37 @@ account register --account-family usdm_futures
 
 ## Portfolios
 
+The preferred ADR 0013 workflow uses durable resources and dedicated Main Sequence Jobs:
+
+```bash
+binance-connectors signal-job create --name "Top crypto market cap" --universe-uid <UNIVERSE_UID> --schedule-type interval --schedule-every 1 --schedule-period days
+binance-connectors signal-job list
+binance-connectors signal-job run <SIGNAL_CONFIGURATION_UID>
+binance-connectors signal-job observations <SIGNAL_CONFIGURATION_UID>
+
+binance-connectors bars-configuration create --name "Daily Binance bars"
+binance-connectors bars-configuration list
+
+binance-connectors portfolio-rebalance create --name "Daily crypto close"
+
+binance-connectors portfolio create --name "Top crypto in USDT" --signal-configuration-uid <SIGNAL_CONFIGURATION_UID> --bars-configuration-uid <BARS_CONFIGURATION_UID> --rebalance-configuration-uid <REBALANCE_CONFIGURATION_UID> --valuation-quote-asset-uid <USDT_ASSET_UID> --schedule-type interval --schedule-every 1 --schedule-period days
+binance-connectors portfolio preflight <PORTFOLIO_CONFIGURATION_UID>
+binance-connectors portfolio run <PORTFOLIO_CONFIGURATION_UID>
+binance-connectors portfolio runs <PORTFOLIO_CONFIGURATION_UID>
+```
+
+Prepare persistent interpolated-price storage as an operator migration step, or verify it without writes:
+
+```bash
+binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d
+binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d --check-only
+```
+
+Portfolio preflight and `--check-only` never register assets, publish data, generate a revision, or apply a migration. Signal and portfolio Job entrypoints resolve their configuration from `JOB_RUN_UID`; they do not accept business arguments.
+
+The category-based commands below remain available as legacy compatibility paths.
+
+
 Build a market-cap-weighted portfolio for an **existing** category (assumes assets + bars exist; the
 portfolio run drives the whole DataNode graph via `update_tree`):
 ```
@@ -87,7 +134,8 @@ portfolio mkcap top_50 --refresh        # force re-registering the top-N even if
 
 Generate a **scoped, named** revision — only the tables you select. The default project provider is
 narrow and does not enumerate every Binance bar family/frequency. Scopes: `assets`, `accounts`,
-`portfolio`, `bars` (default `1d` trade-time bars), `bars:<freq>` / `bars:trade:<freq>` for one
+`portfolio`, `universes`, `market-cap`, `bars` (default `1d` trade-time bars),
+`bars:<freq>` / `bars:trade:<freq>` for one
 trade-time bar table, `bars:kline:<freq>` for one kline table, `bars:imbalance`, and `all` for the
 default provider scope; or an explicit table identifier via `--table`. The `--name` becomes the
 Alembic message (revision filename); all scopes share one version table / history.
@@ -97,6 +145,8 @@ binance-connectors migrations revision --scope bars:1d
 binance-connectors migrations revision --scope bars:kline:1d --name "add 1d kline bars"
 binance-connectors migrations revision --scope accounts,assets --name "account + asset tables"
 binance-connectors migrations revision --table BinanceMarketCapTS --name "market cap series"
+binance-connectors migrations revision --scope universes,market-cap --name "ADR 0012 universes and observed market cap"
+binance-connectors migrations revision --scope portfolio-configurations --name "ADR 0013 portfolio configurations"
 ```
 
 Inspect / apply (SDK commands, full provider):
@@ -110,4 +160,6 @@ mainsequence migrations upgrade head --provider src.migrations:migration
 Project tables are named `binance_connectors__<concept>[_<frequency>]__<namespace>` — e.g.
 `binance_connectors__barskl_1m__<namespace_slug>` (kline 1m),
 `…__barstrd_1d__…` (trade-time 1d), `…__barsimb__…` (imbalance), `…__acct_spot__…`, `…__acct_usdm__…`,
-`…__asset_char__…`, `…__mktcap_1d__…`. The logical identifier (`__metatable_identifier__`) is unchanged.
+`…__asset_char__…`, `…__mktcap_1d__…`, `…__universe_source__…`,
+`…__asset_universe__…`, `…__market_cap_signal_configuration__…`, `…__portfolio_rebalance_configuration__…`, and `…__market_cap_portfolio_configuration__…`. The logical identifier
+(`__metatable_identifier__`) is unchanged.

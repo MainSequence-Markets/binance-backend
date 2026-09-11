@@ -121,11 +121,18 @@ def create_api_markets_runtime(**schema_kwargs: Any) -> Any:
 
     from msm.data_nodes.accounts.storage import AccountHoldingsStorage
     from msm.models import AccountHoldingsSetTable, AccountTable
+    from msm_portfolios.models import portfolio_sqlalchemy_models
 
     from ..account.binance_account_details import (
         BinanceFuturesAccountDetail,
         BinanceSpotAccountDetails,
     )
+    from ..data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
+    from ..data_nodes.binance_bars_storage import trade_time_bars_storage
+    from ..market_data import project_market_data_configuration_models
+    from ..portfolios.configurations import project_portfolio_configuration_models
+    from ..universes.registry import AssetUniverseTable
+    from ..universes.sources import UniverseSourceTable
 
     requested: list[Any] = [
         *_spot_markets_models(include_categories=True),
@@ -135,9 +142,70 @@ def create_api_markets_runtime(**schema_kwargs: Any) -> Any:
         AccountHoldingsStorage,
         BinanceSpotAccountDetails,
         BinanceFuturesAccountDetail,
+        UniverseSourceTable,
+        AssetUniverseTable,
+        BaseCurrencyMarketCapStorage,
+        trade_time_bars_storage("1d"),
+        *project_market_data_configuration_models(),
+        *portfolio_sqlalchemy_models(),
+        *project_portfolio_configuration_models(),
     ]
     deduplicated = list(dict.fromkeys(requested))
     return _ensure_markets_engine(deduplicated, **schema_kwargs)
+
+
+def create_portfolio_markets_runtime(
+    *,
+    models: Sequence[Any] | None = None,
+    **schema_kwargs: Any,
+) -> Any:
+    """Attach the complete canonical and connector-owned portfolio model graph."""
+
+    from msm_portfolios.models import portfolio_sqlalchemy_models
+
+    from ..data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
+    from ..data_nodes.binance_bars_storage import trade_time_bars_storage
+    from ..market_data import project_market_data_configuration_models
+    from ..portfolios.configurations import project_portfolio_configuration_models
+    from ..universes.registry import AssetUniverseTable
+    from ..universes.sources import UniverseSourceTable
+
+    requested: list[Any] = [
+        *_spot_markets_models(include_categories=True),
+        UniverseSourceTable,
+        AssetUniverseTable,
+        BaseCurrencyMarketCapStorage,
+        trade_time_bars_storage("1d"),
+        *project_market_data_configuration_models(),
+        *portfolio_sqlalchemy_models(),
+        *project_portfolio_configuration_models(),
+        *(models or ()),
+    ]
+    return _ensure_markets_engine(list(dict.fromkeys(requested)), **schema_kwargs)
+
+
+def create_universe_markets_runtime(
+    *,
+    models: Sequence[Any] | None = None,
+    **schema_kwargs: Any,
+) -> Any:
+    """Attach the complete Universe and observed market-cap model graph."""
+
+    from msm.api.assets import AssetCategoryMembership
+
+    from ..data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
+    from ..universes.registry import AssetUniverseTable
+    from ..universes.sources import UniverseSourceTable
+
+    requested: list[Any] = [
+        *_spot_markets_models(include_categories=True),
+        *AssetCategoryMembership.__required_tables__,
+        UniverseSourceTable,
+        AssetUniverseTable,
+        BaseCurrencyMarketCapStorage,
+        *(models or ()),
+    ]
+    return _ensure_markets_engine(list(dict.fromkeys(requested)), **schema_kwargs)
 
 
 def attach_bars_runtime(
@@ -184,6 +252,8 @@ __all__ = [
     "attach_bars_runtime",
     "create_futures_markets_runtime",
     "create_api_markets_runtime",
+    "create_portfolio_markets_runtime",
     "create_spot_markets_runtime",
+    "create_universe_markets_runtime",
     "register_bars_storage_runtime",
 ]

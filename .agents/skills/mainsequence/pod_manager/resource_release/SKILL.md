@@ -150,7 +150,7 @@ Center SDK skills own frontend implementation.
 
 ## Prepare Widget-Extension Inputs
 
-For `widget_extension`, supply only `code_repository_branch_uid`, `name`, and optional
+For `widget_extension`, supply only `code_repository_branch_uid`, `name`, required `entrypoint`, and optional
 repository-relative `root_directory`. Do not supply `extension_id`, a
 CodeRepositoryResource or image UID, build/runtime settings, environment, secrets,
 publication version, or an automatic-deployment policy. Automatic deployment
@@ -160,6 +160,14 @@ The release UID identifies the backend release. Manifest `id` and SemVer are
 validated immutable build outputs, not release fields. Every build attempt uses
 the existing `ResourceReleaseRun`; successful publications are historical
 versions, not deployment attempts or a second deployment model.
+
+Widget consumers use the canonical DRF revision/dependency and nested publication
+bundle routes documented in `docs/command_center/widgets.md`. Pin exact registered
+revision UIDs; a release's active pointer or latest version is not a workspace
+dependency. Bundle access rechecks current release and Environment visibility and
+verifies the entire Artifact hash, including conditional reads. Public links pin
+their own protected snapshot and dependency plan. Do not invent a parallel MCP
+widget registry or new MCP tool names for these DRF-only consumption actions.
 
 ## Configure Automatic Redeployment
 
@@ -195,7 +203,7 @@ Call `resource_release.create` once with the exact discriminated request:
 - runtime kinds use `resource_uid` and `related_image_uid`;
 - `static_site` uses `code_repository_branch_uid`, `name`, and only currently
   advertised static configuration; or
-- `widget_extension` uses `code_repository_branch_uid`, `name`, and optional
+- `widget_extension` uses `code_repository_branch_uid`, `name`, required `entrypoint`, and optional
   `root_directory`.
 
 Creation uses the canonical authorization, credit, validation, persistence,

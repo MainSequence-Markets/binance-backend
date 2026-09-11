@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime as dt
 from typing import Any, Literal
 
 from msm.api.http import (
@@ -209,6 +210,126 @@ class HoldingsCaptureResponse(BaseModel):
     time_index: Any
     holdings_rows: int
     unresolved_symbols: list[str]
+
+
+class UniverseSourceCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=255)
+    source_kind: Literal["market_cap"] = "market_cap"
+    provider: Literal["coinlore"] = "coinlore"
+    top_n: int = Field(gt=0, le=2000)
+    denomination: Literal["USD"] = "USD"
+    exclude_stablecoins: bool = True
+    enabled: bool = True
+
+
+class UniverseSourceUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    source_kind: Literal["market_cap"] | None = None
+    provider: Literal["coinlore"] | None = None
+    top_n: int | None = Field(default=None, gt=0, le=2000)
+    denomination: Literal["USD"] | None = None
+    exclude_stablecoins: bool | None = None
+    enabled: bool | None = None
+
+    @model_validator(mode="after")
+    def require_change(self) -> UniverseSourceUpdateRequest:
+        if not self.model_fields_set:
+            raise ValueError("At least one universe-source field must be provided.")
+        return self
+
+
+class UniverseSourceResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    uid: str
+    name: str
+    source_kind: str
+    provider: str
+    top_n: int
+    denomination: str
+    exclude_stablecoins: bool
+    enabled: bool
+    created_at: dt.datetime
+    updated_at: dt.datetime
+
+
+class UniverseSourcePreviewResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source: UniverseSourceResponse
+    plan_summary: dict[str, Any]
+    has_blockers: bool
+
+
+class UniverseCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_uid: str = Field(min_length=1)
+    display_name: str | None = Field(default=None, min_length=1, max_length=255)
+
+
+class UniverseUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = Field(default=None, max_length=2000)
+    is_active: bool | None = None
+
+    @model_validator(mode="after")
+    def require_change(self) -> UniverseUpdateRequest:
+        if not self.model_fields_set:
+            raise ValueError("At least one Asset Universe field must be provided.")
+        return self
+
+
+class UniverseResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    uid: str
+    source_uid: str
+    asset_category_uid: str
+    display_name: str
+    name: str
+    source_kind: str
+    provider: str
+    top_n: int
+    denomination: str
+    exclude_stablecoins: bool
+    is_active: bool
+    asset_count: int
+    asset_category: dict[str, Any]
+    created_at: dt.datetime
+    updated_at: dt.datetime
+
+
+class JobRunFailureResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code: Literal["job_run_failed"]
+    message: str
+    retryable: bool = False
+
+
+class JobRunStatusResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    uid: str
+    job_uid: str
+    job_name: str
+    configuration_uid: str | None
+    status: str
+    execution_start: dt.datetime | None
+    execution_end: dt.datetime | None
+    commit_hash: str | None
+    runtime_image_uid: str | None
+    runtime_image_digest: str | None
+    command_args: list[str]
+    logs_url: str | None
+    error: JobRunFailureResponse | None
 
 
 SUPPORTED_ACCOUNT_FAMILIES = list(BINANCE_ACCOUNT_FAMILIES)

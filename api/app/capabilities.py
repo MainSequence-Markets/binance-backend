@@ -33,12 +33,42 @@ def capability_summaries() -> list[CapabilitySummary]:
             availability="available",
         ),
         CapabilitySummary(
+            key="universes",
+            name="Market-cap Universes",
+            purpose="Configure, preview, and materialize ranked Binance base-currency universes.",
+            contents=["universe sources", "asset universes", "base-currency memberships"],
+            actions=["preview", "run", "activate", "deactivate", "remove"],
+            surfaces=["api", "cli"],
+            availability="available",
+        ),
+        CapabilitySummary(
+            key="market-data",
+            name="Binance bars",
+            purpose=(
+                "Manage reusable Binance bars profiles that resolve shared datasets "
+                "without exposing TimeIndexMetaTable identifiers."
+            ),
+            contents=["bar configurations", "resolved shared bars dataset"],
+            actions=["create", "inspect", "resolve", "enable", "disable"],
+            surfaces=["api", "cli"],
+            availability="available",
+        ),
+        CapabilitySummary(
+            key="market-cap-observations",
+            name="Base-currency market cap",
+            purpose="Publish current USD market-cap observations for Universe currency assets.",
+            contents=["BinanceMarketCapTS"],
+            actions=["update from Universe"],
+            surfaces=["api", "cli"],
+            availability="available",
+        ),
+        CapabilitySummary(
             key="portfolios",
             name="Market-cap portfolios",
             purpose="Build Binance market-cap portfolios with shared price graph dependencies.",
             contents=["market-cap signal", "interpolated valuation prices", "portfolio values"],
             actions=["build portfolio"],
-            surfaces=["cli"],
-            availability="partial",
+            surfaces=["api", "cli"],
+            availability="available",
         ),
     ]

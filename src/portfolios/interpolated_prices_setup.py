@@ -126,9 +126,10 @@ def prepare_interpolated_prices_schema(
     *,
     frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID,
     revision_message: str | None = None,
+    check_only: bool = False,
     emit: EmitFn | None = None,
 ) -> InterpolatedPricesPreparationResult:
-    """Attach the bars source, apply its dynamic storage migration, and verify registration."""
+    """Attach the bars source, optionally migrate dynamic storage, and verify registration."""
 
     from mainsequence.client.metatables import TimeIndexMetaTable
 
@@ -141,6 +142,7 @@ def prepare_interpolated_prices_schema(
         dynamic_provider_env,
         find_interpolated_prices_storage_for_source,
         repair_source_cadence_metadata,
+        source_cadence_from_meta_table,
         source_time_index_meta_table_uid,
     )
     from .prices import resolve_bars_table_uid
@@ -159,10 +161,14 @@ def prepare_interpolated_prices_schema(
         ) from exc
 
     expected_cadence = str(getattr(source_storage, "__cadence__", frequency_id))
-    source_meta_table, source_cadence, source_cadence_repaired = repair_source_cadence_metadata(
-        source_meta_table,
-        expected_cadence=expected_cadence,
-    )
+    if check_only:
+        source_cadence = source_cadence_from_meta_table(source_meta_table)
+        source_cadence_repaired = False
+    else:
+        source_meta_table, source_cadence, source_cadence_repaired = repair_source_cadence_metadata(
+            source_meta_table,
+            expected_cadence=expected_cadence,
+        )
     source_uid = source_time_index_meta_table_uid(source_meta_table)
     storage_table = configured_binance_interpolated_prices_storage(
         source_time_index_meta_table_uid=source_uid,
@@ -181,6 +187,21 @@ def prepare_interpolated_prices_schema(
         source_cadence=source_cadence,
         upsample_frequency_id=frequency_id,
     )
+    if check_only:
+        if existing is None:
+            raise RuntimeError(
+                "Configured InterpolatedPrices storage is not registered: "
+                f"{storage_table_name}. Run the command again without --check-only."
+            )
+        return InterpolatedPricesPreparationResult(
+            source_table_name=source_table_name,
+            source_table_uid=source_uid,
+            source_cadence=source_cadence,
+            source_cadence_repaired=False,
+            interpolated_table_name=storage_table_name,
+            interpolated_table_uid=str(existing.uid),
+            revision_created=False,
+        )
     revision_created = False
     if existing is None and not _revision_contains_table(storage_table_name):
         _run_mainsequence_command(

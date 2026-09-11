@@ -343,10 +343,10 @@ widgets, through the ordinary `resource_release` workflow kind:
   spec:
     release_kind: widget_extension
     name: command-center-widgets
-    root_directory: command-center
+    entrypoint: src/extensions/table.ts
 ```
 
-This spec accepts exactly `release_kind`, `name`, and optional
+This spec accepts exactly `release_kind`, `name`, required `entrypoint`, and optional
 `root_directory`. Do not add `extension_id`, `resource_uid`,
 `related_image_uid`, build commands, output paths, environment, secrets,
 `automatic_deployment`, or `automatic_redeployment`. Automatic deployment is

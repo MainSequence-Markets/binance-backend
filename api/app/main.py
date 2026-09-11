@@ -13,8 +13,14 @@ from fastapi.responses import JSONResponse
 
 from .routers.accounts import router as accounts_router
 from .routers.assets import router as assets_router
+from .routers.bar_configurations import router as bar_configurations_router
 from .routers.holdings import router as holdings_router
+from .routers.operations import router as operations_router
+from .routers.portfolio_configurations import router as portfolio_configurations_router
 from .routers.project_state import router as project_state_router
+from .routers.signal_jobs import router as signal_jobs_router
+from .routers.universe_sources import router as universe_sources_router
+from .routers.universes import router as universes_router
 
 
 def create_app(*, attach_runtime: bool = True) -> FastAPI:
@@ -59,7 +65,11 @@ def create_app(*, attach_runtime: bool = True) -> FastAPI:
             response.headers["Cache-Control"] = "private, max-age=0, must-revalidate"
             response.headers["ETag"] = f'"{digest}"'
             response.headers["Vary"] = "Authorization, X-Resource-Release-UID"
-        elif "/registration/operations/" in request.url.path:
+        elif (
+            "/registration/operations/" in request.url.path
+            or request.url.path.startswith("/v1/operations/job-runs/")
+            or request.url.path.endswith("/observations")
+        ):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -89,8 +99,14 @@ def create_app(*, attach_runtime: bool = True) -> FastAPI:
 
     application.include_router(project_state_router)
     application.include_router(assets_router)
+    application.include_router(bar_configurations_router)
     application.include_router(accounts_router)
     application.include_router(holdings_router)
+    application.include_router(operations_router)
+    application.include_router(signal_jobs_router)
+    application.include_router(portfolio_configurations_router)
+    application.include_router(universe_sources_router)
+    application.include_router(universes_router)
     return application
 
 

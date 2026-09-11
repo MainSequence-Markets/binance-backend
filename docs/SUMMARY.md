@@ -11,6 +11,7 @@
 - [Accounts](accounts/index.md)
 - [Capability API](api.md)
 - [DataNodes](data_nodes/index.md)
+- [Market-Cap Universes](universes/index.md)
 - Portfolios
   - [Overview](portfolios/index.md)
   - [Account Valuation Resolver](portfolios/binance_account_valuation_resolver.md)
@@ -33,3 +34,5 @@
   - [ADR 0009: Portfolio Quote Valuation Asset Configuration](adr/0009-portfolio-quote-valuation-asset-configuration.md)
   - [ADR 0010: ms-markets 1.0.13 And Capability API](adr/0010-ms-markets-1-0-13-and-capability-api.md)
   - [ADR 0011: Consume The ms-markets HTTP Toolkit](adr/0011-consume-ms-markets-http-toolkit.md)
+  - [ADR 0012: Universe-Configured Base-Currency Market-Cap Observations](adr/0012-universe-configured-base-currency-market-cap.md)
+  - [ADR 0013: Universe-Backed Market-Cap Portfolios](adr/0013-universe-backed-market-cap-portfolios.md)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import unittest
+import uuid
 from contextlib import redirect_stderr
 from unittest.mock import patch
 
@@ -18,6 +19,26 @@ from src.registration.top_market_cap import SPOT_ASSET_CLASS, USDM_FUTURE_ASSET_
 
 
 class CliMainTests(unittest.TestCase):
+    def test_universe_commands_match_adr_0012(self) -> None:
+        parser = build_parser()
+
+        source = parser.parse_args(
+            ["universe-source", "create", "--name", "Top 25", "--top-n", "25"]
+        )
+        self.assertEqual(source.provider, "coinlore")
+        self.assertEqual(source.denomination, "USD")
+        self.assertTrue(source.exclude_stablecoins)
+
+        dry_run = parser.parse_args(["universe", "run", str(uuid.uuid4())])
+        self.assertFalse(dry_run.execute)
+        execution = parser.parse_args(["universe", "run", str(uuid.uuid4()), "--execute"])
+        self.assertTrue(execution.execute)
+
+        datanode = parser.parse_args(
+            ["run-market-cap-datanode", "--universe-uid", str(uuid.uuid4())]
+        )
+        self.assertTrue(datanode.universe_uid)
+
     def test_register_top_market_cap_assets_defaults(self) -> None:
         parser = build_parser()
 
@@ -237,6 +258,7 @@ class CliMainTests(unittest.TestCase):
                     "1d",
                     "--revision-message",
                     "dynamic prices",
+                    "--check-only",
                 ]
             )
 
@@ -244,6 +266,7 @@ class CliMainTests(unittest.TestCase):
         prepare.assert_called_once_with(
             frequency_id="1d",
             revision_message="dynamic prices",
+            check_only=True,
             emit=print,
         )
 

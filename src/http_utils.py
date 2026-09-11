@@ -7,6 +7,8 @@ import json
 import os
 import ssl
 import sys
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -97,3 +99,29 @@ def fetch_text(url: str, *, source_name: str) -> str:
 
 def fetch_json(url: str, *, source_name: str) -> dict[str, Any]:
     return json.loads(fetch_text(url, source_name=source_name))
+
+
+def fetch_json_with_retry(
+    url: str,
+    *,
+    source_name: str,
+    max_retries: int,
+    retry_delay_seconds: float,
+    fetcher: Callable[..., dict[str, Any]] = fetch_json,
+    sleeper: Callable[[float], None] = time.sleep,
+) -> dict[str, Any]:
+    """Fetch JSON with a bounded retry policy while retaining sanitized source errors."""
+    if max_retries < 0:
+        raise ValueError("max_retries must not be negative.")
+    last_error: Exception | None = None
+    for attempt in range(max_retries + 1):
+        try:
+            return fetcher(url, source_name=source_name)
+        except (RuntimeError, json.JSONDecodeError) as exc:
+            last_error = exc
+            if attempt == max_retries:
+                break
+            sleeper(retry_delay_seconds)
+    raise RuntimeError(
+        f"{source_name} request failed after {max_retries + 1} attempt(s)."
+    ) from last_error

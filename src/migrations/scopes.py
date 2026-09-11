@@ -6,8 +6,9 @@ want (avoiding DB clutter). Scoped providers reuse the **same** version table + 
 ``migration`` (``SHARED_PROVIDER_KWARGS``) — only ``metatable_models`` differs — so scoped revisions
 chain in one ordered history. The ``migrations revision`` wrapper CLI drives this.
 
-Scope tokens: named groups (``assets``, ``accounts``, ``portfolio``, ``bars``, ``bars:imbalance``,
-``all``), trade-time bars (``bars:1d`` / ``bars:trade:1d``), kline bars
+Scope tokens: named groups (``assets``, ``accounts``, ``portfolio``, ``universes``,
+``market-cap``, ``bars``, ``bars:imbalance``, ``all``), trade-time bars
+(``bars:1d`` / ``bars:trade:1d``), kline bars
 (``bars:kline:1d``), or an explicit ``__markets_base_identifier__`` / resolved
 ``__metatable_identifier__``.
 """
@@ -29,22 +30,40 @@ def _scope_groups() -> dict[str, list[type]]:
         BinanceSpotAccountDetails,
     )
     from src.assets.binance_asset_characteristics import BinanceAssetCharacteristicsTable
+    from src.data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
     from src.data_nodes.binance_bars_storage import (
         SUPPORTED_BAR_FREQUENCIES,
         BinanceTradeImbalanceBarsStorage,
         kline_bars_storage,
         trade_time_bars_storage,
     )
-    from src.portfolios.market_cap_series import BinanceMarketCapStorage
+    from src.market_data import project_market_data_configuration_models
+    from src.portfolios.configurations import project_portfolio_configuration_models
+    from src.universes.registry import AssetUniverseTable
+    from src.universes.sources import UniverseSourceTable
 
     groups: dict[str, list[type]] = {
         "assets": [BinanceAssetCharacteristicsTable],
         "accounts": [BinanceSpotAccountDetails, BinanceFuturesAccountDetail],
         "accounts:spot": [BinanceSpotAccountDetails],
         "accounts:futures": [BinanceFuturesAccountDetail],
-        "portfolio": [BinanceMarketCapStorage],
-        "bars": [trade_time_bars_storage("1d")],
-        "bars:trade": [trade_time_bars_storage("1d")],
+        "portfolio": [BaseCurrencyMarketCapStorage],
+        "universes": [UniverseSourceTable, AssetUniverseTable],
+        "market-cap": [BaseCurrencyMarketCapStorage],
+        "portfolio-configurations": [
+            UniverseSourceTable,
+            AssetUniverseTable,
+            *project_market_data_configuration_models(),
+            *project_portfolio_configuration_models(),
+        ],
+        "bars": [
+            trade_time_bars_storage("1d"),
+            *project_market_data_configuration_models(),
+        ],
+        "bars:trade": [
+            trade_time_bars_storage("1d"),
+            *project_market_data_configuration_models(),
+        ],
         "bars:kline": [kline_bars_storage("1d")],
         "bars:imbalance": [BinanceTradeImbalanceBarsStorage],
         "all": list(metatable_provider_models()),
@@ -64,20 +83,28 @@ def _explicit_table_models() -> list[type]:
         BinanceSpotAccountDetails,
     )
     from src.assets.binance_asset_characteristics import BinanceAssetCharacteristicsTable
+    from src.data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
     from src.data_nodes.binance_bars_storage import (
         SUPPORTED_BAR_FREQUENCIES,
         BinanceTradeImbalanceBarsStorage,
         kline_bars_storage,
         trade_time_bars_storage,
     )
-    from src.portfolios.market_cap_series import BinanceMarketCapStorage
+    from src.market_data import project_market_data_configuration_models
+    from src.portfolios.configurations import project_portfolio_configuration_models
+    from src.universes.registry import AssetUniverseTable
+    from src.universes.sources import UniverseSourceTable
 
     return [
         BinanceAssetCharacteristicsTable,
         BinanceSpotAccountDetails,
         BinanceFuturesAccountDetail,
-        BinanceMarketCapStorage,
         BinanceTradeImbalanceBarsStorage,
+        UniverseSourceTable,
+        AssetUniverseTable,
+        BaseCurrencyMarketCapStorage,
+        *project_market_data_configuration_models(),
+        *project_portfolio_configuration_models(),
         *[trade_time_bars_storage(freq) for freq in SUPPORTED_BAR_FREQUENCIES],
         *[kline_bars_storage(freq) for freq in SUPPORTED_BAR_FREQUENCIES],
     ]
@@ -110,7 +137,7 @@ def resolve_scope(selection: list[str]) -> list[type]:
         identifier = str(model.__metatable_identifier__)
         by_identifier[identifier] = model
         if identifier.startswith(namespace_prefix):
-            by_identifier[identifier[len(namespace_prefix):]] = model
+            by_identifier[identifier[len(namespace_prefix) :]] = model
 
     resolved: list[type] = []
     seen: set[type] = set()

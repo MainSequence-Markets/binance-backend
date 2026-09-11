@@ -17,6 +17,7 @@ Current node classes:
 - `BinanceKlineBarsNode`
 - `BinanceTradeTimeBarsNode`
 - `BinanceTradeImbalanceBarsNode`
+- `CoinLoreBaseCurrencyMarketCap`
 
 Current config classes:
 
@@ -24,6 +25,13 @@ Current config classes:
 - `BinanceKlineBarsConfig`
 - `BinanceTradeTimeBarsConfig`
 - `BinanceTradeImbalanceBarsConfig`
+- `BaseCurrencyMarketCapConfig` (exactly one field: `universe_uid`)
+
+`CoinLoreBaseCurrencyMarketCap` publishes current USD market cap to the existing
+`BinanceMarketCapTS` storage keyed by base-currency Assets. This is the project's only market-cap
+TimeIndexMetaTable; `BaseCurrencyMarketCapStorage` and the legacy
+`BinanceMarketCapStorage` name resolve to the same SQLAlchemy model. See
+[Market-Cap Universes](../universes/index.md).
 
 The package exports are available through `src/data_nodes/__init__.py`.
 

@@ -55,6 +55,59 @@ EXPECTED_CAPABILITY_OPERATIONS = {
     ("POST", "/v1/accounts/{account_uid}/holdings/actions/capture/preflight"),
     ("POST", "/v1/accounts/{account_uid}/holdings/actions/capture"),
     ("GET", "/v1/accounts/{account_uid}/holdings/{holdings_set_uid}"),
+    ("GET", "/v1/universe-sources"),
+    ("POST", "/v1/universe-sources"),
+    ("GET", "/v1/universe-sources/discovery"),
+    ("GET", "/v1/universe-sources/{source_uid}"),
+    ("PATCH", "/v1/universe-sources/{source_uid}"),
+    ("DELETE", "/v1/universe-sources/{source_uid}"),
+    ("POST", "/v1/universe-sources/{source_uid}/preview"),
+    ("GET", "/v1/universes"),
+    ("POST", "/v1/universes"),
+    ("GET", "/v1/universes/discovery"),
+    ("POST", "/v1/universes/run"),
+    ("POST", "/v1/universes/activate"),
+    ("POST", "/v1/universes/deactivate"),
+    ("POST", "/v1/universes/remove"),
+    ("GET", "/v1/universes/{universe_uid}"),
+    ("PATCH", "/v1/universes/{universe_uid}"),
+    ("DELETE", "/v1/universes/{universe_uid}"),
+    ("GET", "/v1/universes/{universe_uid}/assets"),
+    ("GET", "/v1/market-data/bar-configurations"),
+    ("POST", "/v1/market-data/bar-configurations"),
+    ("GET", "/v1/market-data/bar-configurations/discovery"),
+    ("GET", "/v1/market-data/bar-configurations/{configuration_uid}"),
+    ("PATCH", "/v1/market-data/bar-configurations/{configuration_uid}"),
+    ("DELETE", "/v1/market-data/bar-configurations/{configuration_uid}"),
+    ("POST", "/v1/market-data/bar-configurations/{configuration_uid}/actions/resolve"),
+    ("GET", "/v1/signal-jobs"),
+    ("POST", "/v1/signal-jobs"),
+    ("GET", "/v1/signal-jobs/discovery"),
+    ("GET", "/v1/signal-jobs/{configuration_uid}"),
+    ("PATCH", "/v1/signal-jobs/{configuration_uid}"),
+    ("DELETE", "/v1/signal-jobs/{configuration_uid}"),
+    ("POST", "/v1/signal-jobs/{configuration_uid}/actions/run"),
+    ("POST", "/v1/signal-jobs/{configuration_uid}/actions/pause"),
+    ("POST", "/v1/signal-jobs/{configuration_uid}/actions/resume"),
+    ("POST", "/v1/signal-jobs/{configuration_uid}/actions/reconcile"),
+    ("GET", "/v1/signal-jobs/{configuration_uid}/runs"),
+    ("GET", "/v1/signal-jobs/{configuration_uid}/observations"),
+    ("GET", "/v1/operations/job-runs/{job_run_uid}"),
+    ("GET", "/v1/portfolio-rebalance-configurations"),
+    ("POST", "/v1/portfolio-rebalance-configurations"),
+    ("GET", "/v1/portfolio-rebalance-configurations/discovery"),
+    ("GET", "/v1/portfolio-rebalance-configurations/{configuration_uid}"),
+    ("PATCH", "/v1/portfolio-rebalance-configurations/{configuration_uid}"),
+    ("DELETE", "/v1/portfolio-rebalance-configurations/{configuration_uid}"),
+    ("GET", "/v1/portfolio-configurations"),
+    ("POST", "/v1/portfolio-configurations"),
+    ("GET", "/v1/portfolio-configurations/discovery"),
+    ("GET", "/v1/portfolio-configurations/{configuration_uid}"),
+    ("PATCH", "/v1/portfolio-configurations/{configuration_uid}"),
+    ("DELETE", "/v1/portfolio-configurations/{configuration_uid}"),
+    ("POST", "/v1/portfolio-configurations/{configuration_uid}/actions/preflight"),
+    ("POST", "/v1/portfolio-configurations/{configuration_uid}/actions/run"),
+    ("GET", "/v1/portfolio-configurations/{configuration_uid}/runs"),
 }
 
 
@@ -76,6 +129,9 @@ def test_health_and_discovery_work_without_platform_io() -> None:
         asset_discovery = client.get("/v1/assets/discovery")
         account_discovery = client.get("/v1/accounts/discovery")
         holdings_discovery = client.get("/v1/accounts/example/holdings/discovery")
+        source_discovery = client.get("/v1/universe-sources/discovery")
+        universe_discovery = client.get("/v1/universes/discovery")
+        bars_discovery = client.get("/v1/market-data/bar-configurations/discovery")
 
     assert health.status_code == 200
     assert health.json() == {"status": "ok"}
@@ -84,6 +140,9 @@ def test_health_and_discovery_work_without_platform_io() -> None:
     assert asset_discovery.json()["resource"]["label"] == "Registered Binance assets"
     assert account_discovery.json()["resource"]["label"] == "Binance Accounts"
     assert holdings_discovery.json()["resource"]["label"] == "Account Holdings"
+    assert source_discovery.json()["resource"]["label"] == "Binance Universe Sources"
+    assert universe_discovery.json()["resource"]["label"] == "Binance Asset Universes"
+    assert bars_discovery.json()["resource"]["label"] == "Binance Bar Configurations"
     assert asset_discovery.headers["cache-control"] == "private, max-age=0, must-revalidate"
     assert "Authorization" in asset_discovery.headers["vary"]
     ResourceDiscovery.model_validate(asset_discovery.json())

@@ -33,6 +33,7 @@ from ..registration.top_market_cap import (
     TopMarketCapRegistrationRequest,
     run_top_market_cap_registration,
 )
+from .bar_configurations import configure_bar_configuration_commands
 from .bars_datanode import (
     SPOT_ASSET_CLASS as BARS_SPOT_ASSET_CLASS,
 )
@@ -42,6 +43,59 @@ from .bars_datanode import (
 from .bars_datanode import (
     OhlcBarsDatanodeRunRequest,
     run_ohlc_bars_datanode,
+)
+from .portfolio_resources import (
+    configure_portfolio_resource_commands,
+    configure_rebalance_commands,
+    configure_signal_job_commands,
+)
+from .universe import (
+    configure_action_parser as configure_universe_action_parser,
+)
+from .universe import (
+    configure_create_parser as configure_universe_create_parser,
+)
+from .universe import (
+    configure_delete_parser as configure_universe_delete_parser,
+)
+from .universe import (
+    configure_get_parser as configure_universe_get_parser,
+)
+from .universe import (
+    configure_list_parser as configure_universe_list_parser,
+)
+from .universe import (
+    configure_market_cap_datanode_parser,
+)
+from .universe import (
+    configure_run_parser as configure_universe_run_parser,
+)
+from .universe import (
+    configure_update_parser as configure_universe_update_parser,
+)
+from .universe import (
+    run_activate_command as run_universe_activate_command,
+)
+from .universe import (
+    run_deactivate_command as run_universe_deactivate_command,
+)
+from .universe_source import (
+    configure_create_parser as configure_source_create_parser,
+)
+from .universe_source import (
+    configure_delete_parser as configure_source_delete_parser,
+)
+from .universe_source import (
+    configure_get_parser as configure_source_get_parser,
+)
+from .universe_source import (
+    configure_list_parser as configure_source_list_parser,
+)
+from .universe_source import (
+    configure_preview_parser as configure_source_preview_parser,
+)
+from .universe_source import (
+    configure_update_parser as configure_source_update_parser,
 )
 
 
@@ -266,11 +320,53 @@ def build_parser() -> argparse.ArgumentParser:
     )
     account_register_parser.set_defaults(handler=_run_account_register)
 
+    source_parser = subparsers.add_parser(
+        "universe-source",
+        help="Configure provider-backed base-currency Universe sources.",
+    )
+    source_commands = source_parser.add_subparsers(dest="universe_source_command", required=True)
+    configure_source_list_parser(source_commands.add_parser("list"))
+    configure_source_get_parser(source_commands.add_parser("get"))
+    configure_source_create_parser(source_commands.add_parser("create"))
+    configure_source_update_parser(source_commands.add_parser("update"))
+    configure_source_delete_parser(source_commands.add_parser("delete"))
+    configure_source_preview_parser(source_commands.add_parser("preview"))
+
+    universe_parser = subparsers.add_parser(
+        "universe",
+        help="Create and operate registered Asset Universes.",
+    )
+    universe_commands = universe_parser.add_subparsers(dest="universe_command", required=True)
+    configure_universe_list_parser(universe_commands.add_parser("list"))
+    configure_universe_get_parser(universe_commands.add_parser("get"))
+    configure_universe_create_parser(universe_commands.add_parser("create"))
+    configure_universe_update_parser(universe_commands.add_parser("update"))
+    configure_universe_action_parser(
+        universe_commands.add_parser("activate"), handler=run_universe_activate_command
+    )
+    configure_universe_action_parser(
+        universe_commands.add_parser("deactivate"), handler=run_universe_deactivate_command
+    )
+    configure_universe_delete_parser(universe_commands.add_parser("delete"))
+    configure_universe_run_parser(universe_commands.add_parser("run"))
+
+    configure_market_cap_datanode_parser(
+        subparsers.add_parser(
+            "run-market-cap-datanode",
+            help="Run observed market-cap publication for one Asset Universe.",
+        )
+    )
+
+    configure_bar_configuration_commands(subparsers)
+    configure_signal_job_commands(subparsers)
+    configure_rebalance_commands(subparsers)
+
     portfolio_parser = subparsers.add_parser(
         "portfolio",
-        help="Build market-cap portfolios from Binance asset categories (ADR 0008).",
+        help="Manage durable Universe-backed portfolios and legacy category builds.",
     )
     portfolio_subparsers = portfolio_parser.add_subparsers(dest="portfolio_command", required=True)
+    configure_portfolio_resource_commands(portfolio_subparsers)
 
     portfolio_prepare_prices_parser = portfolio_subparsers.add_parser(
         "prepare-interpolated-prices",
@@ -285,6 +381,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--revision-message",
         default=None,
         help="Optional Alembic revision message when a new dynamic table revision is required.",
+    )
+    portfolio_prepare_prices_parser.add_argument(
+        "--check-only",
+        action="store_true",
+        help="Verify source and dynamic storage registration without writes or migrations.",
     )
     portfolio_prepare_prices_parser.set_defaults(handler=_run_prepare_interpolated_prices)
 
@@ -372,7 +473,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         help=(
-            "Scope group(s): assets, accounts, portfolio, bars, bars:<freq> "
+            "Scope group(s): assets, accounts, portfolio, universes, market-cap, bars, bars:<freq> "
             "(trade-time bars, e.g. bars:1d), bars:kline:<freq>, bars:imbalance, all. "
             "Comma-separated or repeatable."
         ),
@@ -524,13 +625,15 @@ def _run_prepare_interpolated_prices(args: argparse.Namespace) -> int:
         result = prepare_interpolated_prices_schema(
             frequency_id=args.frequency_id,
             revision_message=args.revision_message,
+            check_only=args.check_only,
             emit=print,
         )
     except ValueError as exc:
         raise CliError(str(exc), exit_code=2) from exc
 
+    verb = "Verified" if args.check_only else "Prepared"
     print(
-        f"Prepared {result.interpolated_table_name} "
+        f"{verb} {result.interpolated_table_name} "
         f"(uid={result.interpolated_table_uid}, source={result.source_table_name}, "
         f"source_uid={result.source_table_uid}, cadence={result.source_cadence})"
     )

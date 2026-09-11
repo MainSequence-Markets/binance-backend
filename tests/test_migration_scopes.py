@@ -70,6 +70,51 @@ class MigrationScopeResolutionTests(unittest.TestCase):
         self.assertIn(trade_time_bars_storage("1d"), models)
         self.assertNotIn(trade_time_bars_storage("1h"), models)
 
+    def test_adr_0012_scopes_resolve_in_dependency_order(self) -> None:
+        from src.data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
+        from src.migrations.scopes import resolve_scope
+        from src.universes.registry import AssetUniverseTable
+        from src.universes.sources import UniverseSourceTable
+
+        self.assertEqual(
+            resolve_scope(["universes"]),
+            [UniverseSourceTable, AssetUniverseTable],
+        )
+        self.assertEqual(resolve_scope(["market-cap"]), [BaseCurrencyMarketCapStorage])
+
+    def test_legacy_and_universe_market_cap_names_share_one_table_model(self) -> None:
+        from src.data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
+        from src.portfolios.market_cap_series import BinanceMarketCapStorage
+
+        self.assertIs(BaseCurrencyMarketCapStorage, BinanceMarketCapStorage)
+
+    def test_default_provider_contains_adr_0012_models(self) -> None:
+        from src.data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
+        from src.migrations.registry import metatable_provider_models
+        from src.universes.registry import AssetUniverseTable
+        from src.universes.sources import UniverseSourceTable
+
+        models = metatable_provider_models()
+        self.assertLess(models.index(UniverseSourceTable), models.index(AssetUniverseTable))
+        self.assertIn(BaseCurrencyMarketCapStorage, models)
+
+    def test_adr_0013_scope_contains_local_fk_dependencies_and_configurations(self) -> None:
+        from src.market_data import project_market_data_configuration_models
+        from src.migrations.scopes import resolve_scope
+        from src.portfolios.configurations import project_portfolio_configuration_models
+        from src.universes.registry import AssetUniverseTable
+        from src.universes.sources import UniverseSourceTable
+
+        self.assertEqual(
+            resolve_scope(["portfolio-configurations"]),
+            [
+                UniverseSourceTable,
+                AssetUniverseTable,
+                *project_market_data_configuration_models(),
+                *project_portfolio_configuration_models(),
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

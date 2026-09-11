@@ -19,21 +19,15 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Mapping, Sequence
-from typing import ClassVar
 
 import pandas as pd
-from msm.base import MarketsBase
 from msm.data_nodes import AssetIndexedDataNode, AssetIndexedDataNodeConfiguration
-from msm.models import AssetTable
 from msm.settings import ASSET_IDENTIFIER_DIMENSION
-from sqlalchemy import DateTime, Float, ForeignKey, String
-from sqlalchemy.orm import Mapped, mapped_column
 
 from mainsequence.meta_tables import TimeIndexTableRef, TimeIndexTableUpdater
 
 from ..assets.binance_spot import build_currency_unique_identifier
-from ..metatables import BinanceMarketsTimeIndexMetaTableMixin, ProjectStorageNameMixin
-from .config import DEFAULT_PORTFOLIO_FREQUENCY_ID, MARKET_CAP_SERIES_IDENTIFIER
+from ..market_cap_storage import BaseCurrencyMarketCapStorage
 
 # Earliest date to backfill when no incremental watermark exists.
 _OFFSET_START = dt.datetime(2017, 1, 1, tzinfo=dt.timezone.utc)
@@ -121,58 +115,9 @@ def _date_range_operand(last_update: dt.datetime | None) -> str:
     return ">=" if last_update is None else ">"
 
 
-class BinanceMarketCapStorage(
-    ProjectStorageNameMixin, BinanceMarketsTimeIndexMetaTableMixin, MarketsBase
-):
-    """Project-owned storage for the return-anchored market-cap series.
-
-    Keyed ``(time_index, asset_identifier)`` where ``asset_identifier`` is the market-cap currency
-    asset, for example ``BTC__BINANCE``. Uses the project table app via
-    ``BinanceMarketsTimeIndexMetaTableMixin`` (ADR 0008 §6: registered through the SDK migration
-    provider).
-    """
-
-    __project_storage_concept__: ClassVar[str] = "mktcap"
-    __markets_base_identifier__: ClassVar[str] = MARKET_CAP_SERIES_IDENTIFIER
-    __metatable_description__ = (
-        "Daily Binance asset market-cap estimates derived from closing prices and the latest "
-        "available circulating-supply observations."
-    )
-    __time_index_name__: ClassVar[str] = "time_index"
-    __cadence__: ClassVar[str] = DEFAULT_PORTFOLIO_FREQUENCY_ID
-    __index_names__: ClassVar[list[str]] = ["time_index", ASSET_IDENTIFIER_DIMENSION]
-
-    time_index: Mapped[dt.datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        info={"label": "Time Index", "description": "Bar close time (UTC)."},
-    )
-    asset_identifier: Mapped[str] = mapped_column(
-        String(255),
-        ForeignKey(
-            f"{AssetTable.__table__.fullname}.unique_identifier",
-            ondelete="RESTRICT",
-        ),
-        nullable=False,
-        info={
-            "label": "Asset Identifier",
-            "description": "Market-cap currency asset unique_identifier, e.g. BTC__BINANCE.",
-        },
-    )
-    market_cap: Mapped[float | None] = mapped_column(
-        Float,
-        nullable=True,
-        info={
-            "label": "Market Cap",
-            "description": "close * last-observed circulating supply.",
-        },
-    )
-    price: Mapped[float | None] = mapped_column(
-        Float, nullable=True, info={"label": "Price", "description": "Bar close."}
-    )
-    volume: Mapped[float | None] = mapped_column(
-        Float, nullable=True, info={"label": "Volume", "description": "Bar base-asset volume."}
-    )
+# Compatibility name for the original ADR 0008 producer. This is the exact same
+# SQLAlchemy model, not a second MetaTable.
+BinanceMarketCapStorage = BaseCurrencyMarketCapStorage
 
 
 class BinanceMarketCap(AssetIndexedDataNode):

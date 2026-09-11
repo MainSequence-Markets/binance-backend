@@ -17,7 +17,12 @@ class PortfolioValuationRoute:
 class PortfolioValuationResolver:
     """In-memory valuation route from held portfolio assets to source price assets."""
 
-    def __init__(self, routes: Sequence[PortfolioValuationRoute]) -> None:
+    def __init__(
+        self,
+        routes: Sequence[PortfolioValuationRoute],
+        *,
+        quote_asset_identifier: str | None = None,
+    ) -> None:
         if not routes:
             raise ValueError("PortfolioValuationResolver requires at least one route.")
 
@@ -33,10 +38,7 @@ class PortfolioValuationResolver:
                     f"{portfolio_asset!r}: {existing_source!r}, {source_asset!r}."
                 )
             existing_portfolio_asset = by_source_asset.get(source_asset)
-            if (
-                existing_portfolio_asset is not None
-                and existing_portfolio_asset != portfolio_asset
-            ):
+            if existing_portfolio_asset is not None and existing_portfolio_asset != portfolio_asset:
                 raise ValueError(
                     "Multiple portfolio assets were configured for source price asset "
                     f"{source_asset!r}: {existing_portfolio_asset!r}, {portfolio_asset!r}."
@@ -46,6 +48,9 @@ class PortfolioValuationResolver:
 
         self._source_by_portfolio_asset = by_portfolio_asset
         self._portfolio_by_source_asset = by_source_asset
+        self._quote_asset_identifier = (
+            str(quote_asset_identifier) if quote_asset_identifier is not None else None
+        )
 
     @classmethod
     def from_bindings(cls, bindings: Sequence[Any]) -> "PortfolioValuationResolver":
@@ -59,6 +64,65 @@ class PortfolioValuationResolver:
             ]
         )
 
+    @classmethod
+    def from_base_currency_assets(
+        cls,
+        base_asset_identifiers: Sequence[str],
+        *,
+        quote_asset_identifier: str,
+    ) -> "PortfolioValuationResolver":
+        """Resolve active direct Binance BASE/QUOTE spot Assets for valuation."""
+        from ..assets.binance_asset_characteristics import (
+            load_binance_asset_characteristics_lookup,
+        )
+        from ..assets.binance_spot import build_spot_pair_unique_identifier
+        from ..assets.msm_asset_registry import query_msm_assets_by_unique_identifier
+
+        quote_identifier = str(quote_asset_identifier)
+        quote_symbol = quote_identifier.split("__", 1)[0]
+        bases = sorted({str(value) for value in base_asset_identifiers})
+        pair_by_base = {
+            base: build_spot_pair_unique_identifier(base.split("__", 1)[0], quote_symbol)
+            for base in bases
+            if base != quote_identifier
+        }
+        pairs = list(pair_by_base.values())
+        registered = query_msm_assets_by_unique_identifier(pairs)
+        characteristics = load_binance_asset_characteristics_lookup(
+            asset_unique_identifiers=pairs
+        ).by_asset_unique_identifier
+        blockers: list[str] = []
+        routes: list[PortfolioValuationRoute] = []
+        for base, pair in pair_by_base.items():
+            asset = registered.get(pair)
+            details = characteristics.get(pair)
+            if asset is None or str(getattr(asset, "asset_type", "")) != "currency_spot":
+                blockers.append(f"missing direct spot Asset {pair}")
+                continue
+            if (
+                details is None
+                or details.base_asset_unique_identifier != base
+                or details.quote_asset_unique_identifier != quote_identifier
+                or str(details.status or "").upper() != "TRADING"
+                or details.is_spot_trading_allowed is False
+            ):
+                blockers.append(f"inactive or inconsistent direct spot Asset {pair}")
+                continue
+            routes.append(
+                PortfolioValuationRoute(
+                    portfolio_asset_identifier=base,
+                    source_price_asset_identifier=pair,
+                )
+            )
+        if blockers:
+            raise ValueError("Portfolio valuation routes are blocked: " + "; ".join(blockers))
+        if not routes:
+            raise ValueError(
+                "A portfolio containing only the valuation quote Asset has no external "
+                "valuation clock and is not supported."
+            )
+        return cls(routes, quote_asset_identifier=quote_identifier)
+
     def required_source_asset_identifiers(
         self,
         portfolio_asset_identifiers: Sequence[str],
@@ -66,7 +130,8 @@ class PortfolioValuationResolver:
         missing = [
             str(asset_identifier)
             for asset_identifier in portfolio_asset_identifiers
-            if str(asset_identifier) not in self._source_by_portfolio_asset
+            if str(asset_identifier) != self._quote_asset_identifier
+            and str(asset_identifier) not in self._source_by_portfolio_asset
         ]
         if missing:
             raise ValueError(
@@ -77,6 +142,7 @@ class PortfolioValuationResolver:
             dict.fromkeys(
                 self._source_by_portfolio_asset[str(asset_identifier)]
                 for asset_identifier in portfolio_asset_identifiers
+                if str(asset_identifier) != self._quote_asset_identifier
             )
         )
 
@@ -99,6 +165,13 @@ class PortfolioValuationResolver:
         flat = flat.dropna(subset=[ASSET_IDENTIFIER])
         if flat.empty:
             return source_valuations.iloc[0:0]
+        if self._quote_asset_identifier is not None:
+            quote_rows = flat.drop_duplicates(subset=["time_index"]).copy()
+            quote_rows[ASSET_IDENTIFIER] = self._quote_asset_identifier
+            for column in quote_rows.columns:
+                if column not in index_names:
+                    quote_rows[column] = 1.0
+            flat = pd.concat([flat, quote_rows], ignore_index=True)
         return flat.set_index(index_names).sort_index()
 
 

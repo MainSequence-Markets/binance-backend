@@ -31,6 +31,7 @@ Project documentation lives under `docs/`:
 - `docs/accounts/index.md`: Binance account registration and holdings snapshots
 - `docs/api.md`: Alpaca-compatible capability API, credential boundary, and local serving
 - `docs/data_nodes/index.md`: current DataNode implementation, supported asset metadata, and raw-file mirror workflow
+- `docs/universes/index.md`: CoinLore-backed base-currency Universe lifecycle and observed market cap
 - `docs/portfolios/index.md`: market-cap portfolio workflow and portfolio task notes
 - `docs/operations/index.md`: local setup and validation workflow
 - `docs/operations/cli.md`: CLI reference
@@ -57,6 +58,11 @@ The repository now tracks a commit-safe `.env.example` with placeholders for Mai
 - USD-M delivery futures: `src/assets/binance_usdm_delivery_futures.py`
 - COIN-M futures: `src/assets/binance_coinm_futures.py`
 - Market-cap extractor: `src/extractors/market_cap.py`
+- Durable market-cap Universes: `src/universes/`
+- Observed base-currency market cap: `src/data_nodes/base_currency_market_cap.py`
+- Durable Universe-backed signal and portfolio configurations: `src/portfolios/configurations.py`
+- Market-cap signal and canonical portfolio graph: `src/portfolios/universe_market_cap_signal.py`, `src/portfolios/execution.py`
+- Signal and portfolio Job lifecycle: `src/operations/portfolio_jobs.py`, `src/jobs/`
 - Top-market-cap universe and asset categories: `src/market_universe.py`
 - Asset-category workflows: `src/categories/`
 - Packaged CLI entrypoints: `src/cli/`
