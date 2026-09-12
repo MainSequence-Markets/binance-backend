@@ -22,8 +22,10 @@ def _metatable_provider_model_sources() -> list[type[MarketsBase]]:
     from src.assets.binance_asset_characteristics import BinanceAssetCharacteristicsTable
     from src.data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
     from src.data_nodes.binance_bars_storage import trade_time_bars_storage
+    from src.funding.storage import BinancePerpetualFundingRateStorage
     from src.market_data import project_market_data_configuration_models
     from src.portfolios.configurations import project_portfolio_configuration_models
+    from src.portfolios.marks import BinancePortfolioMarkStorage
     from src.universes.registry import AssetUniverseTable
     from src.universes.sources import UniverseSourceTable
 
@@ -35,6 +37,8 @@ def _metatable_provider_model_sources() -> list[type[MarketsBase]]:
         UniverseSourceTable,
         AssetUniverseTable,
         BaseCurrencyMarketCapStorage,
+        BinancePerpetualFundingRateStorage,
+        BinancePortfolioMarkStorage,
         *project_market_data_configuration_models(),
         *project_portfolio_configuration_models(),
     ]

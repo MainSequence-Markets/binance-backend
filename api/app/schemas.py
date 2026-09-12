@@ -15,7 +15,7 @@ from msm.api.http import (
 from msm.api.http import (
     ResourceCollection as MarketsResourceCollection,
 )
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from src.account import BINANCE_ACCOUNT_FAMILIES
 from src.registration.single_asset import (
@@ -25,6 +25,7 @@ from src.registration.single_asset import (
     USDM_DELIVERY_FUTURE_ASSET_CLASS,
     USDM_FUTURE_ASSET_CLASS,
 )
+from src.universes.sources import normalize_excluded_currency_symbols
 
 AssetClass = Literal[
     "spot",
@@ -221,7 +222,13 @@ class UniverseSourceCreateRequest(BaseModel):
     top_n: int = Field(gt=0, le=2000)
     denomination: Literal["USD"] = "USD"
     exclude_stablecoins: bool = True
+    excluded_currency_symbols: list[str] = Field(default_factory=list, max_length=2000)
     enabled: bool = True
+
+    @field_validator("excluded_currency_symbols")
+    @classmethod
+    def normalize_currency_exclusions(cls, value: list[str]) -> list[str]:
+        return list(normalize_excluded_currency_symbols(value))
 
 
 class UniverseSourceUpdateRequest(BaseModel):
@@ -233,7 +240,15 @@ class UniverseSourceUpdateRequest(BaseModel):
     top_n: int | None = Field(default=None, gt=0, le=2000)
     denomination: Literal["USD"] | None = None
     exclude_stablecoins: bool | None = None
+    excluded_currency_symbols: list[str] | None = Field(default=None, max_length=2000)
     enabled: bool | None = None
+
+    @field_validator("excluded_currency_symbols")
+    @classmethod
+    def normalize_currency_exclusions(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        return list(normalize_excluded_currency_symbols(value))
 
     @model_validator(mode="after")
     def require_change(self) -> UniverseSourceUpdateRequest:
@@ -252,6 +267,7 @@ class UniverseSourceResponse(BaseModel):
     top_n: int
     denomination: str
     exclude_stablecoins: bool
+    excluded_currency_symbols: list[str]
     enabled: bool
     created_at: dt.datetime
     updated_at: dt.datetime
@@ -299,6 +315,7 @@ class UniverseResponse(BaseModel):
     top_n: int
     denomination: str
     exclude_stablecoins: bool
+    excluded_currency_symbols: list[str]
     is_active: bool
     asset_count: int
     asset_category: dict[str, Any]

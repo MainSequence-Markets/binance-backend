@@ -34,6 +34,7 @@ class MarketCapUniversePlan:
     provider: str
     denomination: str
     top_n: int
+    excluded_currency_symbols: tuple[str, ...]
     selected_records: tuple[CoinLoreMarketCapRecord, ...]
     asset_identifiers_by_symbol: Mapping[str, str]
     asset_uids_by_symbol: Mapping[str, str]
@@ -86,6 +87,7 @@ class MarketCapUniversePlan:
             "provider": self.provider,
             "denomination": self.denomination,
             "top_n": self.top_n,
+            "excluded_currency_symbols": list(self.excluded_currency_symbols),
             "selected_symbol_count": len(self.selected_records),
             "selected_symbols": list(self.selected_symbols),
             "selected": [record.summary() for record in self.selected_records],
@@ -145,7 +147,9 @@ def build_market_cap_universe_plan(
         raise ValueError("CoinLore market-cap Universes require USD denomination.")
 
     if provider_records is None:
-        records, rejected = provider(top_n=source.top_n)
+        records, rejected = provider(
+            top_n=source.top_n + len(source.excluded_currency_symbols)
+        )
     else:
         records = list(provider_records)
         rejected = list(rejected_records or ())
@@ -168,7 +172,13 @@ def build_market_cap_universe_plan(
 
     exclusions: list[dict[str, Any]] = []
     eligible: list[CoinLoreMarketCapRecord] = []
+    excluded_currency_symbols = set(source.excluded_currency_symbols)
     for record in records:
+        if record.symbol in excluded_currency_symbols:
+            exclusions.append(
+                {"symbol": record.symbol, "reason": "excluded_currency_symbol"}
+            )
+            continue
         if record.symbol in collisions:
             continue
         if source.exclude_stablecoins and is_stablecoin_symbol(record.symbol):
@@ -194,6 +204,8 @@ def build_market_cap_universe_plan(
         symbol
         for symbol, symbol_records in by_symbol.items()
         if symbol in collisions and min(record.rank for record in symbol_records) <= source.top_n
+        and symbol not in excluded_currency_symbols
+        and not (source.exclude_stablecoins and is_stablecoin_symbol(symbol))
     }
     if blocking_collisions:
         blockers.append(
@@ -235,6 +247,7 @@ def build_market_cap_universe_plan(
         provider=source.provider,
         denomination=source.denomination,
         top_n=source.top_n,
+        excluded_currency_symbols=source.excluded_currency_symbols,
         selected_records=selected,
         asset_identifiers_by_symbol=identifiers,
         asset_uids_by_symbol=asset_uids,

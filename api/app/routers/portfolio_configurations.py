@@ -24,6 +24,8 @@ from ..services.portfolio_resources import (
     get_rebalance,
     list_portfolios,
     list_rebalances,
+    portfolio_accounting_results,
+    portfolio_capabilities,
     portfolio_preflight,
     portfolio_run,
     portfolio_runs,
@@ -60,12 +62,18 @@ def portfolio_configurations_discovery():
         orderable_fields=["name", "updated_at"],
         columns=[
             {"id": "name", "header": "Portfolio", "hideable": False},
-            {"id": "signal_uid", "header": "Signal UID"},
+            {"id": "exposure_type", "header": "Exposure"},
+            {"id": "source_signal_uid", "header": "Source Signal UID"},
             {"id": "rebalance_strategy", "header": "Rebalance"},
             {"id": "latest_run_status", "header": "Last Run"},
             {"id": "updated_at", "header": "Updated", "data_type": "datetime"},
         ],
     )
+
+
+@router.get("/v1/portfolio-configurations/capabilities", response_model=dict[str, Any])
+def portfolio_configurations_capabilities():
+    return portfolio_capabilities()
 
 
 @router.post("/v1/portfolio-configurations", response_model=dict[str, Any], status_code=201)
@@ -121,6 +129,23 @@ def portfolio_configuration_preflight(configuration_uid: str):
 def portfolio_configuration_run(configuration_uid: str):
     try:
         return portfolio_run(configuration_uid)
+    except Exception as exc:
+        raise api_http_error(exc) from exc
+
+
+@router.get(
+    "/v1/portfolio-configurations/{configuration_uid}/accounting",
+    response_model=dict[str, Any],
+)
+def portfolio_configuration_accounting(
+    configuration_uid: str,
+    limit: int = Query(default=250, ge=1, le=2000),
+):
+    try:
+        return portfolio_accounting_results(
+            configuration_uid,
+            limit=limit,
+        )
     except Exception as exc:
         raise api_http_error(exc) from exc
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime as dt
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -21,6 +22,15 @@ class BinanceUsdmAssetInfo(BaseModel):
     auto_asset_exchange: str = Field(alias="autoAssetExchange")
 
 
+class BinanceUsdmSymbolFilter(BaseModel):
+    """Typed subset of one Binance USD-M exchange filter."""
+
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
+
+    filter_type: str = Field(alias="filterType")
+    step_size: str | None = Field(default=None, alias="stepSize")
+
+
 class BinanceUsdmPerpetualSymbol(BaseModel):
     model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
@@ -38,6 +48,7 @@ class BinanceUsdmPerpetualSymbol(BaseModel):
         default_factory=list,
         alias="underlyingSubType",
     )
+    filters: list[BinanceUsdmSymbolFilter] = Field(default_factory=list)
 
     @property
     def display_symbol(self) -> str:
@@ -50,6 +61,25 @@ class BinanceUsdmPerpetualSymbol(BaseModel):
     @property
     def onboard_date(self) -> dt.datetime | None:
         return _timestamp_ms_to_utc(self.onboard_date_ms)
+
+    @property
+    def quantity_step(self) -> Decimal:
+        lot_sizes = [item.step_size for item in self.filters if item.filter_type == "LOT_SIZE"]
+        if len(lot_sizes) != 1 or lot_sizes[0] is None:
+            raise ValueError(
+                f"Binance USD-M symbol {self.symbol!r} requires exactly one LOT_SIZE.stepSize."
+            )
+        try:
+            value = Decimal(lot_sizes[0])
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            raise ValueError(
+                f"Binance USD-M symbol {self.symbol!r} has an invalid LOT_SIZE.stepSize."
+            ) from exc
+        if not value.is_finite() or value <= 0:
+            raise ValueError(
+                f"Binance USD-M symbol {self.symbol!r} requires a positive LOT_SIZE.stepSize."
+            )
+        return value
 
 
 class BinanceUsdmDeliverySymbol(BaseModel):
@@ -200,6 +230,7 @@ __all__ = [
     "BinanceUsdmAssetInfo",
     "BinanceUsdmDeliverySymbol",
     "BinanceUsdmPerpetualSymbol",
+    "BinanceUsdmSymbolFilter",
     "fetch_binance_usdm_futures_exchange_info",
     "find_binance_usdm_delivery_symbol",
     "find_binance_usdm_perpetual_symbol",

@@ -37,8 +37,10 @@ def _scope_groups() -> dict[str, list[type]]:
         kline_bars_storage,
         trade_time_bars_storage,
     )
+    from src.funding.storage import BinancePerpetualFundingRateStorage
     from src.market_data import project_market_data_configuration_models
     from src.portfolios.configurations import project_portfolio_configuration_models
+    from src.portfolios.marks import BinancePortfolioMarkStorage
     from src.universes.registry import AssetUniverseTable
     from src.universes.sources import UniverseSourceTable
 
@@ -50,6 +52,12 @@ def _scope_groups() -> dict[str, list[type]]:
         "portfolio": [BaseCurrencyMarketCapStorage],
         "universes": [UniverseSourceTable, AssetUniverseTable],
         "market-cap": [BaseCurrencyMarketCapStorage],
+        "funding": [BinancePerpetualFundingRateStorage],
+        "portfolio-accounting": [
+            BinanceAssetCharacteristicsTable,
+            BinancePerpetualFundingRateStorage,
+            BinancePortfolioMarkStorage,
+        ],
         "portfolio-configurations": [
             UniverseSourceTable,
             AssetUniverseTable,
@@ -90,8 +98,10 @@ def _explicit_table_models() -> list[type]:
         kline_bars_storage,
         trade_time_bars_storage,
     )
+    from src.funding.storage import BinancePerpetualFundingRateStorage
     from src.market_data import project_market_data_configuration_models
     from src.portfolios.configurations import project_portfolio_configuration_models
+    from src.portfolios.marks import BinancePortfolioMarkStorage
     from src.universes.registry import AssetUniverseTable
     from src.universes.sources import UniverseSourceTable
 
@@ -103,6 +113,8 @@ def _explicit_table_models() -> list[type]:
         UniverseSourceTable,
         AssetUniverseTable,
         BaseCurrencyMarketCapStorage,
+        BinancePerpetualFundingRateStorage,
+        BinancePortfolioMarkStorage,
         *project_market_data_configuration_models(),
         *project_portfolio_configuration_models(),
         *[trade_time_bars_storage(freq) for freq in SUPPORTED_BAR_FREQUENCIES],

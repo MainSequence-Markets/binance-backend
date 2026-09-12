@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        
+        
+        
+        <link rel="shortcut icon" href="../../img/favicon.ico">
+        <title>Binance Spot Registration To ms-markets CurrencySpot - Binance Connectors</title>
+        <link href="../../css/bootstrap.min.css" rel="stylesheet">
+        <link href="../../css/fontawesome.min.css" rel="stylesheet">
+        <link href="../../css/brands.min.css" rel="stylesheet">
+        <link href="../../css/solid.min.css" rel="stylesheet">
+        <link href="../../css/v4-font-face.min.css" rel="stylesheet">
+        <link href="../../css/base.css" rel="stylesheet">
+        <link id="hljs-light" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" >
+        <link id="hljs-dark" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github-dark.min.css" disabled>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+        <script>hljs.highlightAll();</script> 
+    </head>
+
+    <body>
+        <div class="navbar fixed-top navbar-expand-lg navbar-dark bg-primary">
+            <div class="container">
+                <a class="navbar-brand" href="../..">Binance Connectors</a>
+                <!-- Expander button -->
+                <button type="button" class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#navbar-collapse" aria-controls="navbar-collapse" aria-expanded="false" aria-label="Toggle navigation">
+                    <span class="navbar-toggler-icon"></span>
+                </button>
+
+                <!-- Expanded navigation -->
+                <div id="navbar-collapse" class="navbar-collapse collapse">
+                        <!-- Main navigation -->
+                        <ul class="nav navbar-nav">
+                            <li class="nav-item">
+                                <a href="../.." class="nav-link">Home</a>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Project</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../project/structure/" class="dropdown-item">Project Structure</a>
+</li>
+                                    
+<li>
+    <a href="../../project/settings/" class="dropdown-item">Settings</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Assets</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../assets/registration/" class="dropdown-item">Asset Registration</a>
+</li>
+                                    
+<li>
+    <a href="../../assets/markets/" class="dropdown-item">Markets</a>
+</li>
+                                    
+<li>
+    <a href="../../assets/instruments/" class="dropdown-item">Instruments</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../accounts/" class="nav-link">Accounts</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../api/" class="nav-link">Capability API</a>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">DataNodes</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../data_nodes/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../data_nodes/perpetual-funding/" class="dropdown-item">USD-M Perpetual Funding</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../universes/" class="nav-link">Market-Cap Universes</a>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Portfolios</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../portfolios/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../portfolios/binance_account_valuation_resolver/" class="dropdown-item">Account Valuation Resolver</a>
+</li>
+                                    
+<li>
+    <a href="../../portfolios/market_cap_interpolated_prices_graph/" class="dropdown-item">Market-Cap Interpolated Prices Graph</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Operations</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../operations/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../operations/cli/" class="dropdown-item">CLI Reference</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Implementation Tasks</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../implementation_tasks/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../implementation_tasks/adr-0009-portfolio-quote-valuation-asset-configuration/" class="dropdown-item">Portfolio Quote Valuation Asset Configuration</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle active" aria-current="page" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Architecture Decisions</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../0001-binance-asset-characteristics-simple-table/" class="dropdown-item">Binance Asset Characteristics SimpleTable</a>
+</li>
+                                    
+<li>
+    <a href="./" class="dropdown-item active" aria-current="page">Binance Spot Registration To ms-markets CurrencySpot</a>
+</li>
+                                    
+<li>
+    <a href="../0003-migrate-binance-spot-datanodes-to-binanceassetcharacteristics/" class="dropdown-item">Binance Spot DataNodes To Asset Characteristics</a>
+</li>
+                                    
+<li>
+    <a href="../0004-migrate-binance-futures-registration-to-ms-markets-future/" class="dropdown-item">Binance Futures Registration To ms-markets Future</a>
+</li>
+                                    
+<li>
+    <a href="../0005-migrate-binance-bar-datanodes-to-storage-first-metatables/" class="dropdown-item">Binance Bar DataNodes To Storage-First MetaTables</a>
+</li>
+                                    
+<li>
+    <a href="../0006-adopt-sdk-managed-metatable-migration-provider/" class="dropdown-item">SDK-Managed MetaTable Migration Provider</a>
+</li>
+                                    
+<li>
+    <a href="../0007-binance-account-registration-and-holdings/" class="dropdown-item">Binance Account Registration And Holdings</a>
+</li>
+                                    
+<li>
+    <a href="../0008-market-cap-portfolios-from-asset-categories/" class="dropdown-item">Market-Cap Portfolios From Asset Categories</a>
+</li>
+                                    
+<li>
+    <a href="../0009-portfolio-quote-valuation-asset-configuration/" class="dropdown-item">Portfolio Quote Valuation Asset Configuration</a>
+</li>
+                                    
+<li>
+    <a href="../0010-ms-markets-1-0-13-and-capability-api/" class="dropdown-item">ms-markets 1.0.13 And Capability API</a>
+</li>
+                                    
+<li>
+    <a href="../0011-consume-ms-markets-http-toolkit/" class="dropdown-item">Consume The ms-markets HTTP Toolkit</a>
+</li>
+                                    
+<li>
+    <a href="../0012-universe-configured-base-currency-market-cap/" class="dropdown-item">Universe-Configured Base-Currency Market-Cap Observations</a>
+</li>
+                                    
+<li>
+    <a href="../0013-universe-backed-market-cap-portfolios/" class="dropdown-item">Universe-Backed Market-Cap Portfolios</a>
+</li>
+                                    
+<li>
+    <a href="../0014-binance-perpetual-funding-portfolio-accounting/" class="dropdown-item">Binance Perpetual Funding In Portfolio Accounting</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../SUMMARY/" class="nav-link">Documentation Summary</a>
+                            </li>
+                        </ul>
+
+                    <ul class="nav navbar-nav ms-md-auto">
+                        <li class="nav-item">
+                            <a href="#" class="nav-link" data-bs-toggle="modal" data-bs-target="#mkdocs_search_modal">
+                                <i class="fa fa-search"></i> Search
+                            </a>
+                        </li>
+                            <li class="nav-item">
+                                <a rel="prev" href="../0001-binance-asset-characteristics-simple-table/" class="nav-link">
+                                    <i class="fa fa-arrow-left"></i> Previous
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a rel="next" href="../0003-migrate-binance-spot-datanodes-to-binanceassetcharacteristics/" class="nav-link">
+                                    Next <i class="fa fa-arrow-right"></i>
+                                </a>
+                            </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="container">
+            <div class="row">
+                    <div class="col-md-3"><div class="navbar-expand-md bs-sidebar hidden-print affix" role="complementary">
+    <div class="navbar-header">
+        <button type="button" class="navbar-toggler collapsed" data-bs-toggle="collapse" data-bs-target="#toc-collapse" title="Table of Contents">
+            <span class="fa fa-angle-down"></span>
+        </button>
+    </div>
+
+    
+    <div id="toc-collapse" class="navbar-collapse collapse card bg-body-tertiary">
+        <ul class="nav flex-column">
+            
+            <li class="nav-item" data-bs-level="1"><a href="#adr-0002-migrate-binance-spot-registration-to-ms-markets-currencyspot" class="nav-link">ADR 0002: Migrate Binance Spot Registration To ms-markets CurrencySpot</a>
+              <ul class="nav flex-column">
+            <li class="nav-item" data-bs-level="2"><a href="#context" class="nav-link">Context</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#decision" class="nav-link">Decision</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#target-model" class="nav-link">Target Model</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#binance-metadata" class="nav-link">Binance Metadata</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#binanceassetcharacteristics" class="nav-link">BinanceAssetCharacteristics</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#implementation-tasks" class="nav-link">Implementation Tasks</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#non-goals" class="nav-link">Non-Goals</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#consequences" class="nav-link">Consequences</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#validation-plan" class="nav-link">Validation Plan</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+              </ul>
+            </li>
+        </ul>
+    </div>
+</div></div>
+                    <div class="col-md-9" role="main">
+
+<h1 id="adr-0002-migrate-binance-spot-registration-to-ms-markets-currencyspot">ADR 0002: Migrate Binance Spot Registration To ms-markets CurrencySpot</h1>
+<p>Status: Proposed</p>
+<p>Date: 2026-05-27</p>
+<h2 id="context">Context</h2>
+<p>Binance spot registration lives in <code>src/assets/binance_spot.py</code>. It builds project-owned Pydantic
+definitions for Binance venue currencies and spot pairs, then writes canonical ms-markets
+<code>AssetTable</code>/<code>CurrencySpotTable</code> rows. The pre-migration custom-asset client path is no longer a
+valid project path.</p>
+<p>That model stores Binance spot pair structure and connector metadata inside
+<code>asset.current_snapshot.venue_specific_properties</code>, including:</p>
+<ul>
+<li><code>venue</code></li>
+<li><code>market_type</code></li>
+<li><code>asset_kind</code></li>
+<li><code>binance_symbol</code></li>
+<li><code>status</code></li>
+<li><code>base_asset</code></li>
+<li><code>quote_asset</code></li>
+<li>precision fields</li>
+<li>pricing configuration</li>
+</ul>
+<p>The new <code>ms-markets</code> package is already a project dependency. The installed package is
+<code>ms-markets==0.0.5</code>, imported as <code>msm</code>. Its copied asset skill and local API surface define
+<code>msm.api.assets.CurrencySpot</code> as the supported spot-pair model:</p>
+<ul>
+<li><code>msm.api.assets.Asset</code> writes rows to <code>AssetTable</code>.</li>
+<li><code>AssetTable</code> owns only <code>uid</code>, <code>unique_identifier</code>, and <code>asset_type</code>.</li>
+<li><code>CurrencySpot.upsert(...)</code> writes the pair asset with <code>asset_type="currency_spot"</code>.</li>
+<li><code>CurrencySpotTable</code> owns the relational <code>base_currency_uid</code> and <code>quote_currency_uid</code> fields.</li>
+<li><code>AssetTypeTable</code> registers normalized asset types such as <code>currency</code> and <code>currency_spot</code>.</li>
+<li><code>CurrencySpot.create_schemas(...)</code> or <code>msm.create_schemas(...)</code> must register or attach the
+  required MetaTables before row operations execute.</li>
+</ul>
+<p>Relevant source material inspected:</p>
+<ul>
+<li>Main Sequence documentation root:
+  <code>https://mainsequence-sdk.github.io/mainsequence-sdk/</code></li>
+<li>ms-markets package metadata documentation root:
+  <code>https://mainsequence-projects.github.io/MainSequenceMarkets/</code></li>
+<li>copied ms-markets asset skill:
+  <code>.agents/skills/ms_markets/assets/SKILL.md</code></li>
+<li>installed ms-markets API:
+  <code>.venv/lib/python3.11/site-packages/msm/api/assets.py</code></li>
+<li>installed ms-markets models:
+  <code>.venv/lib/python3.11/site-packages/msm/models/assets/core.py</code>
+  <code>.venv/lib/python3.11/site-packages/msm/models/assets/currency_spot.py</code>
+  <code>.venv/lib/python3.11/site-packages/msm/models/assets/categories.py</code></li>
+<li>current spot implementation:
+  <code>src/assets/binance_spot.py</code></li>
+</ul>
+<p>This ADR is design-only. It does not execute the migration, create schemas, register assets, update
+categories, or run platform validation.</p>
+<h2 id="decision">Decision</h2>
+<p>Migrate Binance spot registration from custom Main Sequence <code>Asset</code> payload creation to the
+<code>ms-markets</code> asset model, using <code>msm.api.assets.Asset</code> for spot venue currencies and
+<code>msm.api.assets.CurrencySpot</code> for spot pairs.</p>
+<p>The first implementation phase is spot only. Options, USD-M futures, USD-M delivery futures, and
+COIN-M futures remain on the existing custom-asset path until separate ADRs or implementation plans
+cover their ms-markets equivalents.</p>
+<p>Keep the existing Binance-scoped <code>unique_identifier</code> values for compatibility:</p>
+<ul>
+<li>spot currency: <code>&lt;SYMBOL&gt;__BINANCE</code></li>
+<li>spot pair: <code>&lt;BASE&gt;/&lt;QUOTE&gt;__BINANCE</code></li>
+</ul>
+<p>This keeps existing CLI output, docs, and top-N universe identity stable while the storage model
+changes underneath.</p>
+<h2 id="target-model">Target Model</h2>
+<p>Spot currencies should be upserted as ms-markets assets. The migration should also make the
+<code>currency</code> asset type explicit instead of relying on implied free-form values:</p>
+<pre><code class="language-python">from msm.api.assets import Asset, AssetType
+
+AssetType.upsert(
+    asset_type=&quot;currency&quot;,
+    display_name=&quot;Currency&quot;,
+    description=&quot;Currency asset.&quot;,
+)
+
+base = Asset.upsert(
+    unique_identifier=&quot;BTC__BINANCE&quot;,
+    asset_type=&quot;currency&quot;,
+)
+quote = Asset.upsert(
+    unique_identifier=&quot;USDT__BINANCE&quot;,
+    asset_type=&quot;currency&quot;,
+)
+</code></pre>
+<p>Spot pairs should be upserted through <code>CurrencySpot</code>, using the ms-markets UUIDs of the base and
+quote currency rows:</p>
+<pre><code class="language-python">from msm.api.assets import CurrencySpot
+
+pair = CurrencySpot.upsert(
+    unique_identifier=&quot;BTC/USDT__BINANCE&quot;,
+    base_currency_uid=base.uid,
+    quote_currency_uid=quote.uid,
+)
+</code></pre>
+<p>The registered spot pair is still an asset, but it is now represented as:</p>
+<ul>
+<li>one <code>AssetTable</code> row with <code>asset_type="currency_spot"</code></li>
+<li>one <code>CurrencySpotTable</code> row with <code>asset_uid</code>, <code>base_currency_uid</code>, and <code>quote_currency_uid</code></li>
+</ul>
+<p>Do not add Binance spot-specific fields to <code>AssetTable</code> or <code>CurrencySpotTable</code>.</p>
+<h2 id="binance-metadata">Binance Metadata</h2>
+<p>The ms-markets spot model intentionally separates asset identity from exchange-specific metadata.
+Current Binance metadata stored in <code>snapshot.venue_specific_properties</code> cannot move into
+<code>CurrencySpotTable</code> without widening a generic markets table.</p>
+<p>The migration should therefore use a project-owned Binance-specific sidecar table instead of
+widening <code>AssetTable</code> or <code>CurrencySpotTable</code>.</p>
+<h2 id="binanceassetcharacteristics">BinanceAssetCharacteristics</h2>
+<p>For the migrated spot path, add a narrow project-owned table named
+<code>BinanceAssetCharacteristics</code>.</p>
+<p>This table is intentionally not a full Binance <code>exchangeInfo</code> mirror. Its purpose is to keep the
+minimum Binance-specific details that must stay in a 1:1 relationship with the registered asset.</p>
+<p>The relationship should be 1:1 with the assets created or reused by the connector registration
+flow:</p>
+<ul>
+<li><code>asset_uid</code>: the <code>AssetTable.uid</code> of the registered asset</li>
+<li><code>asset_unique_identifier</code>: the stable Binance-scoped asset <code>unique_identifier</code></li>
+</ul>
+<p>Both values should be unique in the table so one Binance detail row maps to one registered asset.</p>
+<p>For migrated spot assets, the table should stay narrow and store only the fields the connector
+registration flow and downstream Binance-specific integrations actually need:</p>
+<ul>
+<li><code>asset_uid</code></li>
+<li><code>asset_unique_identifier</code></li>
+<li><code>asset_family</code></li>
+<li><code>venue</code></li>
+<li><code>market_type</code></li>
+<li><code>asset_kind</code></li>
+<li><code>binance_symbol</code></li>
+<li><code>display_symbol</code></li>
+<li><code>status</code></li>
+<li><code>base_asset_unique_identifier</code></li>
+<li><code>quote_asset_unique_identifier</code></li>
+<li><code>is_spot_trading_allowed</code></li>
+<li><code>is_margin_trading_allowed</code></li>
+<li><code>source_retrieved_at</code></li>
+<li><code>last_seen_at</code></li>
+</ul>
+<p>Spot pair rows should populate <code>binance_symbol</code>. Currency rows may keep it null.</p>
+<p>The writer plan is:</p>
+<ol>
+<li>Register or reuse the ms-markets asset rows first.</li>
+<li>Build one <code>BinanceAssetCharacteristics</code> row from the same Binance <code>exchangeInfo</code> payload used
+   during registration.</li>
+<li>Upsert that row by <code>asset_uid</code> and <code>asset_unique_identifier</code>.</li>
+<li>Keep the existing snapshot metadata path unchanged for now.</li>
+</ol>
+<h2 id="implementation-tasks">Implementation Tasks</h2>
+<p>These tasks are intentionally unchecked because this ADR proposes the migration but does not execute
+it.</p>
+<ul>
+<li>
+<p>[x] Add an ms-markets spot runtime bootstrap helper.
+  Scope: create <code>src/assets/msm_runtime.py</code> or an equivalent module that initializes the minimum
+  ms-markets MetaTables required for spot registration. Use <code>CurrencySpot.create_schemas(...)</code> for
+  the core spot asset path, and include ms-markets category models when the same command updates
+  top-N categories. Prefer explicit initialization over relying on <code>MSM_AUTO_REGISTER_NAMESPACE</code> in
+  production code.</p>
+</li>
+<li>
+<p>[x] Keep Binance spot source parsing separate from the storage model.
+  Scope: preserve the current <code>BinanceSpotSymbol</code>, <code>load_binance_spot_symbols(...)</code>,
+  quote-filtering, top-N filtering, and single-symbol lookup behavior. These functions model Binance
+  <code>exchangeInfo</code> data and should not depend on whether the storage backend is legacy custom assets
+  or ms-markets rows.</p>
+</li>
+<li>
+<p>[x] Replace spot currency custom-asset writes with ms-markets <code>Asset</code> upserts.
+  Scope: remove the registration write dependency on
+  <code>BinanceCurrencyAssetDefinition.to_mainsequence_payload()</code> for the migrated spot path. Register or
+  verify <code>AssetType(asset_type="currency")</code>, then upsert each Binance-scoped currency
+  <code>unique_identifier</code> through <code>msm.api.assets.Asset.upsert(...)</code>.</p>
+</li>
+<li>
+<p>[x] Replace spot pair custom-asset writes with <code>CurrencySpot</code> upserts.
+  Scope: remove the registration write dependency on
+  <code>BinanceSpotPairAssetDefinition.to_mainsequence_payload()</code> for the migrated spot path. Resolve the
+  base and quote currency UUIDs, then call <code>msm.api.assets.CurrencySpot.upsert(...)</code> for each
+  <code>&lt;BASE&gt;/&lt;QUOTE&gt;__BINANCE</code> pair.</p>
+</li>
+<li>
+<p>[x] Replace spot asset lookup with ms-markets row lookup.
+  Scope: use ms-markets <code>AssetTable</code> reads in the migrated spot registration path. For large top-N
+  universes, use compiled MetaTable operations or repository helpers instead of per-row lookups.</p>
+</li>
+<li>
+<p>[x] Preserve spot conflict detection.
+  Scope: keep the current CLI safety behavior by detecting at least these conflicts: same
+  <code>unique_identifier</code> with the wrong <code>asset_type</code>, same base/quote <code>CurrencySpotTable</code> relation under
+  a different <code>unique_identifier</code>, and same pair <code>unique_identifier</code> with a different base or quote
+  relation.</p>
+</li>
+<li>
+<p>[x] Migrate top-N spot categories to ms-markets category memberships.
+  Scope: update the spot <code>BINANCE__TOP_&lt;N&gt;_MCAP</code> category path from legacy
+  integer asset ids to ms-markets <code>AssetCategoryTable</code> and <code>AssetCategoryMembershipTable</code> UUID
+  memberships.</p>
+</li>
+<li>
+<p>[x] Update CLI output contracts for spot registration.
+  Scope: make <code>register-asset --asset-class spot</code> and
+  <code>register-top-market-cap-assets --asset-class spot</code> report ms-markets UUIDs, existing rows, created
+  rows, and category membership changes clearly while preserving existing <code>unique_identifier</code>
+  wording.</p>
+</li>
+<li>
+<p>[x] Update tests for the migrated spot path.
+  Scope: cover stable Binance <code>unique_identifier</code> generation, currency <code>asset_type="currency"</code>,
+  <code>CurrencySpot</code> base/quote UUID wiring, conflict detection, category UUID membership replacement,
+  and the <code>BinanceAssetCharacteristics</code> 1:1 writer behavior.</p>
+</li>
+<li>
+<p>[x] Update user-facing documentation after implementation.
+  Scope: update <code>docs/assets/registration.md</code>, <code>docs/assets/markets.md</code>, and <code>README.md</code> so they describe
+  the ms-markets spot path, the remaining legacy non-spot paths, and the
+  <code>BinanceAssetCharacteristics</code> sidecar direction.</p>
+</li>
+<li>
+<p>[ ] Run authenticated spot migration validation.
+  Scope: after implementation, run a single-pair validation for <code>BTC/USDT__BINANCE</code>, verify the
+  expected <code>AssetTable</code>, <code>CurrencySpotTable</code>, and <code>BinanceAssetCharacteristics</code> rows, then run a
+  top-N spot category validation.
+  Status note: attempted on 2026-05-27 and blocked by platform/runtime issues. The project had no
+  default dynamic table data source, so the spot runtime now supports
+  <code>BINANCE_MARKETS_DATA_SOURCE_UID</code>. With an explicit data source, the first live registration hit
+  <code>Compiled SQL database error: there is no unique or exclusion constraint matching the ON
+  CONFLICT specification</code>. Retrying against the second available dynamic table data source failed
+  with <code>409 ... A physical table with this name already exists but no MetaTable row is registered
+  for it.</code></p>
+</li>
+</ul>
+<h2 id="non-goals">Non-Goals</h2>
+<ul>
+<li>Do not migrate options, USD-M futures, USD-M delivery futures, or COIN-M futures in the spot
+  migration.</li>
+<li>Do not change Binance spot <code>unique_identifier</code> rules.</li>
+<li>Do not place Binance exchange-info fields into generic ms-markets asset tables.</li>
+<li>Do not rely on <code>CurrencySpot</code> alone as a replacement for Binance venue metadata.</li>
+<li>Do not execute live registration as part of this ADR.</li>
+</ul>
+<h2 id="consequences">Consequences</h2>
+<p>Benefits:</p>
+<ul>
+<li>Spot pairs become first-class typed ms-markets assets.</li>
+<li>Base and quote relationships move out of opaque snapshot metadata into relational rows.</li>
+<li>The repository aligns spot registration with the supported Main Sequence markets library.</li>
+<li>Future market-domain consumers can use ms-markets APIs instead of custom Binance-specific asset
+  snapshots.</li>
+</ul>
+<p>Costs and risks:</p>
+<ul>
+<li>Spot categories now use UUID-backed ms-markets memberships, while non-spot category flows still
+  use legacy Main Sequence asset ids.</li>
+<li>Binance-specific metadata needs a companion 1:1 sidecar table before the old snapshot metadata
+  can be safely removed.</li>
+<li><code>CurrencySpot.upsert(...)</code> performs row operations through registered MetaTables, so schema
+  initialization and platform validation become part of the registration path.</li>
+</ul>
+<h2 id="validation-plan">Validation Plan</h2>
+<p>Implementation should be considered complete only after these checks pass:</p>
+<ol>
+<li>Unit tests prove that a single Binance spot pair builds the same stable currency and pair
+   <code>unique_identifier</code> values as today.</li>
+<li>Unit tests prove that currencies are upserted with <code>asset_type="currency"</code>.</li>
+<li>Unit tests prove that spot pairs are upserted through <code>CurrencySpot</code> with the expected
+   <code>base_currency_uid</code> and <code>quote_currency_uid</code>.</li>
+<li>Unit tests cover the conflict cases for wrong <code>asset_type</code>, duplicate pair relation, and
+   mismatched base/quote relation.</li>
+<li>The <code>BinanceAssetCharacteristics</code> design keeps a 1:1 relationship with the registered asset
+   through <code>asset_uid</code> and <code>asset_unique_identifier</code>.</li>
+<li>Unit tests prove the spot registration path writes or updates the expected
+   <code>BinanceAssetCharacteristics</code> row, including <code>binance_symbol</code> for spot pairs.</li>
+<li>Unit tests or integration tests prove that the top-N spot category stores the exact migrated
+   spot pair UUID set.</li>
+<li>An authenticated dry run creates or reuses one pair such as <code>BTC/USDT__BINANCE</code> in ms-markets
+   and confirms the <code>AssetTable</code>, <code>CurrencySpotTable</code>, and <code>BinanceAssetCharacteristics</code> row.</li>
+</ol>
+<p>Live validation was attempted for this ADR but did not complete because the backing MetaTable
+provisioning path failed on the available project data sources.</p></div>
+            </div>
+        </div>
+
+        <footer class="col-md-12">
+            <hr>
+            <p>Documentation built with <a href="https://www.mkdocs.org/">MkDocs</a>.</p>
+        </footer>
+        <script src="../../js/bootstrap.bundle.min.js"></script>
+        <script>
+            var base_url = "../..",
+                shortcuts = {"help": 191, "next": 78, "previous": 80, "search": 83};
+        </script>
+        <script src="../../js/base.js"></script>
+        <script src="../../search/main.js"></script>
+
+        <div class="modal" id="mkdocs_search_modal" tabindex="-1" role="dialog" aria-labelledby="searchModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title" id="searchModalLabel">Search</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p>From here you can search these documents. Enter your search terms below.</p>
+                <form>
+                    <div class="form-group">
+                        <input type="search" class="form-control" placeholder="Search..." id="mkdocs-search-query" title="Type search term here">
+                    </div>
+                </form>
+                <div id="mkdocs-search-results" data-no-results-text="No results found"></div>
+            </div>
+            <div class="modal-footer">
+            </div>
+        </div>
+    </div>
+</div><div class="modal" id="mkdocs_keyboard_modal" tabindex="-1" role="dialog" aria-labelledby="keyboardModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title" id="keyboardModalLabel">Keyboard Shortcuts</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th style="width: 20%;">Keys</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="help shortcut"><kbd>?</kbd></td>
+                    <td>Open this help</td>
+                  </tr>
+                  <tr>
+                    <td class="next shortcut"><kbd>n</kbd></td>
+                    <td>Next page</td>
+                  </tr>
+                  <tr>
+                    <td class="prev shortcut"><kbd>p</kbd></td>
+                    <td>Previous page</td>
+                  </tr>
+                  <tr>
+                    <td class="search shortcut"><kbd>s</kbd></td>
+                    <td>Search</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="modal-footer">
+            </div>
+        </div>
+    </div>
+</div>
+
+    </body>
+</html>

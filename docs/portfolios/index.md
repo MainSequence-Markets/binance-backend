@@ -38,9 +38,49 @@ only for valuation. For example, a USDT portfolio stores a weight for `BTC__BINA
 price from `BTC/USDT__BINANCE`. The Portfolio Job consumes already-published signal and bar
 data; it does not run CoinLore, refresh the Universe, or publish raw bars as hidden side effects.
 
+For a Top-10 currency portfolio valued in USDT, configure one Top-10 Universe source, create its
+Universe and market-cap signal, then create a portfolio whose `valuation_quote_asset_uid` points to
+`USDT__BINANCE`. The Universe contains `BTC__BINANCE`, `ETH__BINANCE`, and other selected currency
+Assets; the portfolio holds those Assets and uses registered `BTC/USDT__BINANCE`,
+`ETH/USDT__BINANCE`, and equivalent spot pairs for prices.
+
+A Top-10 USD-M perpetual portfolio selects `exposure_type=usdm_perpetual` and a positive
+`initial_nav`. It reuses the same currency Universe and source market-cap signal, then the
+connector publishes a separate derived signal keyed by registered Futures such as
+`BTC/USDT__BINANCE_FUTURES`. Mapping validates both the generic ms-markets Future detail and the
+Binance sidecar: perpetual kind, linear settlement, matching quote/margin/settlement Asset, positive
+contract size, base currency, and active trading status.
+
+The connector resolves the single `BinancePerpetualFundingRateTS` table internally. Futures
+preflight reports exact currency-to-Future mappings, bars coverage, stored funding-event coverage,
+upstream execution-simulation availability, and Binance Job-composition availability.
+
+In ms-markets 1.0.16, `BacktestingWeightsConfig` owns the signal and rebalance strategy. The
+strategy owns `TargetWeightExecutionModel`, explicit `InstrumentExecutionSpec` terms, and
+optional cost models. `PortfolioAccountingConfiguration` owns initial state, valuation,
+lifecycle cash flows, and accounting policies. `PortfolioEngine` applies pre-execution lifecycle
+events, simulates strategy executions, applies post-execution events, values state, and records the
+canonical ledger.
+
+The USD-M Portfolio Job now composes that upstream engine. Its execution scope includes every
+current or former source-signal constituent, so historical Universe membership changes remain
+replayable. Registration persists `LOT_SIZE.stepSize` and a normalized execution-terms revision in the
+Binance Asset sidecar. `BinancePortfolioMarkTS` supplies revisioned execution
+marks; a pre-execution variation-margin model settles price P&L; the funding
+model settles Binance funding; and the strategy's execution-cost model charges
+commission. `PortfolioEngine` writes the sole authoritative ledger. No quantity
+is inferred from legacy portfolio weights, and spot execution remains
+unchanged.
+
+`GET /v1/portfolio-configurations/{configuration_uid}/accounting` resolves the
+ledger internally and returns pure ledger-derived state, cash flows, current
+executed weights, normalized value/return history, and event attribution. It
+does not accept a MetaTable UID.
+
 ## Pages
 
 - [Market-Cap Interpolated Prices Graph](market_cap_interpolated_prices_graph.md)
 - [Account Valuation Resolver](binance_account_valuation_resolver.md)
 - [ADR 0008: Market-Cap Portfolios From Binance Asset Categories](../adr/0008-market-cap-portfolios-from-asset-categories.md)
 - [ADR 0013: Universe-Backed Market-Cap Portfolios](../adr/0013-universe-backed-market-cap-portfolios.md)
+- [ADR 0014: Binance Perpetual Funding In Portfolio Accounting](../adr/0014-binance-perpetual-funding-portfolio-accounting.md)

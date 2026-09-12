@@ -293,6 +293,16 @@ def _query_future_details_by_asset_uid(
     }
 
 
+def query_future_details_by_asset_uid(
+    asset_uids: Iterable[uuid.UUID | str],
+    *,
+    timeout: float | None = None,
+) -> dict[uuid.UUID, dict[str, Any]]:
+    """Return registered generic Future detail rows keyed by canonical Asset UID."""
+
+    return _query_future_details_by_asset_uid(asset_uids, timeout=timeout)
+
+
 def _query_future_details_by_underlying_index_uid(
     index_uids: Iterable[uuid.UUID | str],
     *,
@@ -890,6 +900,7 @@ __all__ = [
     "build_binance_underlying_index_definitions",
     "build_binance_underlying_index_unique_identifier",
     "build_future_upsert_payload",
+    "query_future_details_by_asset_uid",
     "register_binance_futures_assets",
     "resolve_registered_futures_assets_by_unique_identifier",
     "resolve_binance_futures_registration_plan",

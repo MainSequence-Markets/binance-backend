@@ -1,0 +1,989 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        
+        
+        
+        <link rel="shortcut icon" href="../../img/favicon.ico">
+        <title>Binance Perpetual Funding In Portfolio Accounting - Binance Connectors</title>
+        <link href="../../css/bootstrap.min.css" rel="stylesheet">
+        <link href="../../css/fontawesome.min.css" rel="stylesheet">
+        <link href="../../css/brands.min.css" rel="stylesheet">
+        <link href="../../css/solid.min.css" rel="stylesheet">
+        <link href="../../css/v4-font-face.min.css" rel="stylesheet">
+        <link href="../../css/base.css" rel="stylesheet">
+        <link id="hljs-light" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" >
+        <link id="hljs-dark" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github-dark.min.css" disabled>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+        <script>hljs.highlightAll();</script> 
+    </head>
+
+    <body>
+        <div class="navbar fixed-top navbar-expand-lg navbar-dark bg-primary">
+            <div class="container">
+                <a class="navbar-brand" href="../..">Binance Connectors</a>
+                <!-- Expander button -->
+                <button type="button" class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#navbar-collapse" aria-controls="navbar-collapse" aria-expanded="false" aria-label="Toggle navigation">
+                    <span class="navbar-toggler-icon"></span>
+                </button>
+
+                <!-- Expanded navigation -->
+                <div id="navbar-collapse" class="navbar-collapse collapse">
+                        <!-- Main navigation -->
+                        <ul class="nav navbar-nav">
+                            <li class="nav-item">
+                                <a href="../.." class="nav-link">Home</a>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Project</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../project/structure/" class="dropdown-item">Project Structure</a>
+</li>
+                                    
+<li>
+    <a href="../../project/settings/" class="dropdown-item">Settings</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Assets</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../assets/registration/" class="dropdown-item">Asset Registration</a>
+</li>
+                                    
+<li>
+    <a href="../../assets/markets/" class="dropdown-item">Markets</a>
+</li>
+                                    
+<li>
+    <a href="../../assets/instruments/" class="dropdown-item">Instruments</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../accounts/" class="nav-link">Accounts</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../api/" class="nav-link">Capability API</a>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">DataNodes</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../data_nodes/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../data_nodes/perpetual-funding/" class="dropdown-item">USD-M Perpetual Funding</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../universes/" class="nav-link">Market-Cap Universes</a>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Portfolios</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../portfolios/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../portfolios/binance_account_valuation_resolver/" class="dropdown-item">Account Valuation Resolver</a>
+</li>
+                                    
+<li>
+    <a href="../../portfolios/market_cap_interpolated_prices_graph/" class="dropdown-item">Market-Cap Interpolated Prices Graph</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Operations</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../operations/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../operations/cli/" class="dropdown-item">CLI Reference</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Implementation Tasks</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../implementation_tasks/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../implementation_tasks/adr-0009-portfolio-quote-valuation-asset-configuration/" class="dropdown-item">Portfolio Quote Valuation Asset Configuration</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle active" aria-current="page" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Architecture Decisions</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../0001-binance-asset-characteristics-simple-table/" class="dropdown-item">Binance Asset Characteristics SimpleTable</a>
+</li>
+                                    
+<li>
+    <a href="../0002-migrate-binance-spot-registration-to-ms-markets-currencyspot/" class="dropdown-item">Binance Spot Registration To ms-markets CurrencySpot</a>
+</li>
+                                    
+<li>
+    <a href="../0003-migrate-binance-spot-datanodes-to-binanceassetcharacteristics/" class="dropdown-item">Binance Spot DataNodes To Asset Characteristics</a>
+</li>
+                                    
+<li>
+    <a href="../0004-migrate-binance-futures-registration-to-ms-markets-future/" class="dropdown-item">Binance Futures Registration To ms-markets Future</a>
+</li>
+                                    
+<li>
+    <a href="../0005-migrate-binance-bar-datanodes-to-storage-first-metatables/" class="dropdown-item">Binance Bar DataNodes To Storage-First MetaTables</a>
+</li>
+                                    
+<li>
+    <a href="../0006-adopt-sdk-managed-metatable-migration-provider/" class="dropdown-item">SDK-Managed MetaTable Migration Provider</a>
+</li>
+                                    
+<li>
+    <a href="../0007-binance-account-registration-and-holdings/" class="dropdown-item">Binance Account Registration And Holdings</a>
+</li>
+                                    
+<li>
+    <a href="../0008-market-cap-portfolios-from-asset-categories/" class="dropdown-item">Market-Cap Portfolios From Asset Categories</a>
+</li>
+                                    
+<li>
+    <a href="../0009-portfolio-quote-valuation-asset-configuration/" class="dropdown-item">Portfolio Quote Valuation Asset Configuration</a>
+</li>
+                                    
+<li>
+    <a href="../0010-ms-markets-1-0-13-and-capability-api/" class="dropdown-item">ms-markets 1.0.13 And Capability API</a>
+</li>
+                                    
+<li>
+    <a href="../0011-consume-ms-markets-http-toolkit/" class="dropdown-item">Consume The ms-markets HTTP Toolkit</a>
+</li>
+                                    
+<li>
+    <a href="../0012-universe-configured-base-currency-market-cap/" class="dropdown-item">Universe-Configured Base-Currency Market-Cap Observations</a>
+</li>
+                                    
+<li>
+    <a href="../0013-universe-backed-market-cap-portfolios/" class="dropdown-item">Universe-Backed Market-Cap Portfolios</a>
+</li>
+                                    
+<li>
+    <a href="./" class="dropdown-item active" aria-current="page">Binance Perpetual Funding In Portfolio Accounting</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../SUMMARY/" class="nav-link">Documentation Summary</a>
+                            </li>
+                        </ul>
+
+                    <ul class="nav navbar-nav ms-md-auto">
+                        <li class="nav-item">
+                            <a href="#" class="nav-link" data-bs-toggle="modal" data-bs-target="#mkdocs_search_modal">
+                                <i class="fa fa-search"></i> Search
+                            </a>
+                        </li>
+                            <li class="nav-item">
+                                <a rel="prev" href="../0013-universe-backed-market-cap-portfolios/" class="nav-link">
+                                    <i class="fa fa-arrow-left"></i> Previous
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a rel="next" href="../../SUMMARY/" class="nav-link">
+                                    Next <i class="fa fa-arrow-right"></i>
+                                </a>
+                            </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="container">
+            <div class="row">
+                    <div class="col-md-3"><div class="navbar-expand-md bs-sidebar hidden-print affix" role="complementary">
+    <div class="navbar-header">
+        <button type="button" class="navbar-toggler collapsed" data-bs-toggle="collapse" data-bs-target="#toc-collapse" title="Table of Contents">
+            <span class="fa fa-angle-down"></span>
+        </button>
+    </div>
+
+    
+    <div id="toc-collapse" class="navbar-collapse collapse card bg-body-tertiary">
+        <ul class="nav flex-column">
+            
+            <li class="nav-item" data-bs-level="1"><a href="#adr-0014-binance-perpetual-funding-in-portfolio-accounting" class="nav-link">ADR 0014: Binance Perpetual Funding In Portfolio Accounting</a>
+              <ul class="nav flex-column">
+            <li class="nav-item" data-bs-level="2"><a href="#context" class="nav-link">Context</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#decision" class="nav-link">Decision</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#portfolio-exposure-contract" class="nav-link">Portfolio Exposure Contract</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#exposure-mapped-signal" class="nav-link">Exposure-Mapped Signal</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#position-aware-build-execution-and-valuation-contract" class="nav-link">Position-Aware Build, Execution, And Valuation Contract</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#canonical-funding-rate-dataset" class="nav-link">Canonical Funding-Rate Dataset</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#usd-m-funding-cash-flow-model" class="nav-link">USD-M Funding Cash-Flow Model</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#funding-is-mandatory-for-usd-m-perpetual-portfolios" class="nav-link">Funding Is Mandatory For USD-M Perpetual Portfolios</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#portfolio-performance-contract" class="nav-link">Portfolio Performance Contract</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#modeled-funding-versus-actual-account-funding" class="nav-link">Modeled Funding Versus Actual Account Funding</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#coin-m-boundary" class="nav-link">COIN-M Boundary</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#api-and-job-boundaries" class="nav-link">API And Job Boundaries</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#ownership-boundaries" class="nav-link">Ownership Boundaries</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#implementation-plan" class="nav-link">Implementation Plan</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#implementation-status" class="nav-link">Implementation Status</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+              </ul>
+            </li>
+        </ul>
+    </div>
+</div></div>
+                    <div class="col-md-9" role="main">
+
+<h1 id="adr-0014-binance-perpetual-funding-in-portfolio-accounting">ADR 0014: Binance Perpetual Funding In Portfolio Accounting</h1>
+<ul>
+<li>Status: Accepted and implemented in the repository (live migration verification pending)</li>
+<li>Date: 2026-09-12</li>
+</ul>
+<h2 id="context">Context</h2>
+<p><a href="../0012-universe-configured-base-currency-market-cap/">ADR 0012</a> defines
+market-cap Universes whose members are Binance base-currency Assets such as
+<code>BTC__BINANCE</code>. <a href="../0013-universe-backed-market-cap-portfolios/">ADR
+0013</a> defines market-cap signals
+and a preferred portfolio workflow for those currency weights.</p>
+<p>ADR 0013 deliberately implements only the currency-holding case. It documents,
+but does not implement, the later transformation:</p>
+<pre><code class="language-text">currency weight BTC__BINANCE
+  + exposure=usdm_perpetual
+  + quote=USDT__BINANCE
+  -&gt; held contract BTC/USDT__BINANCE_FUTURES
+</code></pre>
+<p>The connector already registers Binance futures through the generic
+<code>ms-markets</code> <code>Future</code> API. A USD-M perpetual such as
+<code>BTC/USDT__BINANCE_FUTURES</code> has:</p>
+<ul>
+<li>Asset type <code>future</code>;</li>
+<li><code>FutureKind.PERPETUAL</code>;</li>
+<li>a canonical underlying Index;</li>
+<li>linear settlement;</li>
+<li>explicit contract size and contract unit; and</li>
+<li>USDT settlement and margin Asset references.</li>
+</ul>
+<p>Before this ADR, portfolio calculation remained weight-return based. It used
+instrument price changes and turnover commission, but did not maintain position
+quantities or apply the periodic funding cash flow paid or received by an open
+perpetual position.</p>
+<p>Funding is not a rebalance rule. It can occur while weights remain unchanged,
+its sign can be positive or negative, and an exact simulated amount requires the
+eligible position quantity and contract terms. Actual funding posted to a
+Binance account is also a different fact from a modeled portfolio payment.</p>
+<p><a href="https://github.com/mainsequence-projects/MainSequenceMarkets/blob/main/docs/ADR/0042-position-cash-flow-portfolio-accounting.md">ms-markets ADR
+0042</a>
+defines the provider-neutral position-accounting, authoritative event ledger,
+restart, lifecycle-model, and read-projection contracts. The accounting contracts
+were introduced in <code>ms-markets</code> 1.0.15; version 1.0.16 adds the coordinated
+target-weight execution path and is consumed here rather than recreated.</p>
+<p>In the released architecture, <code>BacktestingWeightsConfig</code> still owns the signal
+and <code>RebalanceStrategyBase</code>. The strategy owns a <code>PositionExecutionModel</code>,
+per-instrument <code>InstrumentExecutionSpec</code> terms, and optional execution-cost
+models. <code>PortfolioAccountingConfiguration</code> owns initial state, valuation,
+lifecycle cash-flow models, and accounting policies. <code>PortfolioEngine</code>
+orchestrates the two boundaries and writes their events into one authoritative
+ledger. External execution facts are no longer an accounting input.</p>
+<h2 id="decision">Decision</h2>
+<p>Implement Binance perpetual funding as a connector-owned adapter over the
+provider-neutral <code>ms-markets</code> portfolio accounting contracts.</p>
+<p>The target graph and current release boundary are:</p>
+<pre><code class="language-text">BinanceMarketCapTS
+        |
+        v
+currency SignalWeights
+        |
+        v
+Binance exposure mapping
+        |
+        v
+Future-keyed SignalWeights
+        |
+        v
+PortfolioBuildConfiguration
+  BacktestingWeightsConfig
+    signal + RebalanceStrategy
+      TargetWeightExecutionModel
+      InstrumentExecutionSpec(s)
+      fill-time cost model(s)
+  accounting_configuration
+    initial NAV + zero-fair-value perpetual PositionValuationModel
+    Binance variation-margin LifecycleEventModel
+    Binance funding LifecycleEventModel
+    accounting policies
+        |
+        v
+PortfolioEngine (TimeIndexTableUpdater and orchestration boundary)
+  pre-execution lifecycle -&gt; strategy execution -&gt; post-execution lifecycle -&gt; valuation
+        |
+        v
+PortfolioAccounting (pure deterministic reducer)
+        |
+        v
+PortfolioEventLedgerTS
+  sole authoritative persisted output
+        |
+        +------------------------+---------------------------+
+        v                        v                           v
+  project_state            project_cash_flows      project_portfolio_values
+  PortfolioStateTS         PortfolioCashFlowsTS     normalized NAV/returns
+  schema available         schema available         pure read projection
+
+  future upstream publishers: state / cash flow / weight / value / analytics
+</code></pre>
+<p>The released projection functions are pure ledger reads. The state and cash-flow
+storage schemas exist, but dedicated projection publisher updaters are still
+pending upstream. A projection failure or lag does not alter ledger truth, and
+this connector must not invent publisher updaters or a second authoritative
+checkpoint.</p>
+<p>The Universe remains connector-owned and contains currencies. It is not moved
+into <code>ms-markets</code>. The market-cap signal remains a currency signal. The
+portfolio's exposure adapter determines whether those weights represent held
+currencies or Binance USD-M perpetual contracts.</p>
+<p>The user never supplies a market-cap, bars, funding-rate, ledger, state,
+cash-flow, or portfolio-output TimeIndexMetaTable UID. Durable business
+configuration selects semantic resources. The connector resolves its one
+canonical funding storage class internally.</p>
+<h2 id="portfolio-exposure-contract">Portfolio Exposure Contract</h2>
+<p>Extend the preferred Binance market-cap Portfolio Configuration with:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>exposure_type</code></td>
+<td><code>spot_currency</code> or <code>usdm_perpetual</code></td>
+</tr>
+<tr>
+<td><code>valuation_quote_asset_uid</code></td>
+<td>Existing required FK to a currency Asset</td>
+</tr>
+<tr>
+<td><code>initial_nav</code></td>
+<td>Finite positive initial NAV required for position-aware portfolios</td>
+</tr>
+</tbody>
+</table>
+<p><code>spot_currency</code> preserves ADR 0013:</p>
+<pre><code class="language-text">Universe member and signal Asset  BTC__BINANCE
+held portfolio Asset              BTC__BINANCE
+valuation route                   BTC/USDT__BINANCE
+valuation Asset                   USDT__BINANCE
+</code></pre>
+<p><code>usdm_perpetual</code> adds an explicit exposure transformation:</p>
+<pre><code class="language-text">Universe member and source signal Asset  BTC__BINANCE
+mapped signal and held portfolio Asset   BTC/USDT__BINANCE_FUTURES
+valuation source Asset                   BTC/USDT__BINANCE_FUTURES
+settlement and valuation Asset           USDT__BINANCE
+</code></pre>
+<p>For example, two Portfolio Configurations may reuse the same Top-10 Universe
+and market-cap Signal Configuration:</p>
+<pre><code class="language-text">Top-10 market cap, excluding stablecoins and configured symbols
+  -&gt; Portfolio A(exposure_type=spot_currency, quote=USDT)
+  -&gt; Portfolio B(exposure_type=usdm_perpetual, quote=USDT)
+</code></pre>
+<p>The two configurations have different portfolio identities and output
+histories. The Universe and upstream market-cap signal identity are shared.</p>
+<p>Changing <code>exposure_type</code>, valuation quote, or initial NAV changes portfolio
+semantics and requires a new Portfolio Configuration once outputs exist.</p>
+<h2 id="exposure-mapped-signal">Exposure-Mapped Signal</h2>
+<p>Add a connector-owned <code>BinancePortfolioExposureSignal</code> adapter for futures
+portfolios. It consumes the already-published market-cap
+<code>SignalWeightsStorage</code> rows and publishes canonical signal-weight rows keyed
+by the resolved Future Assets.</p>
+<p>Its semantic identity contains:</p>
+<pre><code class="language-text">source market-cap signal UID
+exposure_type
+valuation quote Asset UID
+</code></pre>
+<p>It does not read market-cap observations directly, rerun a Universe, or copy
+the Universe member list into configuration. At every source signal timestamp
+it must:</p>
+<ol>
+<li>preserve the timestamp and weight exactly;</li>
+<li>map every currency Asset to exactly one active compatible exposure Asset;</li>
+<li>preserve explicit zero rows, including liquidation rows;</li>
+<li>reject missing or ambiguous mappings before publishing anything; and</li>
+<li>upsert canonical Signal metadata for the derived signal identity.</li>
+</ol>
+<p>For <code>usdm_perpetual</code>, mapping uses registered <code>Future</code> and Binance Asset
+characteristics, not string construction alone. A valid target must:</p>
+<ul>
+<li>have Asset type <code>future</code>;</li>
+<li>have <code>FutureKind.PERPETUAL</code>;</li>
+<li>use <code>FutureSettlementModel.LINEAR</code>;</li>
+<li>have the selected valuation quote as its quote, margin, and settlement Asset;</li>
+<li>have a valid positive contract size; and</li>
+<li>resolve to the same base currency represented by the source signal Asset.</li>
+</ul>
+<p>The mapped signal therefore targets Future Asset identifiers. The
+position-aware path passes that signal and its existing <code>RebalanceStrategy</code>
+directly to <code>PortfolioEngine</code>; legacy <code>PortfolioRebalance</code> or
+<code>PortfolioWeightsStorage</code> rows are never accepted as execution inputs.
+Position-aware weights are ledger-derived read models.</p>
+<p>The <code>spot_currency</code> path continues to use the source currency signal directly,
+does not create a redundant mapped signal, and retains the legacy
+<code>PortfoliosDataNode</code> workflow.</p>
+<h2 id="position-aware-build-execution-and-valuation-contract">Position-Aware Build, Execution, And Valuation Contract</h2>
+<p>Position-aware accounting is an explicit, hash-bearing opt-in through
+<code>PortfolioBuildConfiguration.accounting_configuration</code>. Omission or explicit
+<code>None</code> preserves the legacy spot configuration payload, dependency graph,
+output identity, and stored history. Enabled accounting creates a distinct
+history. <code>PortfoliosDataNode</code> must reject enabled accounting; the USD-M Job
+must build <code>PortfolioEngine.from_portfolio_configuration(...)</code>.</p>
+<p>The opening-state contract is exactly a finite positive <code>initial_nav</code> held as
+settled cash in <code>valuation_asset_identifier</code> at a timezone-aware
+<code>initial_state_time_index</code>. Arbitrary opening positions, obligations, and cash
+balances are not current public inputs, and restart must not create a second
+opening contribution.</p>
+<p>The configured signal and <code>RebalanceStrategy</code> are the only source of simulated
+Portfolio executions. A Portfolio is a backtest model: it does not ingest
+Binance account holdings, broker orders, trades, fills, custody cash, or actual
+account funding payments.</p>
+<p>For every economically required mapped Future, the strategy-owned
+<code>TargetWeightExecutionModel</code> must receive one explicit
+<code>InstrumentExecutionSpec</code> with:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>USD-M perpetual contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>asset_identifier</code></td>
+<td>Registered Binance Future identifier</td>
+</tr>
+<tr>
+<td><code>quantity_unit</code></td>
+<td>Registered contract unit</td>
+</tr>
+<tr>
+<td><code>target_measure</code></td>
+<td><code>notional_weight</code></td>
+</tr>
+<tr>
+<td><code>contract_multiplier</code></td>
+<td>Registered positive contract size</td>
+</tr>
+<tr>
+<td><code>quantity_step</code></td>
+<td>Binance order-quantity step from persisted exchange terms</td>
+</tr>
+<tr>
+<td><code>price_asset_identifier</code></td>
+<td>Selected USDT quote/settlement Asset</td>
+</tr>
+<tr>
+<td><code>settlement_style</code></td>
+<td><code>variation_margin</code></td>
+</tr>
+<tr>
+<td><code>terms_version</code></td>
+<td>Stable version or digest of the exact registered terms</td>
+</tr>
+</tbody>
+</table>
+<p>The connector resolves the complete source-signal history before graph construction, so every
+current or former constituent receives a Future mapping, execution terms, marks, bars, and
+funding coverage required for deterministic replay.</p>
+<p>The connector persists Binance <code>LOT_SIZE.stepSize</code> and a canonical SHA-256
+terms revision on the one-to-one <code>BinanceAssetCharacteristics</code> provider detail
+keyed by <code>AssetTable.uid</code>, never on core <code>AssetTable</code>. Registration fails closed
+when the step is absent, duplicated, non-finite, or non-positive. The Job never
+defaults quantity step to one, infers it from display precision, or derives it
+from a symbol string.</p>
+<p>Fill-time commission and other execution costs belong in the strategy's
+<code>execution_cost_model_instances</code>. Funding remains a holding-period
+<code>LifecycleEventModel</code> under <code>PortfolioAccountingConfiguration</code>; it is not an
+execution cost model.</p>
+<p><code>settlement_style="variation_margin"</code> prevents an execution from debiting or
+crediting the full contract notional. It does not by itself calculate price
+P&amp;L. The Binance Job therefore injects <code>BinanceUsdmVariationMarginCashFlowModel</code>
+before execution and <code>BinanceUsdmVariationMarginValuationModel</code> for cash-only
+valuation. <code>BinancePortfolioMarkTS</code> adapts the selected canonical interpolated
+price into <code>(time, Future) -&gt; price, quote Asset, observed_at, source_revision</code>.
+At each mark, the lifecycle model settles
+<code>signed quantity * contract size * (current mark - prior mark)</code> into USDT and
+advances versioned per-Future mark state. Positions then have zero fair value,
+so price P&amp;L is recognized exactly once.</p>
+<p>Every execution, lifecycle, valuation, FX, and terms observation must retain its
+economic timestamp, availability timestamp, and immutable revision. The current
+<code>as_known</code> historical-information policy rejects observations available after
+the economic event. Missing or stale required marks, FX, terms, or funding are
+errors, never zeroes or inferred fallbacks.</p>
+<h2 id="canonical-funding-rate-dataset">Canonical Funding-Rate Dataset</h2>
+<p>Add one connector-owned storage class:</p>
+<pre><code class="language-text">BinancePerpetualFundingRateStorage
+  logical identifier: BinancePerpetualFundingRateTS
+  grain: (time_index, asset_identifier, source_event_identifier, source_revision)
+</code></pre>
+<p>The table is shared across portfolios and registered perpetual Assets. It is
+not one table per Universe, Future, account, or Portfolio Configuration.</p>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>time_index</code></td>
+<td>Binance funding settlement timestamp in UTC</td>
+</tr>
+<tr>
+<td><code>asset_identifier</code></td>
+<td>FK to the registered perpetual Future Asset</td>
+</tr>
+<tr>
+<td><code>source_event_identifier</code></td>
+<td>Stable provider event identity, including Binance rate type</td>
+</tr>
+<tr>
+<td><code>source_revision</code></td>
+<td>SHA-256 revision of the canonical provider event payload</td>
+</tr>
+<tr>
+<td><code>observed_at</code></td>
+<td>UTC as-known timestamp; version one uses the settlement timestamp</td>
+</tr>
+<tr>
+<td><code>funding_rate</code></td>
+<td>Finite signed decimal rate</td>
+</tr>
+<tr>
+<td><code>mark_price</code></td>
+<td>Finite positive mark price associated with the funding event</td>
+</tr>
+<tr>
+<td><code>rate_type</code></td>
+<td>Binance classification such as <code>Regular</code> or <code>Special</code></td>
+</tr>
+</tbody>
+</table>
+<p>The rate can be positive, zero, or negative. The table stores observed funding
+events, not forecasts. Its timestamps come from Binance; it has no synthetic
+fixed cadence even when events usually follow a regular interval. Event
+identity is not merely <code>(time, Future)</code> because Binance may report distinct
+<code>Regular</code> and <code>Special</code> rows for the same contract and timestamp. Revisions are
+immutable so a corrected provider payload produces a new auditable source
+revision instead of rewriting the event that accounting previously consumed.
+If more than one revision of the same event is visible to accounting, version
+one blocks the run: <code>ms-markets</code> 1.0.16 has not yet released correction-tail
+replay, so applying both revisions or choosing one silently would be false.</p>
+<p>Version one ingests USD-M funding history from Binance's documented <a href="https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Get-Funding-Rate-History">Funding
+Rate History
+endpoint</a>.
+The current <a href="https://developers.binance.com/docs/derivatives/usds-margined-futures/market-data/rest-api/Get-Funding-Rate-Info">Funding Rate
+Info</a>
+endpoint may inform current operational validation, but current interval or cap
+metadata is not stamped onto earlier events as if it were historical.</p>
+<p>The funding updater:</p>
+<ul>
+<li>derives its Future Asset scope from the consuming portfolio or an explicit
+  internal registered-Asset scope;</li>
+<li>resolves Binance symbols through registered Asset characteristics;</li>
+<li>paginates incrementally in ascending event order;</li>
+<li>uses inclusive-source boundaries with deterministic output de-duplication;</li>
+<li>validates the Future contract and the returned symbol before publishing; and</li>
+<li>rejects a collision or a missing Future registration.</li>
+</ul>
+<p>Provider request limits, paging cursors, retry policy, and endpoint details are
+runtime concerns. They do not enter portfolio business configuration or storage
+identity.</p>
+<p>The existing single canonical market-cap table remains unrelated in grain:</p>
+<pre><code class="language-text">BinanceMarketCapTS
+  (time, currency Asset) -&gt; market_cap
+
+BinancePerpetualFundingRateTS
+  (funding time, perpetual Future Asset, event, revision)
+    -&gt; funding_rate, mark_price, rate_type, observed_at
+</code></pre>
+<h2 id="usd-m-funding-cash-flow-model">USD-M Funding Cash-Flow Model</h2>
+<p>Add connector-owned
+<code>BinanceUsdmPerpetualFundingCashFlowModel(PositionCashFlowModel)</code>. Its declared
+dependency is the canonical funding-rate storage resolved internally as a
+TimeIndexTableRef or an already-instantiated updater in the same graph.</p>
+<p>The model has:</p>
+<pre><code class="language-text">cash_flow_type = perpetual_funding
+application_phase = pre_execution
+</code></pre>
+<p>At a funding timestamp it applies the event to the position held immediately
+before any same-timestamp rebalance. This is deterministic and does not shift
+the Binance event timestamp. Within one timestamp, <code>PortfolioEngine</code> processes
+pre-execution lifecycle events, strategy execution, post-execution lifecycle
+events, and then an optional valuation marker. Lifecycle models are ordered by
+<code>economic_ordering_priority</code> and stable model identifier; the ADR does not
+claim that the still-pending general causal-DAG engine exists.</p>
+<p>For a linear USD-M Future:</p>
+<pre><code class="language-text">signed funding amount in settlement Asset
+  = -signed_position_quantity
+    * contract_size
+    * funding_mark_price
+    * funding_rate
+</code></pre>
+<p>where:</p>
+<ul>
+<li><code>signed_position_quantity</code> is the finite position quantity in the upstream
+  accounting state immediately before the event; positive is long and negative
+  is short;</li>
+<li><code>contract_size</code> and settlement terms come from the registered Future
+  details;</li>
+<li><code>funding_mark_price</code> and <code>funding_rate</code> come from the same published
+  funding observation; and</li>
+<li>positive output is a receipt while negative output is a payment.</li>
+</ul>
+<p>Therefore, when the funding rate is positive, a long position pays and a short
+position receives. When the rate is negative, those signs reverse.</p>
+<p>The model returns a <code>CashDeltaBatch</code>; it never writes a storage table directly.
+The upstream reducer appends the event and its cash/valuation effects to
+<code>PortfolioEventLedgerTS</code>, which is the sole accounting authority. It updates
+settled USDT cash in reducer state and makes <code>PortfolioStateTS</code> and
+<code>PortfolioCashFlowsTS</code> rebuildable projections. <code>project_portfolio_values</code>,
+<code>project_state</code>, and <code>project_cash_flows</code> are pure read projections in version
+1.0.16; connector code must not pretend that a projection publisher exists
+where upstream has not released one.</p>
+<p>If the funding event settlement Asset already is the configured portfolio
+valuation Asset, <code>valuation_amount == amount</code>. Any future cross-currency case
+must declare an explicit conversion source and policy; it cannot assume parity.</p>
+<h2 id="funding-is-mandatory-for-usd-m-perpetual-portfolios">Funding Is Mandatory For USD-M Perpetual Portfolios</h2>
+<p>A preferred <code>usdm_perpetual</code> Portfolio Configuration always enables
+position-aware upstream accounting and the Binance funding cash-flow model.
+There is no user-facing <code>include_funding</code> boolean that silently permits a
+mislabelled price-only derivative portfolio.</p>
+<p>The preferred Portfolio API exposes this contract through <code>exposure_type</code> and
+<code>initial_nav</code>. The connector's durable Portfolio Job composes the upstream
+<code>TargetWeightExecutionModel</code> and <code>PortfolioEngine</code> with persisted Binance
+instrument terms, canonical marks, variation margin, funding, and execution
+costs. It never infers quantities from <code>PortfolioWeightsStorage</code>. Spot
+portfolio behavior remains unchanged.</p>
+<p>Preflight blocks creation or execution when:</p>
+<ul>
+<li>the installed <code>ms-markets</code> tag does not contain ADR 0042's released
+  contracts;</li>
+<li>the rebalance simulation cannot produce canonical execution facts with
+  signed quantities and source revisions;</li>
+<li>any positive-weight currency lacks one compatible active USD-M perpetual;</li>
+<li>required Future contract, settlement, or margin details are missing;</li>
+<li>the selected bars configuration cannot value every mapped Future Asset;</li>
+<li>funding history does not cover a period in which a nonzero position is held;</li>
+<li>a funding row lacks a valid rate or mark price;</li>
+<li>the selected initial NAV or valuation Asset is invalid; or</li>
+<li>same-time source events are ambiguous.</li>
+</ul>
+<p>Historical absence before an instrument's first valid funding event may be
+allowed only when no position is held or an explicit source-coverage rule
+proves that no funding event was due. Version one fails closed when exhaustive
+backfill produces no settled funding event for any Future in the full historical
+signal scope. Missing rows are never silently treated as zero-rate events.</p>
+<h2 id="portfolio-performance-contract">Portfolio Performance Contract</h2>
+<p>For <code>usdm_perpetual</code> portfolios:</p>
+<ul>
+<li><code>PortfolioEventLedgerTS</code> is the authoritative modeled execution, lifecycle,
+  cash, valuation, and restart history;</li>
+<li><code>PortfolioStateTS</code> is a rebuildable Future, settled-cash, and obligation
+  state projection;</li>
+<li><code>PortfolioCashFlowsTS</code> is a rebuildable projection of completed cash
+  movements, not a second ledger;</li>
+<li>position-aware weights are ledger-derived read models; legacy
+  <code>PortfolioWeightsStorage</code> is neither an execution source nor an authoritative
+  checkpoint;</li>
+<li>portfolio values and total return are projected from ledger state and include
+  price P&amp;L, funding, and commission exactly once under the explicit perpetual
+  valuation policy; and</li>
+<li>funding attribution is read from signed cash-flow amounts and return
+  contributions, not reconstructed from rates and current weights.</li>
+</ul>
+<p>API and Command Center consumers may display price, funding, commission, and
+total contribution separately. Analytical period bucketing remains downstream
+of canonical economic observations.</p>
+<p>The preferred portfolio API exposes semantic configuration and calculated
+outputs. It does not expose or accept canonical storage UIDs.</p>
+<h2 id="modeled-funding-versus-actual-account-funding">Modeled Funding Versus Actual Account Funding</h2>
+<p><code>PortfolioEventLedgerTS</code> and its <code>PortfolioCashFlowsTS</code> projection are
+simulation results. They are exact with respect to the modeled execution
+quantities, registered contract terms, published funding events, marks, and
+configured ordering. They are not proof of what Binance posted to a real
+account.</p>
+<p>Actual account funding remains a private account-ledger concern. A later phase
+may add a separate connector-owned <code>BinanceAccountFundingPaymentsTS</code> sourced
+from Binance's authenticated <a href="https://developers.binance.com/docs/derivatives/usds-margined-futures/account/rest-api/Get-Income-History">Income History
+endpoint</a>
+with <code>incomeType=FUNDING_FEE</code>.</p>
+<p>That account table would be keyed by account identity and Binance transaction
+identity. It would not replace the modeled portfolio cash-flow ledger. A
+reconciliation service could compare them only when a modeled portfolio is
+explicitly mapped to the same account and execution history.</p>
+<p>Actual-account ingestion and reconciliation are not part of the first
+implementation authorized by this ADR.</p>
+<h2 id="coin-m-boundary">COIN-M Boundary</h2>
+<p>The upstream position cash-flow interface is intentionally capable of later
+COIN-M support, but version one supports only linear USD-M perpetuals.</p>
+<p>COIN-M contracts are inverse, have quote-notional contract sizing, and settle
+in a coin margin Asset. They require a separate
+<code>BinanceCoinmPerpetualFundingCashFlowModel</code>, explicit inverse-contract
+valuation tests, and conversion of settlement coin into the Portfolio
+Configuration's valuation Asset. USD-M formulas must not be reused.</p>
+<p>Delivery futures are out of scope because periodic perpetual funding does not
+apply to them.</p>
+<h2 id="api-and-job-boundaries">API And Job Boundaries</h2>
+<p>The preferred collection, discovery, detail, CRUD, preflight, Run, and Job-run
+envelopes remain aligned with ADR 0013 and the provider-neutral HTTP package.</p>
+<p>The implemented public change is semantic:</p>
+<ul>
+<li>Portfolio Configuration accepts <code>exposure_type</code> and <code>initial_nav</code>;</li>
+<li>discovery reports supported exposure types and their prerequisites;</li>
+<li>preflight reports resolved currency-to-Future mappings, bars coverage,
+  funding coverage, upstream engine availability, connector Job availability,
+  and blockers;</li>
+<li>portfolio detail reports source and mapped signal identities plus the
+  canonical funding dataset;</li>
+<li>USD-M Run submits the existing durable Portfolio Job; and</li>
+<li><code>GET /v1/portfolio-configurations/{uid}/accounting</code> derives current state,
+  cash flows, weights, NAV/returns, and event attribution directly from the
+  canonical ledger.</li>
+</ul>
+<p>The read surface resolves <code>PortfolioEventLedgerTS</code> internally and never exposes
+or accepts storage UIDs. Dedicated upstream projection publishers remain a
+future optimization; the connector does not add authoritative projection
+writers.</p>
+<p>The Job owns schedule, compute, image, deployment, Environment, and JobRun
+state. No Job field is copied into the Portfolio Configuration. A Job run
+resolves its Portfolio Configuration through the existing one-to-one
+relationship and receives no business arguments.</p>
+<h2 id="ownership-boundaries">Ownership Boundaries</h2>
+<p><code>ms-markets</code> owns:</p>
+<ul>
+<li>provider-neutral position, execution, cost, valuation, and cash-flow interfaces;</li>
+<li><code>RebalanceStrategy</code> execution scheduling plus strategy-owned execution and
+  fill-time cost models;</li>
+<li><code>PortfolioEngine</code> orchestration, dependency resolution, replay validation,
+  and authoritative ledger publication;</li>
+<li>pure <code>PortfolioAccounting</code> state transitions and event ordering;</li>
+<li>the canonical authoritative ledger, restart contract, and rebuildable state,
+  cash-flow, weight, value, and analytics read models; and</li>
+<li>portfolio-value projection from accounted state.</li>
+</ul>
+<p>This Binance connector owns:</p>
+<ul>
+<li>currency-to-Binance-exposure mapping;</li>
+<li>USD-M funding-rate ingestion;</li>
+<li>Binance Future and Asset-characteristic validation;</li>
+<li>persisted quantity-step and versioned execution-term resolution;</li>
+<li>the linear USD-M funding formula and timing policy;</li>
+<li>the linear USD-M position valuation or variation-margin realization model;</li>
+<li>internal canonical-table resolution;</li>
+<li>Binance API, CLI, Job, and UI composition; and</li>
+<li>optional later actual-account funding ingestion and reconciliation.</li>
+</ul>
+<p>The Universe remains connector-owned. CoinLore remains only a market-cap
+provider. Neither Universe nor CoinLore participates in funding calculation.</p>
+<h2 id="implementation-plan">Implementation Plan</h2>
+<p>The implementation is intentionally phased at the upstream ownership boundary:</p>
+<ol>
+<li>[x] Consume <code>ms-markets</code> 1.0.16 accounting, ledger, restart,
+   lifecycle-model, execution-simulation, and read-projection contracts.</li>
+<li>[x] Add unit tests for Binance funding sign, registered contract terms,
+   settlement, NAV effects, and pre-execution event ordering through
+   <code>PortfolioEngine.calculate_backtest(...)</code>.</li>
+<li>[x] Add <code>BinancePerpetualFundingRateStorage</code> and SDK-managed migration
+   <code>0011</code>.</li>
+<li>[x] Add incremental USD-M funding ingestion and registered-Future
+   validation.</li>
+<li>[x] Add the connector-owned USD-M funding <code>PositionCashFlowModel</code> and
+   internal canonical funding-source resolution.</li>
+<li>[x] Consume the released upstream coordinated rebalance simulation that emits
+   execution events from targets without reconstructing fills from weights
+   (<a href="https://github.com/mainsequence-projects/MainSequenceMarkets/issues/11">MainSequenceMarkets issue #11</a>).</li>
+<li>[x] Add <code>exposure_type</code> and <code>initial_nav</code> through connector migration
+   <code>0012</code> and extend preflight/discovery contracts.</li>
+<li>[x] Add the exposure-mapped signal and require verified canonical Future
+   identifiers in its target rows.</li>
+<li>[x] Persist Binance quantity step and a stable execution-terms revision, then
+   build one <code>InstrumentExecutionSpec</code> per economically required Future.</li>
+<li>[x] Implement the explicit linear USD-M valuation/variation-margin policy
+    and compose mapped signals, the existing rebalance strategy, simulated
+    execution, funding inputs, and ledger publication through
+    <code>PortfolioEngine.from_portfolio_configuration(...)</code> in the Binance Job.</li>
+<li>[x] Expose ledger-derived state, cash-flow, weight, NAV, return, and
+    attribution reads through pure projections. Consume upstream projection
+    publishers when released; do not add connector-owned authoritative writers.</li>
+<li>[x] Integrate configuration reads, capability responses, detailed preflight,
+    Run submission, monitor/control fields, and ledger-result reads.</li>
+<li>[ ] Add private account funding ingestion and reconciliation only under a
+    separate implementation decision or explicit extension of this ADR.</li>
+</ol>
+<p>Runtime code only attaches already-migrated tables. It does not register or
+create storage dynamically. The connector must not vendor or copy the upstream
+accounting package while waiting for a release.</p>
+<h2 id="implementation-status">Implementation Status</h2>
+<p>Repository implementation is complete through migration <code>0013</code>. USD-M
+registration persists quantity step and normalized terms revision; the
+Future-mapped signal feeds strategy-owned target-weight execution; canonical
+daily marks drive pre-execution variation margin; Binance funding history drives
+a separate pre-execution cash-flow model; and <code>PortfolioEngine</code> alone publishes
+the authoritative ledger. The API derives state, cash flows, current executed
+weights, normalized value/return history, and event attribution from that
+ledger. Spot execution remains on the unchanged ADR 0013 path.</p>
+<p>Deployment is a separate operational step. Apply this repository's migration
+<code>0013</code> and ensure the shared backend contains the ms-markets portfolio-ledger
+migration (upstream revision <code>0017</code>) before starting the API or Portfolio Job.
+This local session could generate and validate the repository revision but
+could not authenticate to verify or apply the live backend migration. The
+shared rollout is tracked in
+<a href="https://github.com/mainsequence-projects/MainSequenceMarkets/issues/12">MainSequenceMarkets issue #12</a>.</p></div>
+            </div>
+        </div>
+
+        <footer class="col-md-12">
+            <hr>
+            <p>Documentation built with <a href="https://www.mkdocs.org/">MkDocs</a>.</p>
+        </footer>
+        <script src="../../js/bootstrap.bundle.min.js"></script>
+        <script>
+            var base_url = "../..",
+                shortcuts = {"help": 191, "next": 78, "previous": 80, "search": 83};
+        </script>
+        <script src="../../js/base.js"></script>
+        <script src="../../search/main.js"></script>
+
+        <div class="modal" id="mkdocs_search_modal" tabindex="-1" role="dialog" aria-labelledby="searchModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title" id="searchModalLabel">Search</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p>From here you can search these documents. Enter your search terms below.</p>
+                <form>
+                    <div class="form-group">
+                        <input type="search" class="form-control" placeholder="Search..." id="mkdocs-search-query" title="Type search term here">
+                    </div>
+                </form>
+                <div id="mkdocs-search-results" data-no-results-text="No results found"></div>
+            </div>
+            <div class="modal-footer">
+            </div>
+        </div>
+    </div>
+</div><div class="modal" id="mkdocs_keyboard_modal" tabindex="-1" role="dialog" aria-labelledby="keyboardModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title" id="keyboardModalLabel">Keyboard Shortcuts</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th style="width: 20%;">Keys</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="help shortcut"><kbd>?</kbd></td>
+                    <td>Open this help</td>
+                  </tr>
+                  <tr>
+                    <td class="next shortcut"><kbd>n</kbd></td>
+                    <td>Next page</td>
+                  </tr>
+                  <tr>
+                    <td class="prev shortcut"><kbd>p</kbd></td>
+                    <td>Previous page</td>
+                  </tr>
+                  <tr>
+                    <td class="search shortcut"><kbd>s</kbd></td>
+                    <td>Search</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="modal-footer">
+            </div>
+        </div>
+    </div>
+</div>
+
+    </body>
+</html>

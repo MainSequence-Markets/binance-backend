@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        
+        
+        
+        <link rel="shortcut icon" href="../../img/favicon.ico">
+        <title>Universe-Configured Base-Currency Market-Cap Observations - Binance Connectors</title>
+        <link href="../../css/bootstrap.min.css" rel="stylesheet">
+        <link href="../../css/fontawesome.min.css" rel="stylesheet">
+        <link href="../../css/brands.min.css" rel="stylesheet">
+        <link href="../../css/solid.min.css" rel="stylesheet">
+        <link href="../../css/v4-font-face.min.css" rel="stylesheet">
+        <link href="../../css/base.css" rel="stylesheet">
+        <link id="hljs-light" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" >
+        <link id="hljs-dark" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github-dark.min.css" disabled>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+        <script>hljs.highlightAll();</script> 
+    </head>
+
+    <body>
+        <div class="navbar fixed-top navbar-expand-lg navbar-dark bg-primary">
+            <div class="container">
+                <a class="navbar-brand" href="../..">Binance Connectors</a>
+                <!-- Expander button -->
+                <button type="button" class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#navbar-collapse" aria-controls="navbar-collapse" aria-expanded="false" aria-label="Toggle navigation">
+                    <span class="navbar-toggler-icon"></span>
+                </button>
+
+                <!-- Expanded navigation -->
+                <div id="navbar-collapse" class="navbar-collapse collapse">
+                        <!-- Main navigation -->
+                        <ul class="nav navbar-nav">
+                            <li class="nav-item">
+                                <a href="../.." class="nav-link">Home</a>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Project</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../project/structure/" class="dropdown-item">Project Structure</a>
+</li>
+                                    
+<li>
+    <a href="../../project/settings/" class="dropdown-item">Settings</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Assets</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../assets/registration/" class="dropdown-item">Asset Registration</a>
+</li>
+                                    
+<li>
+    <a href="../../assets/markets/" class="dropdown-item">Markets</a>
+</li>
+                                    
+<li>
+    <a href="../../assets/instruments/" class="dropdown-item">Instruments</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../accounts/" class="nav-link">Accounts</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../api/" class="nav-link">Capability API</a>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">DataNodes</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../data_nodes/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../data_nodes/perpetual-funding/" class="dropdown-item">USD-M Perpetual Funding</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../universes/" class="nav-link">Market-Cap Universes</a>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Portfolios</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../portfolios/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../portfolios/binance_account_valuation_resolver/" class="dropdown-item">Account Valuation Resolver</a>
+</li>
+                                    
+<li>
+    <a href="../../portfolios/market_cap_interpolated_prices_graph/" class="dropdown-item">Market-Cap Interpolated Prices Graph</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Operations</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../operations/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../operations/cli/" class="dropdown-item">CLI Reference</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Implementation Tasks</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../implementation_tasks/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../implementation_tasks/adr-0009-portfolio-quote-valuation-asset-configuration/" class="dropdown-item">Portfolio Quote Valuation Asset Configuration</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle active" aria-current="page" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Architecture Decisions</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../0001-binance-asset-characteristics-simple-table/" class="dropdown-item">Binance Asset Characteristics SimpleTable</a>
+</li>
+                                    
+<li>
+    <a href="../0002-migrate-binance-spot-registration-to-ms-markets-currencyspot/" class="dropdown-item">Binance Spot Registration To ms-markets CurrencySpot</a>
+</li>
+                                    
+<li>
+    <a href="../0003-migrate-binance-spot-datanodes-to-binanceassetcharacteristics/" class="dropdown-item">Binance Spot DataNodes To Asset Characteristics</a>
+</li>
+                                    
+<li>
+    <a href="../0004-migrate-binance-futures-registration-to-ms-markets-future/" class="dropdown-item">Binance Futures Registration To ms-markets Future</a>
+</li>
+                                    
+<li>
+    <a href="../0005-migrate-binance-bar-datanodes-to-storage-first-metatables/" class="dropdown-item">Binance Bar DataNodes To Storage-First MetaTables</a>
+</li>
+                                    
+<li>
+    <a href="../0006-adopt-sdk-managed-metatable-migration-provider/" class="dropdown-item">SDK-Managed MetaTable Migration Provider</a>
+</li>
+                                    
+<li>
+    <a href="../0007-binance-account-registration-and-holdings/" class="dropdown-item">Binance Account Registration And Holdings</a>
+</li>
+                                    
+<li>
+    <a href="../0008-market-cap-portfolios-from-asset-categories/" class="dropdown-item">Market-Cap Portfolios From Asset Categories</a>
+</li>
+                                    
+<li>
+    <a href="../0009-portfolio-quote-valuation-asset-configuration/" class="dropdown-item">Portfolio Quote Valuation Asset Configuration</a>
+</li>
+                                    
+<li>
+    <a href="../0010-ms-markets-1-0-13-and-capability-api/" class="dropdown-item">ms-markets 1.0.13 And Capability API</a>
+</li>
+                                    
+<li>
+    <a href="../0011-consume-ms-markets-http-toolkit/" class="dropdown-item">Consume The ms-markets HTTP Toolkit</a>
+</li>
+                                    
+<li>
+    <a href="./" class="dropdown-item active" aria-current="page">Universe-Configured Base-Currency Market-Cap Observations</a>
+</li>
+                                    
+<li>
+    <a href="../0013-universe-backed-market-cap-portfolios/" class="dropdown-item">Universe-Backed Market-Cap Portfolios</a>
+</li>
+                                    
+<li>
+    <a href="../0014-binance-perpetual-funding-portfolio-accounting/" class="dropdown-item">Binance Perpetual Funding In Portfolio Accounting</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../SUMMARY/" class="nav-link">Documentation Summary</a>
+                            </li>
+                        </ul>
+
+                    <ul class="nav navbar-nav ms-md-auto">
+                        <li class="nav-item">
+                            <a href="#" class="nav-link" data-bs-toggle="modal" data-bs-target="#mkdocs_search_modal">
+                                <i class="fa fa-search"></i> Search
+                            </a>
+                        </li>
+                            <li class="nav-item">
+                                <a rel="prev" href="../0011-consume-ms-markets-http-toolkit/" class="nav-link">
+                                    <i class="fa fa-arrow-left"></i> Previous
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a rel="next" href="../0013-universe-backed-market-cap-portfolios/" class="nav-link">
+                                    Next <i class="fa fa-arrow-right"></i>
+                                </a>
+                            </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="container">
+            <div class="row">
+                    <div class="col-md-3"><div class="navbar-expand-md bs-sidebar hidden-print affix" role="complementary">
+    <div class="navbar-header">
+        <button type="button" class="navbar-toggler collapsed" data-bs-toggle="collapse" data-bs-target="#toc-collapse" title="Table of Contents">
+            <span class="fa fa-angle-down"></span>
+        </button>
+    </div>
+
+    
+    <div id="toc-collapse" class="navbar-collapse collapse card bg-body-tertiary">
+        <ul class="nav flex-column">
+            
+            <li class="nav-item" data-bs-level="1"><a href="#adr-0012-universe-configured-base-currency-market-cap-observations" class="nav-link">ADR 0012: Universe-Configured Base-Currency Market-Cap Observations</a>
+              <ul class="nav flex-column">
+            <li class="nav-item" data-bs-level="2"><a href="#context" class="nav-link">Context</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#decision" class="nav-link">Decision</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#universe-source-contract" class="nav-link">Universe source contract</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#asset-universe-contract" class="nav-link">Asset universe contract</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#universe-lifecycle" class="nav-link">Universe lifecycle</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#updater-configuration" class="nav-link">Updater configuration</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#market-cap-storage-contract" class="nav-link">Market-cap storage contract</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#coinlore-adapter-boundary" class="nav-link">CoinLore adapter boundary</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#http-api" class="nav-link">HTTP API</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#cli" class="nav-link">CLI</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#portfolio-and-price-data-integration" class="nav-link">Portfolio and price-data integration</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#metatable-migrations" class="nav-link">MetaTable migrations</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#implementation-plan" class="nav-link">Implementation plan</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#test-plan" class="nav-link">Test plan</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#live-acceptance-criteria" class="nav-link">Live acceptance criteria</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#consequences" class="nav-link">Consequences</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#not-claimed-by-this-adr" class="nav-link">Not claimed by this ADR</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+              </ul>
+            </li>
+        </ul>
+    </div>
+</div></div>
+                    <div class="col-md-9" role="main">
+
+<h1 id="adr-0012-universe-configured-base-currency-market-cap-observations">ADR 0012: Universe-Configured Base-Currency Market-Cap Observations</h1>
+<ul>
+<li>Status: Accepted</li>
+<li>Date: 2026-09-10</li>
+</ul>
+<h2 id="context">Context</h2>
+<p>The connector already uses <code>AssetCategoryTable</code> membership as an informal
+universe, but a category does not preserve the configuration that produced its
+members. It therefore cannot independently express source identity, lifecycle,
+preview, activation, or a reproducible refresh operation.</p>
+<p>The Alpaca connector solves this with two connector-owned resources:</p>
+<ul>
+<li>a <code>UniverseSource</code>, which stores the selection recipe; and</li>
+<li>an <code>AssetUniverse</code>, which links one source to one materialized
+  <code>AssetCategoryTable</code>.</li>
+</ul>
+<p>This connector should use the same structure and API shape. The first source
+kind will rank crypto base currencies by current market capitalization, with
+CoinLore as the first provider.</p>
+<p>Binance asset registration already distinguishes:</p>
+<ul>
+<li>base currencies such as <code>BTC__BINANCE</code>, registered as <code>currency</code>;</li>
+<li>spot pairs such as <code>BTCUSDT__BINANCE</code>, registered as spot instruments; and</li>
+<li>perpetual futures, registered as futures.</li>
+</ul>
+<p>Market capitalization belongs to the base currency, not to a trading pair or
+perpetual future. A universe selected by market capitalization must therefore
+materialize base-currency assets.</p>
+<p>The repository also has <code>BinanceMarketCapStorage</code>, a historical estimate that
+is derived from returns and stores <code>market_cap</code>, <code>price</code>, and <code>volume</code>. The
+observed market-cap dataset proposed here has different provenance and a
+narrower schema. It must not silently replace or mutate that existing table.</p>
+<h2 id="decision">Decision</h2>
+<p>Add connector-owned <code>UniverseSource</code> and <code>AssetUniverse</code> MetaTables, following
+the Alpaca connector's resource boundaries and HTTP API structure.</p>
+<p>Neither resource is proposed for upstream <code>ms-markets</code>. They remain
+connector-owned application resources. This ADR only reuses the shared
+<code>ms-markets</code> Asset, AssetCategory, HTTP, MetaTable, and DataNode APIs.</p>
+<p>Add a provider-neutral market-cap TimeIndexMetaTable and an
+<code>AssetTimestampedDataNode</code> updater configured by
+<code>BaseCurrencyMarketCapConfig(universe_uid=...)</code>.</p>
+<p>Strictly speaking, a TimeIndexMetaTable does not consume runtime
+configuration. The updater consumes the Universe configuration, resolves the
+linked category, and writes the selected observations to the table.</p>
+<pre><code class="language-text">UniverseSource
+  source_kind=market_cap
+  provider=coinlore
+  top_n, denomination, stablecoin policy
+          |
+          v
+AssetUniverse(source_uid, asset_category_uid, is_active)
+          |
+          v
+AssetCategory members
+  BTC__BINANCE, ETH__BINANCE, ...
+          |
+          v
+BaseCurrencyMarketCapConfig(universe_uid)
+          |
+          v
+CoinLoreBaseCurrencyMarketCap updater
+          |
+          v
+BinanceMarketCapTS
+  (time_index, asset_identifier) -&gt; market_cap
+</code></pre>
+<h2 id="universe-source-contract">Universe source contract</h2>
+<p>Create a project-owned MetaTable with the logical model name
+<code>UniverseSourceTable</code> and physical concept <code>universe_source</code>.</p>
+<p>The initial contract contains:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>uid</code></td>
+<td>Stable source UID and primary key</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>Human-readable source name</td>
+</tr>
+<tr>
+<td><code>source_kind</code></td>
+<td>Selection algorithm; initially <code>market_cap</code></td>
+</tr>
+<tr>
+<td><code>provider</code></td>
+<td>Extraction provider; initially <code>coinlore</code></td>
+</tr>
+<tr>
+<td><code>top_n</code></td>
+<td>Number of ranked base currencies to select</td>
+</tr>
+<tr>
+<td><code>denomination</code></td>
+<td>Market-cap denomination; initially <code>USD</code></td>
+</tr>
+<tr>
+<td><code>exclude_stablecoins</code></td>
+<td>Whether the source excludes the maintained stablecoin set</td>
+</tr>
+<tr>
+<td><code>excluded_currency_symbols</code></td>
+<td>Explicit currency symbols to exclude before selecting the final Top-N</td>
+</tr>
+<tr>
+<td><code>enabled</code></td>
+<td>Whether previews and runs are permitted</td>
+</tr>
+<tr>
+<td><code>created_at</code></td>
+<td>Creation timestamp</td>
+</tr>
+<tr>
+<td><code>updated_at</code></td>
+<td>Last update timestamp</td>
+</tr>
+</tbody>
+</table>
+<p>The table must:</p>
+<ul>
+<li>index <code>source_kind</code>, <code>provider</code>, and <code>enabled</code>;</li>
+<li>reject invalid <code>top_n</code> values;</li>
+<li>enforce semantic uniqueness across the algorithm, provider, Top-N,
+  denomination, stablecoin policy, and normalized explicit exclusion set;</li>
+<li>keep provider paging, endpoint, retry, timeout, and scan limits out of the
+  source's business identity; and</li>
+<li>make semantic fields immutable after an <code>AssetUniverse</code> links the source.
+  <code>name</code> and <code>enabled</code> remain mutable.</li>
+</ul>
+<p>The source intentionally contains no spot/future family or quote currency. It
+selects ranked base currencies. Whether a selected currency has a usable
+Binance spot or derivative instrument is a concern of the downstream price or
+portfolio consumer.</p>
+<h2 id="asset-universe-contract">Asset universe contract</h2>
+<p>Create a project-owned MetaTable with the logical model name
+<code>AssetUniverseTable</code> and physical concept <code>asset_universe</code>.</p>
+<p>The contract contains:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>uid</code></td>
+<td>Stable Universe UID and primary key</td>
+</tr>
+<tr>
+<td><code>source_uid</code></td>
+<td>Unique FK to <code>UniverseSourceTable.uid</code>, <code>RESTRICT</code> on delete</td>
+</tr>
+<tr>
+<td><code>asset_category_uid</code></td>
+<td>Unique FK to <code>AssetCategoryTable.uid</code>, <code>RESTRICT</code> on delete</td>
+</tr>
+<tr>
+<td><code>is_active</code></td>
+<td>Whether the universe may be consumed</td>
+</tr>
+<tr>
+<td><code>created_at</code></td>
+<td>Creation timestamp</td>
+</tr>
+<tr>
+<td><code>updated_at</code></td>
+<td>Last update timestamp</td>
+</tr>
+</tbody>
+</table>
+<p>Universe creation must:</p>
+<ol>
+<li>generate the Universe UID;</li>
+<li>create an empty internal category with an identifier such as
+   <code>BINANCE__UNIVERSE__&lt;UNIVERSE_UID&gt;</code>;</li>
+<li>create the <code>AssetUniverse</code> link; and</li>
+<li>perform no provider extraction or asset registration.</li>
+</ol>
+<p>The source UID, Universe UID, and category UID are three distinct identities.
+Source configuration and lifecycle state must never be copied into
+<code>AssetCategoryTable.metadata_json</code>.</p>
+<h2 id="universe-lifecycle">Universe lifecycle</h2>
+<h3 id="preview">Preview</h3>
+<p>Source preview is read-only. It fetches and validates provider data, resolves
+what is already registered, and reports:</p>
+<ul>
+<li>selected symbols and market caps;</li>
+<li>resolved asset identifiers;</li>
+<li>assets that would be registered;</li>
+<li>exclusions and collisions; and</li>
+<li>blockers that would prevent execution.</li>
+</ul>
+<p>Preview must not create Assets, categories, memberships, or market-cap rows.</p>
+<h3 id="creation">Creation</h3>
+<p>Creating an <code>AssetUniverse</code> creates only its empty category and relational
+links. This keeps resource creation deterministic and separates configuration
+from an external-data operation.</p>
+<h3 id="run">Run</h3>
+<p>Universe Run is dry-run by default and requires an explicit <code>--execute</code> for
+mutation. Execution follows this sequence:</p>
+<ol>
+<li>require an active Universe and an enabled source;</li>
+<li>fetch CoinLore once and build an immutable <code>MarketCapUniversePlan</code>;</li>
+<li>validate denomination, normalize explicit currency exclusions, apply those
+   exclusions and the stablecoin policy, and then select the configured
+   <code>top_n</code> eligible currencies;</li>
+<li>resolve the Binance catalog and existing Asset rows with set-based queries;</li>
+<li>identify symbol collisions and other blockers before changing category
+   membership;</li>
+<li>register missing base currencies through the existing
+   <code>ensure_msm_assets</code> registry path with Asset type <code>currency</code>;</li>
+<li>replace the linked category's membership exactly once with the selected
+   base-currency Asset UIDs;</li>
+<li>instantiate the market-cap updater with the Universe UID, attach the
+   prepared plan transiently, and publish the observations without a second
+   provider request; and</li>
+<li>return the source UID, Universe UID, category UID, counts, exclusions,
+   blockers, and output table UID.</li>
+</ol>
+<p>The prepared plan is an in-memory execution optimization, not serialized
+configuration. A blocker leaves category membership unchanged. Registering
+spot or perpetual instruments for the selected currencies is a separate
+consumer workflow and is not part of Universe Run.</p>
+<h3 id="activation-and-deletion">Activation and deletion</h3>
+<p>Activation, deactivation, and deletion mirror the Alpaca connector:</p>
+<ul>
+<li>inactive universes cannot be run or consumed;</li>
+<li>deactivation does not remove category membership;</li>
+<li>deleting a Universe removes its link and owned internal category only after
+  dependency checks; and</li>
+<li>deleting a Universe does not delete its <code>UniverseSource</code>.</li>
+</ul>
+<h2 id="updater-configuration">Updater configuration</h2>
+<p>The persisted updater configuration is exactly:</p>
+<pre><code class="language-python">BaseCurrencyMarketCapConfig(universe_uid=&quot;&lt;asset-universe-uid&gt;&quot;)
+</code></pre>
+<p>It must not duplicate:</p>
+<ul>
+<li>provider;</li>
+<li><code>top_n</code>;</li>
+<li>denomination;</li>
+<li>stablecoin policy and explicit excluded currency symbols;</li>
+<li>category UID; or</li>
+<li>a static asset list.</li>
+</ul>
+<p>Those values resolve through <code>AssetUniverse -&gt; UniverseSource</code> and
+<code>AssetUniverse -&gt; AssetCategoryTable</code>. The Universe UID participates in updater
+configuration identity, while all configured instances write to the same
+provider-neutral storage contract.</p>
+<p>The implementation subclasses the installed <code>AssetTimestampedDataNode</code> and
+uses its standard namespace, output metadata, validation, and insertion
+behavior.</p>
+<h2 id="market-cap-storage-contract">Market-cap storage contract</h2>
+<p>Reuse the existing market-cap table through the canonical
+<code>BaseCurrencyMarketCapStorage</code> model with:</p>
+<ul>
+<li>table identifier: <code>BinanceMarketCapTS</code>;</li>
+<li>project concept: <code>mktcap</code>;</li>
+<li>namespace: the Binance connector namespace;</li>
+<li>intended cadence: daily; and</li>
+<li>grain: one row per <code>(time_index, asset_identifier)</code>.</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>time_index</code></td>
+<td>UTC nanosecond timestamp, non-null</td>
+</tr>
+<tr>
+<td><code>asset_identifier</code></td>
+<td>Non-null FK to <code>AssetTable.unique_identifier</code>, <code>RESTRICT</code> on delete</td>
+</tr>
+<tr>
+<td><code>market_cap</code></td>
+<td>Finite, non-negative market capitalization in USD</td>
+</tr>
+<tr>
+<td><code>price</code></td>
+<td>Legacy nullable compatibility column; canonical observations leave it null</td>
+</tr>
+<tr>
+<td><code>volume</code></td>
+<td>Legacy nullable compatibility column; canonical observations leave it null</td>
+</tr>
+</tbody>
+</table>
+<p>Runtime validation must additionally require the referenced asset to have type
+<code>currency</code>. Every successful run publishes a new observation timestamp even
+when a market cap has not changed.</p>
+<p>The table intentionally excludes:</p>
+<ul>
+<li><code>universe_uid</code>, because market cap is a fact about an Asset and the Universe
+  selects the update scope;</li>
+<li>provider name and provider coin ID;</li>
+<li>rank and circulating supply; and</li>
+<li>raw provider payloads.</li>
+</ul>
+<p>Provider details belong in operational diagnostics and run results. Rank can
+be derived at a timestamp. Price and volume remain separate market-data
+concerns even though their nullable legacy columns remain physically present.</p>
+<p><code>BaseCurrencyMarketCapStorage</code> and the legacy <code>BinanceMarketCapStorage</code> export
+are the same SQLAlchemy model. ADR 0012 does not create a second market-cap
+table.</p>
+<h2 id="coinlore-adapter-boundary">CoinLore adapter boundary</h2>
+<p>The first adapter uses CoinLore's <code>/api/tickers/</code> endpoint.</p>
+<p>The adapter must:</p>
+<ul>
+<li>require no credential or secret;</li>
+<li>page at no more than 100 records per request;</li>
+<li>respect CoinLore's approximately one-request-per-second guidance;</li>
+<li>use the repository's shared HTTP retry and error machinery;</li>
+<li>parse numeric data through <code>Decimal</code>;</li>
+<li>reject missing, malformed, negative, or non-finite market caps;</li>
+<li>normalize and validate symbols before mapping them to Binance base
+  currencies;</li>
+<li>reject ambiguous symbol collisions rather than choosing silently; and</li>
+<li>apply a bounded scan so a provider anomaly cannot cause unbounded requests.</li>
+</ul>
+<p>CoinLore IDs, ranks, and raw payloads may appear in preview/run diagnostics but
+do not enter Asset identity or the storage schema.</p>
+<h2 id="http-api">HTTP API</h2>
+<p>Expose the same resource structure as the Alpaca connector, using the shared
+<code>msm.api.http</code> collection, discovery, preflight, operation, and error
+machinery. Route handlers remain thin.</p>
+<p>Universe source routes:</p>
+<pre><code class="language-text">GET    /v1/universe-sources
+POST   /v1/universe-sources
+GET    /v1/universe-sources/{source_uid}
+PATCH  /v1/universe-sources/{source_uid}
+DELETE /v1/universe-sources/{source_uid}
+POST   /v1/universe-sources/{source_uid}/preview
+</code></pre>
+<p>Universe routes:</p>
+<pre><code class="language-text">GET    /v1/universes
+POST   /v1/universes
+GET    /v1/universes/{universe_uid}
+PATCH  /v1/universes/{universe_uid}
+DELETE /v1/universes/{universe_uid}
+GET    /v1/universes/{universe_uid}/assets
+POST   /v1/universes/run
+POST   /v1/universes/activate
+POST   /v1/universes/deactivate
+POST   /v1/universes/remove
+</code></pre>
+<p>Request schemas may expose fields specific to a <code>market_cap</code> source. Response
+envelopes and identifiers must follow the Alpaca API. CoinLore needs no
+credential surface.</p>
+<h2 id="cli">CLI</h2>
+<p>Provide API-equivalent commands:</p>
+<pre><code class="language-text">binance-connectors universe-source list
+binance-connectors universe-source get &lt;SOURCE_UID&gt;
+binance-connectors universe-source create ...
+binance-connectors universe-source update &lt;SOURCE_UID&gt; ...
+binance-connectors universe-source delete &lt;SOURCE_UID&gt;
+binance-connectors universe-source preview &lt;SOURCE_UID&gt;
+
+binance-connectors universe list
+binance-connectors universe get &lt;UNIVERSE_UID&gt;
+binance-connectors universe create --source-uid &lt;SOURCE_UID&gt;
+binance-connectors universe update &lt;UNIVERSE_UID&gt; ...
+binance-connectors universe activate &lt;UNIVERSE_UID&gt;
+binance-connectors universe deactivate &lt;UNIVERSE_UID&gt;
+binance-connectors universe delete &lt;UNIVERSE_UID&gt;
+binance-connectors universe run &lt;UNIVERSE_UID&gt;
+binance-connectors universe run &lt;UNIVERSE_UID&gt; --execute
+
+binance-connectors run-market-cap-datanode --universe-uid &lt;UNIVERSE_UID&gt;
+</code></pre>
+<p><code>universe run</code> is the canonical materialization workflow. The lower-level
+DataNode command exists for operations and accepts only a Universe UID.</p>
+<h2 id="portfolio-and-price-data-integration">Portfolio and price-data integration</h2>
+<p>The Universe-backed portfolio adapter will:</p>
+<ol>
+<li>resolve its selection through a Universe UID;</li>
+<li>read observed market cap from <code>BinanceMarketCapTS</code>; and</li>
+<li>join price and volume from the existing bar datasets.</li>
+</ol>
+<p>Price and volume come from bar resources, not from market-cap signal input.
+Bar and portfolio configurations store domain resource UIDs and resolve the category through the
+<code>AssetUniverse</code> FK. Existing category-based inputs may remain temporarily for
+compatibility during that migration.</p>
+<h2 id="metatable-migrations">MetaTable migrations</h2>
+<p>This is migration-first schema work. Add the two new project models to the
+repository migration provider in dependency order:</p>
+<ol>
+<li><code>UniverseSourceTable</code>;</li>
+<li><code>AssetUniverseTable</code>, after the AssetCategory dependency is available.</li>
+</ol>
+<p>Keep the existing <code>BinanceMarketCapTS</code> model in the provider exactly once.</p>
+<p>Add the appropriate <code>AssetCategoryTable</code> dependency metadata and expose
+migration scopes for <code>universes</code>, <code>market-cap</code>, and <code>all</code>.</p>
+<p>After confirming the current provider head, generate the next revision
+(expected to follow revision <code>0005</code>). The migration creates only the two
+Universe resource tables, constraints, indexes, and foreign keys. It must not
+create another market-cap table or drop/reshape <code>BinanceMarketCapTS</code>.</p>
+<p>Existing ad hoc categories are not automatically reclassified as Universes.
+Operators create explicit sources and Universes, run them, and then migrate
+consumers deliberately.</p>
+<h2 id="implementation-plan">Implementation plan</h2>
+<h3 id="phase-1-persistence-and-domain-services">Phase 1: persistence and domain services</h3>
+<ol>
+<li>Add <code>UniverseSourceTable</code>, <code>AssetUniverseTable</code>, and their repository
+   services.</li>
+<li>Register the models and dependency metadata with the migration provider.</li>
+<li>Generate, inspect, and test the migration.</li>
+<li>Implement create, lookup, update, activation, dependency-aware deletion,
+   and category membership replacement.</li>
+</ol>
+<h3 id="phase-2-provider-neutral-planning-and-coinlore-extraction">Phase 2: provider-neutral planning and CoinLore extraction</h3>
+<ol>
+<li>Define normalized provider records and immutable
+   <code>MarketCapUniversePlan</code>.</li>
+<li>Implement the CoinLore adapter behind a provider protocol.</li>
+<li>Implement stablecoin filtering, ranking, bounded paging, collision
+   detection, and set-based registry/catalog resolution.</li>
+<li>Implement read-only preview and dry-run execution planning.</li>
+</ol>
+<h3 id="phase-3-observed-market-cap-publishing">Phase 3: observed market-cap publishing</h3>
+<ol>
+<li>Expose the existing <code>BinanceMarketCapTS</code> model through the canonical
+   <code>BaseCurrencyMarketCapStorage</code> name without creating another table.</li>
+<li>Add <code>BaseCurrencyMarketCapConfig(universe_uid)</code>.</li>
+<li>Implement <code>CoinLoreBaseCurrencyMarketCap</code> as an
+   <code>AssetTimestampedDataNode</code>.</li>
+<li>Reuse the prepared Universe Run plan when publishing.</li>
+<li>Validate that output rows reference only registered <code>currency</code> Assets.</li>
+</ol>
+<h3 id="phase-4-api-and-cli-parity">Phase 4: API and CLI parity</h3>
+<ol>
+<li>Add the Universe source and Universe routes with Alpaca-compatible
+   collection and operation envelopes.</li>
+<li>Add CLI commands with dry-run defaults and explicit execution.</li>
+<li>Document examples, errors, and lifecycle behavior.</li>
+<li>Add discovery/preflight coverage through the shared <code>msm.api.http</code>
+   machinery.</li>
+</ol>
+<h3 id="phase-5-consumer-migration">Phase 5: consumer migration</h3>
+<ol>
+<li>Add Universe UID resolution to market-data and portfolio entry points.</li>
+<li>Build the market-cap/price/volume adapter needed by the current signal.</li>
+<li>Migrate selected workflows from raw category UIDs to Universe UIDs.</li>
+<li>Retain and document temporary category compatibility until callers have
+   moved.</li>
+</ol>
+<h2 id="test-plan">Test plan</h2>
+<p>Unit and contract tests must cover:</p>
+<ul>
+<li>source validation, normalized explicit currency exclusions, uniqueness, and
+  post-link immutability;</li>
+<li>distinct source, Universe, and category identities;</li>
+<li>empty category creation without extraction;</li>
+<li>preview and default Run producing no writes;</li>
+<li>disabled source and inactive Universe rejection;</li>
+<li>CoinLore pagination, throttling, retries, malformed numbers, missing values,
+  collisions, explicit currency exclusions, stablecoin exclusions, and bounded scans;</li>
+<li>deterministic <code>top_n</code> selection;</li>
+<li>base-currency registration as <code>currency</code>;</li>
+<li>exact membership replacement and unchanged membership on blockers;</li>
+<li>prepared-plan reuse with only one provider extraction;</li>
+<li>DataNode config identity by Universe UID;</li>
+<li>storage schema, Asset FK, type validation, and repeated observations;</li>
+<li>API parity with the Alpaca route/envelope structure;</li>
+<li>dependency-aware activation and deletion; and</li>
+<li>one market-cap model identity across the canonical and legacy Python names.</li>
+</ul>
+<h2 id="live-acceptance-criteria">Live acceptance criteria</h2>
+<p>The feature is complete when all of the following are verified:</p>
+<ol>
+<li>migrations upgrade cleanly, the two new Universe MetaTables attach, and the
+   existing single market-cap MetaTable attaches through normal runtime bootstrap;</li>
+<li>a <code>market_cap</code>/<code>coinlore</code> source can be created and previewed;</li>
+<li>a Universe can be created with distinct source, Universe, and category UIDs;</li>
+<li>dry-run produces no Asset, membership, or TimeIndex writes;</li>
+<li><code>--execute</code> registers missing base currencies, materializes the category,
+   and writes one market-cap row per selected base currency;</li>
+<li>every row references an <code>AssetTable</code> row of type <code>currency</code>;</li>
+<li>a second run writes a newer observation without duplicating Asset or
+   membership records;</li>
+<li>the API and CLI expose the same lifecycle and identifiers as Alpaca; and</li>
+<li>the existing historical market-cap workflow still passes its tests.</li>
+</ol>
+<h2 id="consequences">Consequences</h2>
+<p>Positive consequences:</p>
+<ul>
+<li>Binance and Alpaca expose the same connector-level Universe mental model and
+  API shape.</li>
+<li>Selection configuration has a durable identity and lifecycle.</li>
+<li>Category membership remains compatible with existing AssetCategory
+  consumers.</li>
+<li>Market-cap storage is provider-neutral and reusable.</li>
+<li>CoinLore can be replaced or supplemented without changing the output table.</li>
+<li>Market cap is attached to the correct Asset type.</li>
+</ul>
+<p>Costs and trade-offs:</p>
+<ul>
+<li>the connector owns two new relational resources and their migrations;</li>
+<li>lifecycle and dependency checks add API and CLI surface;</li>
+<li>CoinLore symbol mapping requires explicit collision handling;</li>
+<li>portfolio adoption needs a deliberate adapter because the old signal expects
+  a combined table; and</li>
+<li>source refreshes can change membership, so Run results and audit logs must be
+  clear.</li>
+</ul>
+<h2 id="not-claimed-by-this-adr">Not claimed by this ADR</h2>
+<ul>
+<li>No upstreaming of <code>UniverseSource</code>, <code>AssetUniverse</code>, or their lifecycle into
+  <code>ms-markets</code>.</li>
+<li>No automatic registration of spot pairs or perpetual futures.</li>
+<li>No destructive migration of the existing historical market-cap table.</li>
+<li>No automatic conversion of legacy categories into Universes.</li>
+<li>No production schedule, job, release, or deployment.</li>
+<li>No claim that CoinLore is suitable for intraday or institutional-grade
+  valuation.</li>
+</ul></div>
+            </div>
+        </div>
+
+        <footer class="col-md-12">
+            <hr>
+            <p>Documentation built with <a href="https://www.mkdocs.org/">MkDocs</a>.</p>
+        </footer>
+        <script src="../../js/bootstrap.bundle.min.js"></script>
+        <script>
+            var base_url = "../..",
+                shortcuts = {"help": 191, "next": 78, "previous": 80, "search": 83};
+        </script>
+        <script src="../../js/base.js"></script>
+        <script src="../../search/main.js"></script>
+
+        <div class="modal" id="mkdocs_search_modal" tabindex="-1" role="dialog" aria-labelledby="searchModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title" id="searchModalLabel">Search</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p>From here you can search these documents. Enter your search terms below.</p>
+                <form>
+                    <div class="form-group">
+                        <input type="search" class="form-control" placeholder="Search..." id="mkdocs-search-query" title="Type search term here">
+                    </div>
+                </form>
+                <div id="mkdocs-search-results" data-no-results-text="No results found"></div>
+            </div>
+            <div class="modal-footer">
+            </div>
+        </div>
+    </div>
+</div><div class="modal" id="mkdocs_keyboard_modal" tabindex="-1" role="dialog" aria-labelledby="keyboardModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title" id="keyboardModalLabel">Keyboard Shortcuts</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th style="width: 20%;">Keys</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="help shortcut"><kbd>?</kbd></td>
+                    <td>Open this help</td>
+                  </tr>
+                  <tr>
+                    <td class="next shortcut"><kbd>n</kbd></td>
+                    <td>Next page</td>
+                  </tr>
+                  <tr>
+                    <td class="prev shortcut"><kbd>p</kbd></td>
+                    <td>Previous page</td>
+                  </tr>
+                  <tr>
+                    <td class="search shortcut"><kbd>s</kbd></td>
+                    <td>Search</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="modal-footer">
+            </div>
+        </div>
+    </div>
+</div>
+
+    </body>
+</html>

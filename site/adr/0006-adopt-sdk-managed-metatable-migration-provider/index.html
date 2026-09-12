@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        
+        
+        
+        <link rel="shortcut icon" href="../../img/favicon.ico">
+        <title>SDK-Managed MetaTable Migration Provider - Binance Connectors</title>
+        <link href="../../css/bootstrap.min.css" rel="stylesheet">
+        <link href="../../css/fontawesome.min.css" rel="stylesheet">
+        <link href="../../css/brands.min.css" rel="stylesheet">
+        <link href="../../css/solid.min.css" rel="stylesheet">
+        <link href="../../css/v4-font-face.min.css" rel="stylesheet">
+        <link href="../../css/base.css" rel="stylesheet">
+        <link id="hljs-light" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" >
+        <link id="hljs-dark" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github-dark.min.css" disabled>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+        <script>hljs.highlightAll();</script> 
+    </head>
+
+    <body>
+        <div class="navbar fixed-top navbar-expand-lg navbar-dark bg-primary">
+            <div class="container">
+                <a class="navbar-brand" href="../..">Binance Connectors</a>
+                <!-- Expander button -->
+                <button type="button" class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#navbar-collapse" aria-controls="navbar-collapse" aria-expanded="false" aria-label="Toggle navigation">
+                    <span class="navbar-toggler-icon"></span>
+                </button>
+
+                <!-- Expanded navigation -->
+                <div id="navbar-collapse" class="navbar-collapse collapse">
+                        <!-- Main navigation -->
+                        <ul class="nav navbar-nav">
+                            <li class="nav-item">
+                                <a href="../.." class="nav-link">Home</a>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Project</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../project/structure/" class="dropdown-item">Project Structure</a>
+</li>
+                                    
+<li>
+    <a href="../../project/settings/" class="dropdown-item">Settings</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Assets</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../assets/registration/" class="dropdown-item">Asset Registration</a>
+</li>
+                                    
+<li>
+    <a href="../../assets/markets/" class="dropdown-item">Markets</a>
+</li>
+                                    
+<li>
+    <a href="../../assets/instruments/" class="dropdown-item">Instruments</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../accounts/" class="nav-link">Accounts</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../api/" class="nav-link">Capability API</a>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">DataNodes</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../data_nodes/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../data_nodes/perpetual-funding/" class="dropdown-item">USD-M Perpetual Funding</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../universes/" class="nav-link">Market-Cap Universes</a>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Portfolios</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../portfolios/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../portfolios/binance_account_valuation_resolver/" class="dropdown-item">Account Valuation Resolver</a>
+</li>
+                                    
+<li>
+    <a href="../../portfolios/market_cap_interpolated_prices_graph/" class="dropdown-item">Market-Cap Interpolated Prices Graph</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Operations</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../operations/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../operations/cli/" class="dropdown-item">CLI Reference</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Implementation Tasks</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../implementation_tasks/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../implementation_tasks/adr-0009-portfolio-quote-valuation-asset-configuration/" class="dropdown-item">Portfolio Quote Valuation Asset Configuration</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle active" aria-current="page" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Architecture Decisions</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../0001-binance-asset-characteristics-simple-table/" class="dropdown-item">Binance Asset Characteristics SimpleTable</a>
+</li>
+                                    
+<li>
+    <a href="../0002-migrate-binance-spot-registration-to-ms-markets-currencyspot/" class="dropdown-item">Binance Spot Registration To ms-markets CurrencySpot</a>
+</li>
+                                    
+<li>
+    <a href="../0003-migrate-binance-spot-datanodes-to-binanceassetcharacteristics/" class="dropdown-item">Binance Spot DataNodes To Asset Characteristics</a>
+</li>
+                                    
+<li>
+    <a href="../0004-migrate-binance-futures-registration-to-ms-markets-future/" class="dropdown-item">Binance Futures Registration To ms-markets Future</a>
+</li>
+                                    
+<li>
+    <a href="../0005-migrate-binance-bar-datanodes-to-storage-first-metatables/" class="dropdown-item">Binance Bar DataNodes To Storage-First MetaTables</a>
+</li>
+                                    
+<li>
+    <a href="./" class="dropdown-item active" aria-current="page">SDK-Managed MetaTable Migration Provider</a>
+</li>
+                                    
+<li>
+    <a href="../0007-binance-account-registration-and-holdings/" class="dropdown-item">Binance Account Registration And Holdings</a>
+</li>
+                                    
+<li>
+    <a href="../0008-market-cap-portfolios-from-asset-categories/" class="dropdown-item">Market-Cap Portfolios From Asset Categories</a>
+</li>
+                                    
+<li>
+    <a href="../0009-portfolio-quote-valuation-asset-configuration/" class="dropdown-item">Portfolio Quote Valuation Asset Configuration</a>
+</li>
+                                    
+<li>
+    <a href="../0010-ms-markets-1-0-13-and-capability-api/" class="dropdown-item">ms-markets 1.0.13 And Capability API</a>
+</li>
+                                    
+<li>
+    <a href="../0011-consume-ms-markets-http-toolkit/" class="dropdown-item">Consume The ms-markets HTTP Toolkit</a>
+</li>
+                                    
+<li>
+    <a href="../0012-universe-configured-base-currency-market-cap/" class="dropdown-item">Universe-Configured Base-Currency Market-Cap Observations</a>
+</li>
+                                    
+<li>
+    <a href="../0013-universe-backed-market-cap-portfolios/" class="dropdown-item">Universe-Backed Market-Cap Portfolios</a>
+</li>
+                                    
+<li>
+    <a href="../0014-binance-perpetual-funding-portfolio-accounting/" class="dropdown-item">Binance Perpetual Funding In Portfolio Accounting</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../SUMMARY/" class="nav-link">Documentation Summary</a>
+                            </li>
+                        </ul>
+
+                    <ul class="nav navbar-nav ms-md-auto">
+                        <li class="nav-item">
+                            <a href="#" class="nav-link" data-bs-toggle="modal" data-bs-target="#mkdocs_search_modal">
+                                <i class="fa fa-search"></i> Search
+                            </a>
+                        </li>
+                            <li class="nav-item">
+                                <a rel="prev" href="../0005-migrate-binance-bar-datanodes-to-storage-first-metatables/" class="nav-link">
+                                    <i class="fa fa-arrow-left"></i> Previous
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a rel="next" href="../0007-binance-account-registration-and-holdings/" class="nav-link">
+                                    Next <i class="fa fa-arrow-right"></i>
+                                </a>
+                            </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="container">
+            <div class="row">
+                    <div class="col-md-3"><div class="navbar-expand-md bs-sidebar hidden-print affix" role="complementary">
+    <div class="navbar-header">
+        <button type="button" class="navbar-toggler collapsed" data-bs-toggle="collapse" data-bs-target="#toc-collapse" title="Table of Contents">
+            <span class="fa fa-angle-down"></span>
+        </button>
+    </div>
+
+    
+    <div id="toc-collapse" class="navbar-collapse collapse card bg-body-tertiary">
+        <ul class="nav flex-column">
+            
+            <li class="nav-item" data-bs-level="1"><a href="#adr-0006-adopt-the-sdk-managed-metatable-migration-provider" class="nav-link">ADR 0006: Adopt The SDK-Managed MetaTable Migration Provider</a>
+              <ul class="nav flex-column">
+            <li class="nav-item" data-bs-level="2"><a href="#context" class="nav-link">Context</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#decision" class="nav-link">Decision</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#verified-api-the-implementation-will-use" class="nav-link">Verified API the implementation will use</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#scope" class="nav-link">Scope</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#implementation-tasks" class="nav-link">Implementation Tasks</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#consequences" class="nav-link">Consequences</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#open-questions" class="nav-link">Open Questions</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#validation-plan" class="nav-link">Validation Plan</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+              </ul>
+            </li>
+        </ul>
+    </div>
+</div></div>
+                    <div class="col-md-9" role="main">
+
+<h1 id="adr-0006-adopt-the-sdk-managed-metatable-migration-provider">ADR 0006: Adopt The SDK-Managed MetaTable Migration Provider</h1>
+<p>Status: Accepted (Option 1; live migration apply pending auth)</p>
+<p>Date: 2026-06-02</p>
+<h2 id="context">Context</h2>
+<p>This project builds on <strong>ms-markets (<code>msm</code>)</strong>, which builds on <strong>mainsequence-sdk
+(<code>mainsequence</code>)</strong>. The SDK and ms-markets were upgraded since ADR 0005:</p>
+<ul>
+<li><code>mainsequence</code> 4.1.x → <strong>4.2.1</strong></li>
+<li><code>ms-markets</code> 0.0.18 → <strong>0.0.26</strong></li>
+</ul>
+<p>That upgrade changed how MetaTables (including DataNode <code>PlatformTimeIndexMetaTable</code> storage tables
+and project sidecar tables) get registered, and it breaks the approach ADR 0005 took. The change is
+verified against the installed packages.</p>
+<h3 id="what-changed-verified-fileline-against-the-installed-venv">What changed (verified, file:line against the installed venv)</h3>
+<ol>
+<li>
+<p><strong><code>msm.start_engine(...)</code> is attach-only.</strong> It now calls
+   <code>attach_markets_meta_tables_from_catalog(...)</code> (<code>msm/bootstrap.py</code>) and <strong>does not register or
+   create</strong> tables. If a requested model has no finalized catalog row it raises
+   <code>CatalogBootstrapError</code> (<code>msm/maintenance/catalog.py:93</code>) with the literal guidance:
+   <em>"… Run <code>mainsequence migrations upgrade --provider msm.migrations:migration head</code> before
+   runtime startup."</em></p>
+</li>
+<li>
+<p><strong>MetaTable registration moved to an SDK-managed migration engine.</strong> The SDK ships
+   <code>mainsequence.meta_tables.migrations.AlembicMetaTableMigration</code> plus a CLI
+   (<code>mainsequence migrations current|revision|render|upgrade</code>). <code>upgrade</code> resolves/registers the
+   provider's <code>metatable_models</code>, applies the Alembic revision, and finalizes the catalog via
+   <code>sync_metatable_catalog()</code> (which calls <code>model.register(...)</code> per model). ms-markets' own 42
+   built-in tables ship as the provider <code>msm.migrations:migration</code>.</p>
+</li>
+<li>
+<p><strong>Projects declare their own tables through a project-local provider</strong>, not by registering at
+   runtime and not by hand-writing raw Alembic migrations against the platform. The SDK either
+   auto-discovers <code>mainsequence_migrations:migration</code> / <code>{package}.migrations:migration</code>, or takes an
+   explicit <code>--provider module:attr</code>. This project keeps the provider in the conventional
+   <code>migrations/__init__.py</code> package (mirroring <code>msm/migrations/__init__.py</code>) and passes it explicitly
+   as <code>--provider src.migrations:migration</code>, because the project's importable code lives under <code>src/</code>
+   (there is no top-level <code>binance_connectors</code> package for auto-discovery to find). The project lists
+   <em>its</em> tables in that provider's <code>metatable_models</code>;
+   the SDK owns the actual schema/catalog work.</p>
+</li>
+<li>
+<p><strong><code>mainsequence.client.models_metatables</code> was removed.</strong> <code>MetaTable</code>, <code>UpdateStatistics</code>, and
+   <code>DataNodeUpdate</code> now live under <code>mainsequence.client.metatables.core</code> and are re-exported from
+   <code>mainsequence.client</code>.</p>
+</li>
+</ol>
+<h3 id="why-adr-0005s-approach-is-now-wrong">Why ADR 0005's approach is now wrong</h3>
+<p>ADR 0005 / commit <code>149997e</code> register bar StorageTables <strong>at runtime</strong>: <code>register_bars_storage_runtime</code>
+calls <code>start_engine(models=[bar tables + scope])</code>, and <code>create_spot/futures_markets_runtime</code> call
+<code>CurrencySpot.create_schemas(...)</code> / <code>Future.create_schemas(...)</code>. Under 0.0.26:</p>
+<ul>
+<li><code>start_engine</code> can no longer create tables — it only attaches. A bars run that reaches it before the
+  bar StorageTables are migrated into the catalog raises <code>CatalogBootstrapError</code>.</li>
+<li>The <code>bootstrap_registration</code> skill forbids the <code>create_schemas()</code> row-class shortcut and runtime
+  registration: <em>"Runtime attachment does not sync migrations, apply migrations, register application
+  tables, or reconcile catalog rows."</em></li>
+</ul>
+<p>So this project must move project-table registration <strong>out of runtime</strong> and into an SDK migration
+provider, and reduce <code>start_engine</code> usage to attach-only.</p>
+<h3 id="verified-broken-imports-introduced-by-the-upgrade">Verified broken imports introduced by the upgrade</h3>
+<p>The AST import audit (every <code>from mainsequence|msm import …</code> name resolved against the venv) found:</p>
+<ul>
+<li><code>src/assets/binance_asset_characteristics.py:15</code> — <code>from mainsequence.client.models_metatables import MetaTable</code> (module removed).</li>
+<li><code>tests/test_binance_bars_storage.py:136,146</code> — <code>from mainsequence.client.models_metatables import UpdateStatistics</code> (module removed).</li>
+</ul>
+<p>(These are independent of the migration redesign but must be fixed for anything to import.)</p>
+<h2 id="decision">Decision</h2>
+<p>Adopt the SDK-managed MetaTable migration provider for all <strong>project-owned</strong> MetaTables, and make
+runtime code attach-only.</p>
+<ol>
+<li>
+<p><strong>Add a project migration provider</strong> in <code>migrations/__init__.py</code> exposing a module-level
+   <code>migration = AlembicMetaTableMigration(...)</code> whose <code>metatable_models</code> lists this project's
+   MetaTables: the Binance bar StorageTables and <code>BinanceAssetCharacteristicsTable</code>. The provider uses
+   a project <code>AlembicVersionMetaTable</code> subclass for <code>alembic_registry=</code> and the <code>migrations</code> Alembic
+   <code>script_location</code>. Invoked explicitly as <code>--provider src.migrations:migration</code>.</p>
+</li>
+<li>
+<p><strong>Register schemas through the SDK migration CLI</strong>, not at runtime:
+   <code>mainsequence migrations upgrade head</code> (auto-discovers the project provider). This is the
+   "migration engine" — Alembic-driven but <strong>SDK-owned</strong>, not project-hand-authored platform DDL.</p>
+</li>
+<li>
+<p><strong>Reduce runtime to attach-only.</strong> Replace the runtime-registration helpers
+   (<code>register_bars_storage_runtime</code>, the <code>create_schemas</code>-based <code>create_spot/futures_markets_runtime</code>)
+   with attach-only <code>start_engine(models=[...])</code> calls that assume the catalog is already finalized,
+   and surface <code>CatalogBootstrapError</code> as "run migrations first" guidance.</p>
+</li>
+<li>
+<p><strong>Fix the removed-module imports</strong> to <code>mainsequence.client</code> (<code>MetaTable</code>, <code>UpdateStatistics</code>).</p>
+</li>
+</ol>
+<p>This keeps the project on the supported boundary: <strong>the SDK migration provider registers MetaTables;
+the runtime only attaches and updates.</strong></p>
+<h3 id="namespace-aware-version-locations-mirrors-the-ms-markets-provider">Namespace-aware version locations (mirrors the ms-markets provider)</h3>
+<p>Because the project's MetaTables are markets tables whose physical names are suffixed by the active
+markets namespace (<code>MSM_AUTO_REGISTER_NAMESPACE</code>), the provider keeps an <strong>independent Alembic
+revision history per namespace</strong> — the same pattern the ms-markets provider uses:</p>
+<ul>
+<li><code>src.migrations.namespace_version_slug(ns)</code> derives a deterministic filesystem slug (<code>None</code>/empty →
+  <code>default</code>; e.g. <code>mainsequence.examples</code> → <code>mainsequence_examples</code>; long names truncated + sha1).</li>
+<li><code>version_locations</code> / <code>version_path</code> point at <code>src.migrations:versions/&lt;active-slug&gt;</code>, so revisions
+  land in per-namespace subpackages (<code>src/migrations/versions/default/</code>, <code>…/mainsequence_examples/</code>, …).</li>
+<li><code>BinanceConnectorsAlembicVersion.__alembic_version_table_name__</code> is built with
+  <code>markets_table_name(MARKETS_TABLE_APP, "&lt;project&gt;_alembic_version", suffix=markets_auto_register_namespace())</code>,
+  so each namespace gets its own version table.</li>
+<li>The provider's project-owned model scope lives in <code>src/migrations/registry.py</code>
+  (<code>metatable_provider_models()</code>), deduped/validated by <code>__metatable_identifier__</code>.</li>
+</ul>
+<h2 id="verified-api-the-implementation-will-use">Verified API the implementation will use</h2>
+<ul>
+<li><code>mainsequence.meta_tables.migrations.AlembicMetaTableMigration(package, migration_namespace,
+  script_location, target_metadata, alembic_registry, version_locations=..., version_path=...,
+  metatable_models=..., after_register_metatables=...)</code>.</li>
+<li><code>mainsequence.meta_tables.migrations.AlembicVersionMetaTable</code> — subclass it for <code>alembic_registry=</code>.</li>
+<li>CLI: <code>mainsequence migrations upgrade --provider src.migrations:migration head</code>
+  (also <code>current</code>, <code>revision --autogenerate</code>, <code>render</code>).</li>
+<li><code>msm.start_engine(models=[...])</code> — attach-only; raises <code>CatalogBootstrapError</code> if not migrated.</li>
+<li><code>from mainsequence.client import MetaTable, UpdateStatistics, DataNodeUpdate</code>.</li>
+<li>Built-in ms-markets provider: <code>msm.migrations:migration</code> (42 models) — for ms-markets' own tables,
+  not this project's.</li>
+</ul>
+<h2 id="scope">Scope</h2>
+<p>Includes:</p>
+<ul>
+<li>A project <code>AlembicMetaTableMigration</code> provider listing the project's MetaTables.</li>
+<li>Project Alembic scaffolding (<code>script_location</code>, version table registry subclass).</li>
+<li>Moving bar-StorageTable and <code>BinanceAssetCharacteristics</code> registration off runtime onto the
+  migration provider.</li>
+<li>Making <code>msm_runtime.py</code> / the bars CLI runner attach-only and drop <code>create_schemas</code>.</li>
+<li>Fixing the <code>mainsequence.client.models_metatables</code> import breakage.</li>
+<li>Tests for provider model membership and attach-only runtime behavior.</li>
+</ul>
+<p>Excludes:</p>
+<ul>
+<li>Re-registering or migrating ms-markets' built-in tables (owned by <code>msm.migrations:migration</code>).</li>
+<li>DataNode frame/update logic (unchanged from ADR 0005).</li>
+<li>Futures registration design (ADR 0004).</li>
+<li>Authoring raw platform DDL or a project-local registry/UID map (the SDK provider owns schema work).</li>
+</ul>
+<h2 id="implementation-tasks">Implementation Tasks</h2>
+<p>Decision update: the SDK migration provider is <strong>explicitly scoped</strong>. The default provider includes
+only the project tables needed by the full spot account/portfolio workflow, including <code>1d</code> trade-time
+bars. Additional bar tables are migrated only through explicit scopes such as <code>bars:1h</code>,
+<code>bars:kline:1d</code>, or <code>bars:imbalance</code>. Runtime attaches only.</p>
+<ul>
+<li>[x] <strong>T1 — Fix removed-module imports</strong> (commit <code>8ac9e9a</code>). <code>mainsequence.client.models_metatables</code>
+  → <code>mainsequence.client</code> in <code>binance_asset_characteristics.py</code> and <code>tests/test_binance_bars_storage.py</code>.</li>
+<li>[x] <strong>T2 — Add the project migration provider</strong> (commit <code>ac0561b</code>; revised later to narrow default
+  scope). <code>migrations/__init__.py</code>: SDK migration provider with a <code>BinanceConnectorsAlembicVersion</code>
+  registry and provider-scoped metadata. The default <code>metatable_models</code> intentionally avoids all bar
+  family/frequency combinations; optional bar tables are selected through <code>src.migrations.scopes</code>.</li>
+<li>[ ] <strong>T3 — Generate and apply the initial migration</strong> (PENDING auth + data source).
+  <code>mainsequence migrations revision --provider src.migrations:migration --autogenerate -m
+  "binance-connectors metatables"</code>, then <code>mainsequence migrations upgrade --provider
+  migrations:migration head</code>. Offline, <code>mainsequence migrations current --provider
+  migrations:migration</code> reaches the data-source/auth boundary only; the autogenerate + apply need a
+  backend.</li>
+<li>[x] <strong>T4 — Make runtime attach-only</strong> (commit <code>ac0561b</code>). <code>msm_runtime.py</code> reframed to attach-only;
+  <code>register_bars_storage_runtime</code> → <code>attach_bars_runtime</code> (back-compat alias kept); no <code>create_schemas</code>.</li>
+<li>[x] <strong>T5 — CLI runner</strong> (commit <code>ac0561b</code>). <code>_register_ohlc_storage</code> → <code>_attach_ohlc_runtime</code>;
+  rejects unsupported frequencies up front; translates <code>CatalogBootstrapError</code> into migrate-first
+  guidance.</li>
+<li>[~] <strong>T6 — Tests/docs.</strong> Provider/model-set + pinned-frequency tests added (commit <code>ac0561b</code>).
+  Still pending: refresh <code>docs/data_nodes/index.md</code> and supersede the ADR 0005
+  runtime-registration sections.</li>
+</ul>
+<h2 id="consequences">Consequences</h2>
+<p>Benefits:</p>
+<ul>
+<li>Matches the supported 0.0.26 boundary: SDK migration provider registers, runtime attaches.</li>
+<li>One declarative place (<code>migrations/__init__.py</code>) owns project MetaTable registration; no runtime
+  <code>create_schemas</code> / hand-bound UIDs.</li>
+<li>Schema changes become reviewable Alembic revisions managed by the SDK engine.</li>
+</ul>
+<p>Costs / risks:</p>
+<ul>
+<li>New operational step: <code>mainsequence migrations upgrade</code> must run before any runtime use; CI/dev
+  docs must teach it. Runtime now <em>fails loudly</em> (<code>CatalogBootstrapError</code>) if skipped — intended.</li>
+<li>Per-frequency bar StorageTables are built by a memoised factory; migrations must select a concrete
+  table scope. The default provider must not enumerate all supported frequencies.</li>
+<li>Requires auth + a data source to apply; the apply step is unverifiable offline.</li>
+</ul>
+<h2 id="open-questions">Open Questions</h2>
+<ol>
+<li><strong>Per-frequency StorageTables vs a fixed model list — RESOLVED: scoped concrete tables.</strong> Keep the
+   supported factory set (<code>SUPPORTED_BAR_FREQUENCIES</code>) available, but migrate only the specific storage
+   classes selected by the workflow or CLI scope. <code>bars:&lt;freq&gt;</code> means one trade-time table;
+   <code>bars:kline:&lt;freq&gt;</code> and <code>bars:imbalance</code> are explicit opt-ins.</li>
+<li><strong>Provider location/name — RESOLVED.</strong> The provider lives in the conventional
+   <code>migrations/__init__.py</code> package (not a loose root module). Auto-discovery does <strong>not</strong> find it
+   here: the SDK only tries <code>mainsequence_migrations:migration</code> and <code>{package}.migrations:migration</code>,
+   and this project's name resolves to <code>binance_connectors</code>, which is not importable (code lives under
+   <code>src/</code>). So the provider is passed explicitly: <code>--provider src.migrations:migration</code> (verified offline
+   via <code>load_alembic_metatable_migration_provider("src.migrations:migration")</code>).</li>
+<li><strong><code>BinanceAssetCharacteristicsTable</code> ownership — partially resolved.</strong> It is now listed in the
+   project migration provider so the SDK engine registers it. The live apply (T3) must confirm its
+   existing identifier and <code>markets_postgres_identifier</code>-built FK name are preserved unchanged; the
+   asset-registration paths still call <code>create_spot_markets_runtime</code> (now attach-only) and must find
+   it already migrated.</li>
+</ol>
+<h2 id="validation-plan">Validation Plan</h2>
+<ol>
+<li>AST import audit: zero broken <code>mainsequence</code>/<code>msm</code> imports (offline).</li>
+<li>Unit: the provider's <code>metatable_models</code> contains the bar StorageTables + <code>BinanceAssetCharacteristics</code>;
+   runtime helpers call <code>start_engine</code> attach-only (no <code>create_schemas</code>).</li>
+<li>Offline: <code>import src.data_nodes</code> / <code>import src.assets</code> succeed.</li>
+<li>Authenticated (pending): <code>mainsequence migrations upgrade head</code> finalizes the catalog, then a
+   bars run attaches and updates one pair (e.g. <code>BTC/USDT__BINANCE</code>); a run <em>without</em> migrating first
+   fails with <code>CatalogBootstrapError</code>.</li>
+</ol></div>
+            </div>
+        </div>
+
+        <footer class="col-md-12">
+            <hr>
+            <p>Documentation built with <a href="https://www.mkdocs.org/">MkDocs</a>.</p>
+        </footer>
+        <script src="../../js/bootstrap.bundle.min.js"></script>
+        <script>
+            var base_url = "../..",
+                shortcuts = {"help": 191, "next": 78, "previous": 80, "search": 83};
+        </script>
+        <script src="../../js/base.js"></script>
+        <script src="../../search/main.js"></script>
+
+        <div class="modal" id="mkdocs_search_modal" tabindex="-1" role="dialog" aria-labelledby="searchModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title" id="searchModalLabel">Search</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p>From here you can search these documents. Enter your search terms below.</p>
+                <form>
+                    <div class="form-group">
+                        <input type="search" class="form-control" placeholder="Search..." id="mkdocs-search-query" title="Type search term here">
+                    </div>
+                </form>
+                <div id="mkdocs-search-results" data-no-results-text="No results found"></div>
+            </div>
+            <div class="modal-footer">
+            </div>
+        </div>
+    </div>
+</div><div class="modal" id="mkdocs_keyboard_modal" tabindex="-1" role="dialog" aria-labelledby="keyboardModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title" id="keyboardModalLabel">Keyboard Shortcuts</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th style="width: 20%;">Keys</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="help shortcut"><kbd>?</kbd></td>
+                    <td>Open this help</td>
+                  </tr>
+                  <tr>
+                    <td class="next shortcut"><kbd>n</kbd></td>
+                    <td>Next page</td>
+                  </tr>
+                  <tr>
+                    <td class="prev shortcut"><kbd>p</kbd></td>
+                    <td>Previous page</td>
+                  </tr>
+                  <tr>
+                    <td class="search shortcut"><kbd>s</kbd></td>
+                    <td>Search</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="modal-footer">
+            </div>
+        </div>
+    </div>
+</div>
+
+    </body>
+</html>

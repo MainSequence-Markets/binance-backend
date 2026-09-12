@@ -18,6 +18,7 @@ Current node classes:
 - `BinanceTradeTimeBarsNode`
 - `BinanceTradeImbalanceBarsNode`
 - `CoinLoreBaseCurrencyMarketCap`
+- `BinancePerpetualFundingRateDataNode`
 
 Current config classes:
 
@@ -26,6 +27,7 @@ Current config classes:
 - `BinanceTradeTimeBarsConfig`
 - `BinanceTradeImbalanceBarsConfig`
 - `BaseCurrencyMarketCapConfig` (exactly one field: `universe_uid`)
+- `BinancePerpetualFundingRateConfig` (explicit internal registered-Future scope)
 
 `CoinLoreBaseCurrencyMarketCap` publishes current USD market cap to the existing
 `BinanceMarketCapTS` storage keyed by base-currency Assets. This is the project's only market-cap
@@ -34,6 +36,10 @@ TimeIndexMetaTable; `BaseCurrencyMarketCapStorage` and the legacy
 [Market-Cap Universes](../universes/index.md).
 
 The package exports are available through `src/data_nodes/__init__.py`.
+
+Perpetual funding is packaged separately under `src/funding` because it also
+contains the connector-owned ms-markets cash-flow adapter. See [Binance USD-M
+Perpetual Funding](perpetual-funding.md).
 
 ## Dataset Contracts
 

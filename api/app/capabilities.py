@@ -65,10 +65,18 @@ def capability_summaries() -> list[CapabilitySummary]:
         CapabilitySummary(
             key="portfolios",
             name="Market-cap portfolios",
-            purpose="Build Binance market-cap portfolios with shared price graph dependencies.",
-            contents=["market-cap signal", "interpolated valuation prices", "portfolio values"],
-            actions=["build portfolio"],
+            purpose=(
+                "Build spot-currency portfolios and preflight Binance USD-M perpetual "
+                "exposure with mandatory modeled funding."
+            ),
+            contents=[
+                "market-cap source signal",
+                "Future exposure mapping",
+                "BinancePerpetualFundingRateTS",
+                "position-accounting preflight",
+            ],
+            actions=["build spot portfolio", "preflight USD-M perpetual portfolio"],
             surfaces=["api", "cli"],
-            availability="available",
+            availability="partial",
         ),
     ]

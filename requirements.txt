@@ -68,7 +68,7 @@ joblib==1.5.3
     #   scikit-learn
 korean-lunar-calendar==0.3.1
     # via exchange-calendars
-mainsequence==8.1.9
+mainsequence==8.1.11
     # via
     #   binance-connectors
     #   ms-markets
@@ -80,7 +80,7 @@ markupsafe==3.0.3
     # via mako
 mdurl==0.1.2
     # via markdown-it-py
-ms-markets==1.0.14
+ms-markets==1.0.16
     # via binance-connectors
 narwhals==2.22.1
     # via scikit-learn
@@ -145,9 +145,9 @@ protobuf==6.33.6
 psutil==7.2.2
     # via mainsequence
 psycopg2==2.9.12
-    # via
-    #   mainsequence
-    #   ms-markets
+    # via ms-markets
+psycopg2-binary==2.9.13
+    # via mainsequence
 pydantic==2.13.4
     # via
     #   fastapi

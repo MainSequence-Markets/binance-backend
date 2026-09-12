@@ -12,7 +12,11 @@ Universe Run is dry-run by default; execution must be explicit.
 ## CLI workflow
 
 ```bash
-binance-connectors universe-source create --name "Top 100 crypto" --top-n 100
+binance-connectors universe-source create \
+  --name "Top 10 crypto excluding DOGE and XRP" \
+  --top-n 10 \
+  --exclude-currency-symbol DOGE \
+  --exclude-currency-symbol XRP
 binance-connectors universe-source preview <SOURCE_UID>
 binance-connectors universe create --source-uid <SOURCE_UID>
 binance-connectors universe run <UNIVERSE_UID>
@@ -31,6 +35,17 @@ binance-connectors run-market-cap-datanode --universe-uid <UNIVERSE_UID>
 
 It refuses to publish if current category membership differs from the newly planned selection. Run
 the canonical Universe execution to reconcile membership first.
+
+`excluded_currency_symbols` is stored as an uppercase, deduplicated, sorted list. Explicit symbols
+and the maintained stablecoin set are removed before the final Top-N is selected, so a Top-10
+source still targets ten eligible currencies rather than returning fewer members merely because a
+high-ranked currency was excluded. Preview and run results report each explicit removal with reason
+`excluded_currency_symbol`.
+
+The maintained stablecoin symbols are connector-owned in `src/stablecoins.py`. The
+`exclude_stablecoins` switch applies that set; `excluded_currency_symbols` is the operator-owned
+supplement for any other currencies. Stablecoin exclusion is enabled by default; pass
+`--include-stablecoins` when creating a source to disable it.
 
 ## Storage contract
 

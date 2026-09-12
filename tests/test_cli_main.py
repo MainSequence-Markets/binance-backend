@@ -28,6 +28,23 @@ class CliMainTests(unittest.TestCase):
         self.assertEqual(source.provider, "coinlore")
         self.assertEqual(source.denomination, "USD")
         self.assertTrue(source.exclude_stablecoins)
+        self.assertEqual(source.excluded_currency_symbols, [])
+
+        source_with_exclusions = parser.parse_args(
+            [
+                "universe-source",
+                "create",
+                "--name",
+                "Top 10",
+                "--top-n",
+                "10",
+                "--exclude-currency-symbol",
+                "DOGE",
+                "--exclude-currency-symbol",
+                "XRP",
+            ]
+        )
+        self.assertEqual(source_with_exclusions.excluded_currency_symbols, ["DOGE", "XRP"])
 
         dry_run = parser.parse_args(["universe", "run", str(uuid.uuid4())])
         self.assertFalse(dry_run.execute)

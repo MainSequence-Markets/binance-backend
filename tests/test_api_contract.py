@@ -8,6 +8,7 @@ from api.app.schemas import (
     AssetRegistrationRequest,
     ResourceCollection,
     ResourceDiscoveryResponse,
+    UniverseSourceCreateRequest,
 )
 from fastapi.testclient import TestClient
 from msm.api.http import (
@@ -102,12 +103,14 @@ EXPECTED_CAPABILITY_OPERATIONS = {
     ("GET", "/v1/portfolio-configurations"),
     ("POST", "/v1/portfolio-configurations"),
     ("GET", "/v1/portfolio-configurations/discovery"),
+    ("GET", "/v1/portfolio-configurations/capabilities"),
     ("GET", "/v1/portfolio-configurations/{configuration_uid}"),
     ("PATCH", "/v1/portfolio-configurations/{configuration_uid}"),
     ("DELETE", "/v1/portfolio-configurations/{configuration_uid}"),
     ("POST", "/v1/portfolio-configurations/{configuration_uid}/actions/preflight"),
     ("POST", "/v1/portfolio-configurations/{configuration_uid}/actions/run"),
     ("GET", "/v1/portfolio-configurations/{configuration_uid}/runs"),
+    ("GET", "/v1/portfolio-configurations/{configuration_uid}/accounting"),
 }
 
 
@@ -201,6 +204,16 @@ def test_account_registration_accepts_secret_references_only() -> None:
         pass
     else:
         raise AssertionError("Raw credential fields must be rejected by the HTTP schema.")
+
+
+def test_universe_source_normalizes_explicit_currency_exclusions() -> None:
+    request = UniverseSourceCreateRequest(
+        name="Top 10 excluding coins",
+        top_n=10,
+        excluded_currency_symbols=[" xrp ", "DOGE", "xrp"],
+    )
+
+    assert request.excluded_currency_symbols == ["DOGE", "XRP"]
 
 
 def test_dependency_errors_are_sanitized(monkeypatch) -> None:

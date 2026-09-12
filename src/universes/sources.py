@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import re
 import uuid
+from collections.abc import Sequence
 from typing import Any, ClassVar
 
 from msm.api.base import MarketsMetaTableRow, operation_result_rows
@@ -11,7 +14,7 @@ from msm.base import MarketsBase, markets_table_args, new_markets_uid
 from pydantic import ConfigDict
 from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
-from sqlalchemy.types import Uuid
+from sqlalchemy.types import JSON, Uuid
 
 from src.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 
@@ -20,12 +23,15 @@ SOURCE_KIND_MARKET_CAP = "market_cap"
 PROVIDER_COINLORE = "coinlore"
 DENOMINATION_USD = "USD"
 MAX_TOP_N = 2000
+MAX_EXCLUDED_CURRENCY_SYMBOLS = 2000
+_CURRENCY_SYMBOL_PATTERN = re.compile(r"^[A-Z0-9]{1,20}$")
 SEMANTIC_FIELDS = (
     "source_kind",
     "provider",
     "top_n",
     "denomination",
     "exclude_stablecoins",
+    "excluded_currency_symbols",
 )
 
 
@@ -55,6 +61,7 @@ class UniverseSourceTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin,
             "top_n",
             "denomination",
             "exclude_stablecoins",
+            "excluded_currency_symbols_hash",
             unique=True,
         ),
     )
@@ -99,6 +106,27 @@ class UniverseSourceTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin,
             "description": "Whether maintained stablecoin symbols are excluded from selection.",
         },
     )
+    excluded_currency_symbols: Mapped[list[str]] = mapped_column(
+        JSON,
+        nullable=False,
+        default=list,
+        info={
+            "label": "Excluded Currency Symbols",
+            "description": (
+                "Canonical uppercase currency symbols explicitly removed before Top-N selection."
+            ),
+        },
+    )
+    excluded_currency_symbols_hash: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        info={
+            "label": "Excluded Currency Symbols Hash",
+            "description": (
+                "Deterministic hash of the normalized exclusion set used for semantic uniqueness."
+            ),
+        },
+    )
     enabled: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -132,9 +160,38 @@ class UniverseSource(MarketsMetaTableRow):
     top_n: int
     denomination: str
     exclude_stablecoins: bool
+    excluded_currency_symbols: tuple[str, ...] = ()
     enabled: bool
     created_at: dt.datetime
     updated_at: dt.datetime
+
+
+def normalize_excluded_currency_symbols(
+    symbols: Sequence[str] | None,
+) -> tuple[str, ...]:
+    if symbols is None:
+        return ()
+    if isinstance(symbols, (str, bytes)):
+        raise ValueError("excluded_currency_symbols must be a list of currency symbols.")
+    if len(symbols) > MAX_EXCLUDED_CURRENCY_SYMBOLS:
+        raise ValueError(
+            "excluded_currency_symbols may contain at most "
+            f"{MAX_EXCLUDED_CURRENCY_SYMBOLS} symbols."
+        )
+    normalized: set[str] = set()
+    for value in symbols:
+        if not isinstance(value, str):
+            raise ValueError("Every excluded currency symbol must be a string.")
+        symbol = value.strip().upper()
+        if not _CURRENCY_SYMBOL_PATTERN.fullmatch(symbol):
+            raise ValueError(f"Invalid excluded currency symbol {value!r}.")
+        normalized.add(symbol)
+    return tuple(sorted(normalized))
+
+
+def excluded_currency_symbols_hash(symbols: Sequence[str]) -> str:
+    normalized = normalize_excluded_currency_symbols(symbols)
+    return hashlib.sha256("\x00".join(normalized).encode("utf-8")).hexdigest()
 
 
 def normalize_source_values(
@@ -145,6 +202,7 @@ def normalize_source_values(
     top_n: int,
     denomination: str = DENOMINATION_USD,
     exclude_stablecoins: bool = True,
+    excluded_currency_symbols: Sequence[str] | None = None,
 ) -> dict[str, Any]:
     normalized_name = (name or "").strip()
     normalized_kind = (source_kind or "").strip().lower()
@@ -160,6 +218,7 @@ def normalize_source_values(
         raise ValueError(f"Universe top_n must be between 1 and {MAX_TOP_N}.")
     if normalized_denomination != DENOMINATION_USD:
         raise ValueError("Universe denomination must be 'USD'.")
+    normalized_exclusions = normalize_excluded_currency_symbols(excluded_currency_symbols)
     return {
         "name": normalized_name,
         "source_kind": normalized_kind,
@@ -167,6 +226,8 @@ def normalize_source_values(
         "top_n": int(top_n),
         "denomination": normalized_denomination,
         "exclude_stablecoins": bool(exclude_stablecoins),
+        "excluded_currency_symbols": list(normalized_exclusions),
+        "excluded_currency_symbols_hash": excluded_currency_symbols_hash(normalized_exclusions),
     }
 
 
@@ -184,6 +245,7 @@ def create_universe_source(
     provider: str = PROVIDER_COINLORE,
     denomination: str = DENOMINATION_USD,
     exclude_stablecoins: bool = True,
+    excluded_currency_symbols: Sequence[str] | None = None,
     enabled: bool = True,
     uid: uuid.UUID | str | None = None,
 ) -> UniverseSource:
@@ -198,6 +260,7 @@ def create_universe_source(
             top_n=top_n,
             denomination=denomination,
             exclude_stablecoins=exclude_stablecoins,
+            excluded_currency_symbols=excluded_currency_symbols,
         ),
         "enabled": bool(enabled),
         "created_at": utc_now(),
@@ -314,6 +377,9 @@ def update_universe_source(source_uid: uuid.UUID | str, **changes: Any) -> Unive
         exclude_stablecoins=bool(
             supplied.get("exclude_stablecoins", current.exclude_stablecoins)
         ),
+        excluded_currency_symbols=supplied.get(
+            "excluded_currency_symbols", current.excluded_currency_symbols
+        ),
     )
     values: dict[str, Any] = {**normalized, "updated_at": utc_now()}
     if "enabled" in supplied:
@@ -337,6 +403,7 @@ def delete_universe_source(source_uid: uuid.UUID | str) -> dict[str, Any]:
 
 __all__ = [
     "DENOMINATION_USD",
+    "MAX_EXCLUDED_CURRENCY_SYMBOLS",
     "MAX_TOP_N",
     "PROVIDER_COINLORE",
     "SEMANTIC_FIELDS",
@@ -345,8 +412,10 @@ __all__ = [
     "UniverseSourceTable",
     "create_universe_source",
     "delete_universe_source",
+    "excluded_currency_symbols_hash",
     "get_universe_source",
     "list_universe_sources",
     "normalize_source_values",
+    "normalize_excluded_currency_symbols",
     "update_universe_source",
 ]

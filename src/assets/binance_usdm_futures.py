@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import json
+from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
@@ -12,7 +15,10 @@ from ..settings import (
     BINANCE_FUTURES_UID_SUFFIX,
     BINANCE_FUTURES_VENUE,
 )
-from .binance_spot import build_spot_pair_unique_identifier
+from .binance_spot import (
+    build_currency_unique_identifier,
+    build_spot_pair_unique_identifier,
+)
 from .binance_spot_source import (
     fetch_binance_spot_exchange_info,
     load_binance_spot_symbols,
@@ -135,6 +141,9 @@ class BinanceUsdmPerpetualAssetDefinition(BaseModel):
     quote_asset_unique_identifier: str
     margin_asset_unique_identifier: str
     contract_type: str
+    contract_size: Decimal = Decimal("1")
+    quantity_step: Decimal
+    execution_terms_revision: str
     delivery_date: dt.datetime | None = None
     onboard_date: dt.datetime | None = None
     underlying_type: str | None = None
@@ -165,6 +174,9 @@ class BinanceUsdmPerpetualAssetDefinition(BaseModel):
                     "pair": self.pair,
                     "status": self.status,
                     "contract_type": self.contract_type,
+                    "contract_size": str(self.contract_size),
+                    "quantity_step": str(self.quantity_step),
+                    "execution_terms_revision": self.execution_terms_revision,
                     "base_asset": self.base_asset_unique_identifier,
                     "quote_asset": self.quote_asset_unique_identifier,
                     "margin_asset": self.margin_asset_unique_identifier,
@@ -199,8 +211,12 @@ class BinanceUsdmFuturesRegistrationPlan(BaseModel):
         }
 
     def pricing_configurations(self) -> dict[str, BinanceUsdmPricingConfiguration]:
-        configs = {asset.unique_identifier: asset.pricing_configuration for asset in self.currencies}
-        configs.update({asset.unique_identifier: asset.pricing_configuration for asset in self.perpetuals})
+        configs = {
+            asset.unique_identifier: asset.pricing_configuration for asset in self.currencies
+        }
+        configs.update(
+            {asset.unique_identifier: asset.pricing_configuration for asset in self.perpetuals}
+        )
         return configs
 
 
@@ -297,7 +313,30 @@ def _build_perpetual_definition(
     base_symbol = symbol.base_asset.upper()
     quote_symbol = symbol.quote_asset.upper()
     margin_symbol = symbol.margin_asset.upper()
-    unique_identifier = build_usdm_perpetual_unique_identifier(base_symbol, quote_symbol)
+    unique_identifier = build_usdm_perpetual_unique_identifier(
+        base_symbol,
+        quote_symbol,
+    )
+    contract_size = Decimal("1")
+    quantity_step = symbol.quantity_step
+    terms_payload = {
+        "schema": "binance-usdm-linear-perpetual-execution-terms/v1",
+        "asset_identifier": unique_identifier,
+        "binance_symbol": symbol.symbol.upper(),
+        "contract_multiplier": str(contract_size),
+        "price_asset_identifier": build_currency_unique_identifier(quote_symbol),
+        "quantity_step": str(quantity_step),
+        "quantity_unit": base_symbol,
+        "settlement_style": "variation_margin",
+        "target_measure": "notional_weight",
+    }
+    execution_terms_revision = hashlib.sha256(
+        json.dumps(
+            terms_payload,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
 
     spot_reference_unique_identifier = spot_pairs_by_symbol.get(symbol.pair.upper())
 
@@ -326,6 +365,9 @@ def _build_perpetual_definition(
         quote_asset_unique_identifier=currency_identifier_map[quote_symbol],
         margin_asset_unique_identifier=currency_identifier_map[margin_symbol],
         contract_type=symbol.contract_type,
+        contract_size=contract_size,
+        quantity_step=quantity_step,
+        execution_terms_revision=execution_terms_revision,
         delivery_date=symbol.delivery_date,
         onboard_date=symbol.onboard_date,
         underlying_type=symbol.underlying_type,
@@ -386,7 +428,9 @@ def build_usdm_futures_registration_plan_for_symbols(
     spot_exchange_info: dict[str, Any] | None = None,
 ) -> BinanceUsdmFuturesRegistrationPlan:
     if not perpetual_symbols:
-        raise ValueError("At least one Binance USDM perpetual symbol is required to build a registration plan.")
+        raise ValueError(
+            "At least one Binance USDM perpetual symbol is required to build a registration plan."
+        )
 
     futures_exchange_info = futures_exchange_info or fetch_binance_usdm_futures_exchange_info()
     if spot_exchange_info is None:
@@ -394,18 +438,9 @@ def build_usdm_futures_registration_plan_for_symbols(
 
     asset_info_by_symbol = load_binance_usdm_asset_info(futures_exchange_info)
     currency_symbols = sorted(
-        {
-            symbol.base_asset.upper()
-            for symbol in perpetual_symbols
-        }
-        | {
-            symbol.quote_asset.upper()
-            for symbol in perpetual_symbols
-        }
-        | {
-            symbol.margin_asset.upper()
-            for symbol in perpetual_symbols
-        }
+        {symbol.base_asset.upper() for symbol in perpetual_symbols}
+        | {symbol.quote_asset.upper() for symbol in perpetual_symbols}
+        | {symbol.margin_asset.upper() for symbol in perpetual_symbols}
     )
     currencies = [
         _build_currency_definition(
@@ -540,9 +575,7 @@ def register_binance_usdm_futures_assets(
         pricing_details_date=pricing_details_date,
         registration_resolution=registration_resolution,
     )
-    perpetual_unique_identifiers = {
-        perpetual.unique_identifier for perpetual in plan.perpetuals
-    }
+    perpetual_unique_identifiers = {perpetual.unique_identifier for perpetual in plan.perpetuals}
 
     return {
         "currencies": results["currency_references"],

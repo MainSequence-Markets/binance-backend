@@ -10,7 +10,9 @@
   - [Instruments](assets/instruments.md)
 - [Accounts](accounts/index.md)
 - [Capability API](api.md)
-- [DataNodes](data_nodes/index.md)
+- DataNodes
+  - [Overview](data_nodes/index.md)
+  - [USD-M Perpetual Funding](data_nodes/perpetual-funding.md)
 - [Market-Cap Universes](universes/index.md)
 - Portfolios
   - [Overview](portfolios/index.md)
@@ -36,3 +38,4 @@
   - [ADR 0011: Consume The ms-markets HTTP Toolkit](adr/0011-consume-ms-markets-http-toolkit.md)
   - [ADR 0012: Universe-Configured Base-Currency Market-Cap Observations](adr/0012-universe-configured-base-currency-market-cap.md)
   - [ADR 0013: Universe-Backed Market-Cap Portfolios](adr/0013-universe-backed-market-cap-portfolios.md)
+  - [ADR 0014: Binance Perpetual Funding In Portfolio Accounting](adr/0014-binance-perpetual-funding-portfolio-accounting.md)

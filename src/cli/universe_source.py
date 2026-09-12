@@ -35,6 +35,14 @@ def configure_create_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--include-stablecoins", dest="exclude_stablecoins", action="store_false", default=True
     )
+    parser.add_argument(
+        "--exclude-currency-symbol",
+        dest="excluded_currency_symbols",
+        action="append",
+        default=[],
+        metavar="SYMBOL",
+        help="Currency symbol to remove before Top-N selection; repeat for multiple symbols.",
+    )
     parser.add_argument("--enabled", action=argparse.BooleanOptionalAction, default=True)
     parser.set_defaults(handler=run_create_command)
 
@@ -47,6 +55,22 @@ def configure_update_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--provider", choices=["coinlore"])
     parser.add_argument("--denomination", choices=["USD"])
     parser.add_argument("--exclude-stablecoins", action=argparse.BooleanOptionalAction, default=None)
+    exclusions = parser.add_mutually_exclusive_group()
+    exclusions.add_argument(
+        "--exclude-currency-symbol",
+        dest="excluded_currency_symbols",
+        action="append",
+        default=None,
+        metavar="SYMBOL",
+        help="Replacement currency exclusion set; repeat for multiple symbols.",
+    )
+    exclusions.add_argument(
+        "--clear-excluded-currency-symbols",
+        dest="excluded_currency_symbols",
+        action="store_const",
+        const=[],
+        help="Remove all explicit currency exclusions.",
+    )
     parser.add_argument("--enabled", action=argparse.BooleanOptionalAction, default=None)
     parser.set_defaults(handler=run_update_command)
 
@@ -97,6 +121,7 @@ def run_create_command(args: argparse.Namespace) -> int:
             provider=args.provider,
             denomination=args.denomination,
             exclude_stablecoins=args.exclude_stablecoins,
+            excluded_currency_symbols=args.excluded_currency_symbols,
             enabled=args.enabled,
         )
     )
@@ -115,6 +140,7 @@ def run_update_command(args: argparse.Namespace) -> int:
             "provider",
             "denomination",
             "exclude_stablecoins",
+            "excluded_currency_symbols",
             "enabled",
         )
         if getattr(args, key) is not None

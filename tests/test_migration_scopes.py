@@ -115,6 +115,21 @@ class MigrationScopeResolutionTests(unittest.TestCase):
             ],
         )
 
+    def test_adr_0014_portfolio_accounting_scope_contains_owned_dependencies(self) -> None:
+        from src.assets.binance_asset_characteristics import BinanceAssetCharacteristicsTable
+        from src.funding.storage import BinancePerpetualFundingRateStorage
+        from src.migrations.scopes import resolve_scope
+        from src.portfolios.marks import BinancePortfolioMarkStorage
+
+        self.assertEqual(
+            resolve_scope(["portfolio-accounting"]),
+            [
+                BinanceAssetCharacteristicsTable,
+                BinancePerpetualFundingRateStorage,
+                BinancePortfolioMarkStorage,
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

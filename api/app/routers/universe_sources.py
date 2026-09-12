@@ -62,6 +62,7 @@ def universe_sources_discovery() -> ResourceDiscoveryResponse:
             {"id": "top_n", "header": "Top N", "data_type": "number"},
             {"id": "denomination", "header": "Denomination"},
             {"id": "exclude_stablecoins", "header": "Exclude Stablecoins", "data_type": "boolean"},
+            {"id": "excluded_currency_symbols", "header": "Excluded Currencies"},
             {"id": "enabled", "header": "Enabled", "data_type": "boolean"},
             {"id": "updated_at", "header": "Updated", "data_type": "datetime"},
         ],

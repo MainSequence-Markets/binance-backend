@@ -21,6 +21,7 @@ class SignalObservationMatrix:
     signal_uid: str
     time_indexes: tuple[dt.datetime, ...]
     assets: tuple[SignalObservationAsset, ...]
+    historical_asset_identifiers: tuple[str, ...] = ()
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -70,6 +71,7 @@ def read_signal_observation_matrix(
     )
     if frame.empty:
         return SignalObservationMatrix(str(signal_uid), (), ())
+    historical_asset_identifiers = tuple(sorted(frame[ASSET_IDENTIFIER].drop_duplicates()))
     selected_times = tuple(
         sorted(frame["time_index"].drop_duplicates().tolist(), reverse=True)[:observation_limit]
     )
@@ -86,6 +88,7 @@ def read_signal_observation_matrix(
         signal_uid=str(signal_uid),
         time_indexes=tuple(pd.Timestamp(value).to_pydatetime() for value in selected_times),
         assets=assets,
+        historical_asset_identifiers=historical_asset_identifiers,
     )
 
 

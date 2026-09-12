@@ -92,6 +92,7 @@ The initial contract contains:
 | `top_n` | Number of ranked base currencies to select |
 | `denomination` | Market-cap denomination; initially `USD` |
 | `exclude_stablecoins` | Whether the source excludes the maintained stablecoin set |
+| `excluded_currency_symbols` | Explicit currency symbols to exclude before selecting the final Top-N |
 | `enabled` | Whether previews and runs are permitted |
 | `created_at` | Creation timestamp |
 | `updated_at` | Last update timestamp |
@@ -100,8 +101,8 @@ The table must:
 
 - index `source_kind`, `provider`, and `enabled`;
 - reject invalid `top_n` values;
-- enforce a documented semantic uniqueness rule for equivalent source
-  configurations;
+- enforce semantic uniqueness across the algorithm, provider, Top-N,
+  denomination, stablecoin policy, and normalized explicit exclusion set;
 - keep provider paging, endpoint, retry, timeout, and scan limits out of the
   source's business identity; and
 - make semantic fields immutable after an `AssetUniverse` links the source.
@@ -168,8 +169,9 @@ mutation. Execution follows this sequence:
 
 1. require an active Universe and an enabled source;
 2. fetch CoinLore once and build an immutable `MarketCapUniversePlan`;
-3. validate denomination and apply the configured `top_n` and stablecoin
-   policy;
+3. validate denomination, normalize explicit currency exclusions, apply those
+   exclusions and the stablecoin policy, and then select the configured
+   `top_n` eligible currencies;
 4. resolve the Binance catalog and existing Asset rows with set-based queries;
 5. identify symbol collisions and other blockers before changing category
    membership;
@@ -211,7 +213,7 @@ It must not duplicate:
 - provider;
 - `top_n`;
 - denomination;
-- stablecoin policy;
+- stablecoin policy and explicit excluded currency symbols;
 - category UID; or
 - a static asset list.
 
@@ -433,13 +435,14 @@ consumers deliberately.
 
 Unit and contract tests must cover:
 
-- source validation, uniqueness, and post-link immutability;
+- source validation, normalized explicit currency exclusions, uniqueness, and
+  post-link immutability;
 - distinct source, Universe, and category identities;
 - empty category creation without extraction;
 - preview and default Run producing no writes;
 - disabled source and inactive Universe rejection;
 - CoinLore pagination, throttling, retries, malformed numbers, missing values,
-  collisions, stablecoin exclusions, and bounded scans;
+  collisions, explicit currency exclusions, stablecoin exclusions, and bounded scans;
 - deterministic `top_n` selection;
 - base-currency registration as `currency`;
 - exact membership replacement and unchanged membership on blockers;

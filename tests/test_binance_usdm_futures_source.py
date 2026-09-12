@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import unittest
 
+from src.assets.binance_usdm_futures import (
+    build_binance_usdm_futures_registration_plan,
+)
 from src.assets.binance_usdm_futures_source import (
     find_binance_usdm_delivery_symbol,
     find_binance_usdm_perpetual_symbol,
@@ -29,6 +32,12 @@ def _raw_usdm_symbol(
         "marginAsset": margin_asset or quote_asset,
         "deliveryDate": 0,
         "onboardDate": 0,
+        "filters": [
+            {
+                "filterType": "LOT_SIZE",
+                "stepSize": "0.001",
+            }
+        ],
     }
 
 
@@ -61,6 +70,43 @@ class BinanceUsdmFuturesSourceTests(unittest.TestCase):
 
         self.assertEqual([symbol.symbol for symbol in symbols], ["BTCUSDT", "ETHUSDT"])
         self.assertEqual(symbols[0].display_symbol, "BTC/USDT")
+        self.assertEqual(str(symbols[0].quantity_step), "0.001")
+
+    def test_registration_plan_persists_execution_terms(self) -> None:
+        exchange_info = {
+            "assets": [],
+            "symbols": [
+                _raw_usdm_symbol(
+                    "BTCUSDT",
+                    contract_type="PERPETUAL",
+                    base_asset="BTC",
+                    quote_asset="USDT",
+                )
+            ],
+        }
+
+        plan = build_binance_usdm_futures_registration_plan(
+            exchange_info,
+            spot_exchange_info={"symbols": []},
+        )
+
+        contract = plan.perpetuals[0]
+        self.assertEqual(str(contract.contract_size), "1")
+        self.assertEqual(str(contract.quantity_step), "0.001")
+        self.assertEqual(len(contract.execution_terms_revision), 64)
+
+    def test_perpetual_quantity_step_fails_closed_without_lot_size(self) -> None:
+        raw = _raw_usdm_symbol(
+            "BTCUSDT",
+            contract_type="PERPETUAL",
+            base_asset="BTC",
+            quote_asset="USDT",
+        )
+        raw["filters"] = []
+        symbol = load_binance_usdm_perpetual_symbols({"symbols": [raw]})[0]
+
+        with self.assertRaisesRegex(ValueError, "LOT_SIZE.stepSize"):
+            _ = symbol.quantity_step
 
     def test_find_usdm_perpetual_symbol_accepts_display_or_binance_symbol(self) -> None:
         exchange_info = {

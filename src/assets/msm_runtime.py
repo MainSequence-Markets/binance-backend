@@ -112,6 +112,14 @@ def create_futures_markets_runtime(
     return _ensure_markets_engine(requested, **schema_kwargs)
 
 
+def _api_portfolio_models() -> list[Any]:
+    from msm_portfolios.models import portfolio_sqlalchemy_models
+
+    # The API reads the canonical PortfolioEventLedgerTS and derives every
+    # accounting projection in memory. It never writes projection tables.
+    return list(portfolio_sqlalchemy_models())
+
+
 def create_api_markets_runtime(**schema_kwargs: Any) -> Any:
     """Attach the complete model union required by the Binance capability API.
 
@@ -121,7 +129,6 @@ def create_api_markets_runtime(**schema_kwargs: Any) -> Any:
 
     from msm.data_nodes.accounts.storage import AccountHoldingsStorage
     from msm.models import AccountHoldingsSetTable, AccountTable
-    from msm_portfolios.models import portfolio_sqlalchemy_models
 
     from ..account.binance_account_details import (
         BinanceFuturesAccountDetail,
@@ -129,8 +136,10 @@ def create_api_markets_runtime(**schema_kwargs: Any) -> Any:
     )
     from ..data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
     from ..data_nodes.binance_bars_storage import trade_time_bars_storage
+    from ..funding.storage import BinancePerpetualFundingRateStorage
     from ..market_data import project_market_data_configuration_models
     from ..portfolios.configurations import project_portfolio_configuration_models
+    from ..portfolios.marks import BinancePortfolioMarkStorage
     from ..universes.registry import AssetUniverseTable
     from ..universes.sources import UniverseSourceTable
 
@@ -146,8 +155,10 @@ def create_api_markets_runtime(**schema_kwargs: Any) -> Any:
         AssetUniverseTable,
         BaseCurrencyMarketCapStorage,
         trade_time_bars_storage("1d"),
+        BinancePerpetualFundingRateStorage,
+        BinancePortfolioMarkStorage,
         *project_market_data_configuration_models(),
-        *portfolio_sqlalchemy_models(),
+        *_api_portfolio_models(),
         *project_portfolio_configuration_models(),
     ]
     deduplicated = list(dict.fromkeys(requested))
@@ -165,8 +176,10 @@ def create_portfolio_markets_runtime(
 
     from ..data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
     from ..data_nodes.binance_bars_storage import trade_time_bars_storage
+    from ..funding.storage import BinancePerpetualFundingRateStorage
     from ..market_data import project_market_data_configuration_models
     from ..portfolios.configurations import project_portfolio_configuration_models
+    from ..portfolios.marks import BinancePortfolioMarkStorage
     from ..universes.registry import AssetUniverseTable
     from ..universes.sources import UniverseSourceTable
 
@@ -176,6 +189,8 @@ def create_portfolio_markets_runtime(
         AssetUniverseTable,
         BaseCurrencyMarketCapStorage,
         trade_time_bars_storage("1d"),
+        BinancePerpetualFundingRateStorage,
+        BinancePortfolioMarkStorage,
         *project_market_data_configuration_models(),
         *portfolio_sqlalchemy_models(),
         *project_portfolio_configuration_models(),

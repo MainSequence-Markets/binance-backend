@@ -38,6 +38,7 @@ def test_prepared_plan_emits_utc_ns_currency_market_cap_frame(monkeypatch) -> No
         provider="coinlore",
         denomination="USD",
         top_n=1,
+        excluded_currency_symbols=(),
         selected_records=(record,),
         asset_identifiers_by_symbol={"BTC": "BTC__BINANCE"},
         asset_uids_by_symbol={"BTC": str(uuid.uuid4())},

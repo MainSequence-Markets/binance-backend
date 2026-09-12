@@ -1,0 +1,1340 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        
+        
+        
+        <link rel="shortcut icon" href="../../img/favicon.ico">
+        <title>Universe-Backed Market-Cap Portfolios - Binance Connectors</title>
+        <link href="../../css/bootstrap.min.css" rel="stylesheet">
+        <link href="../../css/fontawesome.min.css" rel="stylesheet">
+        <link href="../../css/brands.min.css" rel="stylesheet">
+        <link href="../../css/solid.min.css" rel="stylesheet">
+        <link href="../../css/v4-font-face.min.css" rel="stylesheet">
+        <link href="../../css/base.css" rel="stylesheet">
+        <link id="hljs-light" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" >
+        <link id="hljs-dark" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github-dark.min.css" disabled>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+        <script>hljs.highlightAll();</script> 
+    </head>
+
+    <body>
+        <div class="navbar fixed-top navbar-expand-lg navbar-dark bg-primary">
+            <div class="container">
+                <a class="navbar-brand" href="../..">Binance Connectors</a>
+                <!-- Expander button -->
+                <button type="button" class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#navbar-collapse" aria-controls="navbar-collapse" aria-expanded="false" aria-label="Toggle navigation">
+                    <span class="navbar-toggler-icon"></span>
+                </button>
+
+                <!-- Expanded navigation -->
+                <div id="navbar-collapse" class="navbar-collapse collapse">
+                        <!-- Main navigation -->
+                        <ul class="nav navbar-nav">
+                            <li class="nav-item">
+                                <a href="../.." class="nav-link">Home</a>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Project</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../project/structure/" class="dropdown-item">Project Structure</a>
+</li>
+                                    
+<li>
+    <a href="../../project/settings/" class="dropdown-item">Settings</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Assets</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../assets/registration/" class="dropdown-item">Asset Registration</a>
+</li>
+                                    
+<li>
+    <a href="../../assets/markets/" class="dropdown-item">Markets</a>
+</li>
+                                    
+<li>
+    <a href="../../assets/instruments/" class="dropdown-item">Instruments</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../accounts/" class="nav-link">Accounts</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../api/" class="nav-link">Capability API</a>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">DataNodes</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../data_nodes/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../data_nodes/perpetual-funding/" class="dropdown-item">USD-M Perpetual Funding</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../universes/" class="nav-link">Market-Cap Universes</a>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Portfolios</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../portfolios/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../portfolios/binance_account_valuation_resolver/" class="dropdown-item">Account Valuation Resolver</a>
+</li>
+                                    
+<li>
+    <a href="../../portfolios/market_cap_interpolated_prices_graph/" class="dropdown-item">Market-Cap Interpolated Prices Graph</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Operations</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../operations/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../operations/cli/" class="dropdown-item">CLI Reference</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Implementation Tasks</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../implementation_tasks/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../implementation_tasks/adr-0009-portfolio-quote-valuation-asset-configuration/" class="dropdown-item">Portfolio Quote Valuation Asset Configuration</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle active" aria-current="page" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Architecture Decisions</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../0001-binance-asset-characteristics-simple-table/" class="dropdown-item">Binance Asset Characteristics SimpleTable</a>
+</li>
+                                    
+<li>
+    <a href="../0002-migrate-binance-spot-registration-to-ms-markets-currencyspot/" class="dropdown-item">Binance Spot Registration To ms-markets CurrencySpot</a>
+</li>
+                                    
+<li>
+    <a href="../0003-migrate-binance-spot-datanodes-to-binanceassetcharacteristics/" class="dropdown-item">Binance Spot DataNodes To Asset Characteristics</a>
+</li>
+                                    
+<li>
+    <a href="../0004-migrate-binance-futures-registration-to-ms-markets-future/" class="dropdown-item">Binance Futures Registration To ms-markets Future</a>
+</li>
+                                    
+<li>
+    <a href="../0005-migrate-binance-bar-datanodes-to-storage-first-metatables/" class="dropdown-item">Binance Bar DataNodes To Storage-First MetaTables</a>
+</li>
+                                    
+<li>
+    <a href="../0006-adopt-sdk-managed-metatable-migration-provider/" class="dropdown-item">SDK-Managed MetaTable Migration Provider</a>
+</li>
+                                    
+<li>
+    <a href="../0007-binance-account-registration-and-holdings/" class="dropdown-item">Binance Account Registration And Holdings</a>
+</li>
+                                    
+<li>
+    <a href="../0008-market-cap-portfolios-from-asset-categories/" class="dropdown-item">Market-Cap Portfolios From Asset Categories</a>
+</li>
+                                    
+<li>
+    <a href="../0009-portfolio-quote-valuation-asset-configuration/" class="dropdown-item">Portfolio Quote Valuation Asset Configuration</a>
+</li>
+                                    
+<li>
+    <a href="../0010-ms-markets-1-0-13-and-capability-api/" class="dropdown-item">ms-markets 1.0.13 And Capability API</a>
+</li>
+                                    
+<li>
+    <a href="../0011-consume-ms-markets-http-toolkit/" class="dropdown-item">Consume The ms-markets HTTP Toolkit</a>
+</li>
+                                    
+<li>
+    <a href="../0012-universe-configured-base-currency-market-cap/" class="dropdown-item">Universe-Configured Base-Currency Market-Cap Observations</a>
+</li>
+                                    
+<li>
+    <a href="./" class="dropdown-item active" aria-current="page">Universe-Backed Market-Cap Portfolios</a>
+</li>
+                                    
+<li>
+    <a href="../0014-binance-perpetual-funding-portfolio-accounting/" class="dropdown-item">Binance Perpetual Funding In Portfolio Accounting</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../SUMMARY/" class="nav-link">Documentation Summary</a>
+                            </li>
+                        </ul>
+
+                    <ul class="nav navbar-nav ms-md-auto">
+                        <li class="nav-item">
+                            <a href="#" class="nav-link" data-bs-toggle="modal" data-bs-target="#mkdocs_search_modal">
+                                <i class="fa fa-search"></i> Search
+                            </a>
+                        </li>
+                            <li class="nav-item">
+                                <a rel="prev" href="../0012-universe-configured-base-currency-market-cap/" class="nav-link">
+                                    <i class="fa fa-arrow-left"></i> Previous
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a rel="next" href="../0014-binance-perpetual-funding-portfolio-accounting/" class="nav-link">
+                                    Next <i class="fa fa-arrow-right"></i>
+                                </a>
+                            </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="container">
+            <div class="row">
+                    <div class="col-md-3"><div class="navbar-expand-md bs-sidebar hidden-print affix" role="complementary">
+    <div class="navbar-header">
+        <button type="button" class="navbar-toggler collapsed" data-bs-toggle="collapse" data-bs-target="#toc-collapse" title="Table of Contents">
+            <span class="fa fa-angle-down"></span>
+        </button>
+    </div>
+
+    
+    <div id="toc-collapse" class="navbar-collapse collapse card bg-body-tertiary">
+        <ul class="nav flex-column">
+            
+            <li class="nav-item" data-bs-level="1"><a href="#adr-0013-universe-backed-market-cap-portfolios" class="nav-link">ADR 0013: Universe-Backed Market-Cap Portfolios</a>
+              <ul class="nav flex-column">
+            <li class="nav-item" data-bs-level="2"><a href="#context" class="nav-link">Context</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#verified-alpaca-reference" class="nav-link">Verified Alpaca reference</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#decision" class="nav-link">Decision</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#alpaca-parity-and-binance-substitutions" class="nav-link">Alpaca parity and Binance substitutions</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#market-cap-signal-configuration" class="nav-link">Market-cap signal configuration</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#signal-identity-and-calculation" class="nav-link">Signal identity and calculation</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#signal-execution-lifecycle" class="nav-link">Signal execution lifecycle</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#quote-and-valuation-transformation" class="nav-link">Quote and valuation transformation</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#portfolio-rebalance-configuration" class="nav-link">Portfolio rebalance configuration</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#binance-bars-configuration" class="nav-link">Binance Bars Configuration</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#portfolio-configuration" class="nav-link">Portfolio configuration</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#portfolio-identity" class="nav-link">Portfolio identity</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#portfolio-execution-graph" class="nav-link">Portfolio execution graph</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#job-ownership" class="nav-link">Job ownership</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#http-api" class="nav-link">HTTP API</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#cli" class="nav-link">CLI</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#migration-plan" class="nav-link">Migration plan</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#implementation-plan" class="nav-link">Implementation plan</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#test-plan" class="nav-link">Test plan</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#implementation-status" class="nav-link">Implementation status</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#live-acceptance-criteria" class="nav-link">Live acceptance criteria</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#consequences" class="nav-link">Consequences</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#not-claimed-by-this-adr" class="nav-link">Not claimed by this ADR</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+              </ul>
+            </li>
+        </ul>
+    </div>
+</div></div>
+                    <div class="col-md-9" role="main">
+
+<h1 id="adr-0013-universe-backed-market-cap-portfolios">ADR 0013: Universe-Backed Market-Cap Portfolios</h1>
+<ul>
+<li>Status: Accepted (implemented)</li>
+<li>Date: 2026-09-10</li>
+</ul>
+<h2 id="context">Context</h2>
+<p><a href="../0012-universe-configured-base-currency-market-cap/">ADR 0012</a> establishes
+connector-owned <code>UniverseSource</code> and <code>AssetUniverse</code> resources and a
+provider-neutral <code>BinanceMarketCapTS</code> table. Its rows are keyed by
+Binance base-currency Assets such as <code>BTC__BINANCE</code>.</p>
+<p>The current Binance portfolio path predates that design. It:</p>
+<ul>
+<li>starts from an <code>AssetCategory</code> identifier rather than an
+  <code>AssetUniverse</code> UID;</li>
+<li>builds a transient portfolio configuration;</li>
+<li>derives historical market cap from price and a fixed supply anchor;</li>
+<li>uses a custom <code>BinanceMarketCapSignal</code> that requires <code>market_cap</code>,
+  <code>price</code>, and <code>volume</code> in one table;</li>
+<li>executes with <code>ImmediateSignal</code>; and</li>
+<li>derives portfolio identity from the category name.</li>
+</ul>
+<p>That path remains useful compatibility code, but it is not the target
+architecture for observed CoinLore market caps.</p>
+<p>The Alpaca connector has the desired resource and lifecycle structure:</p>
+<ul>
+<li>one durable Universe-backed Signal Configuration and a dedicated Job;</li>
+<li>one reusable Rebalance Configuration;</li>
+<li>one durable Portfolio Configuration and a dedicated Job;</li>
+<li>canonical <code>SignalWeightsStorage</code>, <code>PortfolioRebalanceStateStorage</code>,
+  <code>PortfolioWeightsStorage</code>, and <code>PortfoliosStorage</code>; and</li>
+<li>separate signal observation, economic execution, valuation, and Job-run
+  timestamps.</li>
+</ul>
+<p>Binance adds one domain problem that Alpaca equities do not have. The
+market-cap fact and portfolio weight belong to a base currency, while a
+USDT-valued spot portfolio obtains prices from a quoted trading pair:</p>
+<pre><code class="language-text">market-cap Asset       BTC__BINANCE
+signal/held Asset      BTC__BINANCE
+valuation quote Asset  USDT__BINANCE
+source price Asset     BTC/USDT__BINANCE
+</code></pre>
+<p>The architecture must preserve those identities rather than relabeling a
+<code>BTC/USDT</code> observation as a market price for <code>BTC__BINANCE</code>.</p>
+<p>The installed target versions used by this decision are Main Sequence 8.1.9
+and <code>ms-markets</code> 1.0.14.</p>
+<h2 id="verified-alpaca-reference">Verified Alpaca reference</h2>
+<p>This decision was checked against the clean <code>main</code> checkout of
+<a href="https://github.com/mainsequence-projects/alpaca-connectors"><code>mainsequence-projects/alpaca-connectors</code></a>
+at commit <code>d0ff1a42aabc621c61fd009ceffd517d829ceca8</code> and against the installed
+<code>ms-markets</code> 1.0.14 portfolio implementation.</p>
+<p>The Alpaca code confirms these reusable boundaries:</p>
+<ul>
+<li><code>PortfolioRebalanceConfigurationTable</code> owns only persisted-calendar
+  execution semantics;</li>
+<li><code>AlpacaETFPortfolioConfigurationTable</code> owns calculation inputs and nullable
+  links to one canonical Portfolio and one dedicated Job;</li>
+<li>Job settings are accepted as a nested API input but are written only to the
+  Main Sequence Job;</li>
+<li>a Portfolio Job resolves its configuration through
+  <code>JOB_RUN_UID -&gt; Job.uid -&gt; configuration.job_uid</code> and receives no business
+  arguments;</li>
+<li>portfolio execution requires an already-published signal and does not
+  re-extract the Universe or rerun raw bars;</li>
+<li>the graph explicitly updates persistent interpolation, calendar events,
+  rebalance state, executed weights, and portfolio values; and</li>
+<li>the public resources are <code>/v1/signal-jobs</code>,
+  <code>/v1/portfolio-rebalance-configurations</code>, and
+  <code>/v1/portfolio-configurations</code>, with collection, discovery, detail, CRUD,
+  Run, run-history, and signal-observation operations.</li>
+</ul>
+<p>The current Alpaca Signal Job configuration still persists desired schedule,
+compute, enabled, and lifecycle projection fields. Alpaca's accepted portfolio
+ownership ADR identifies that as legacy duplication to remove. Binance does
+not copy that inconsistency: its Signal and Portfolio Configuration tables
+store business intent plus <code>job_uid</code>, while the Job and JobRun remain the
+authoritative operational records.</p>
+<h2 id="decision">Decision</h2>
+<p>Build the Binance portfolio workflow with the same durable Signal,
+Rebalance, Portfolio, and Job boundaries as Alpaca, while using Binance
+Universes and the observed base-currency market-cap table.</p>
+<p>The central dependency graph is:</p>
+<pre><code class="language-text">UniverseSource(market_cap)
+        |
+        v
+AssetUniverse ------------------------------+
+        |                                    |
+        v                                    v
+BaseCurrencyMarketCap updater     current base-currency membership
+        |                                    |
+        +------------------+-----------------+
+                           v
+              BinanceUniverseMarketCapSignal
+                           |
+                           v
+              canonical SignalWeightsStorage
+                           |
+                           +------------------------------+
+                                                          |
+AssetUniverse -&gt; base currencies                          |
+        |                                                 |
+valuation quote Asset = USDT__BINANCE                     |
+        |                                                 |
+        v                                                 |
+BTC__BINANCE -&gt; BTC/USDT__BINANCE                         |
+        |                                                 |
+registered Binance bars -&gt; InterpolatedPrices             |
+        |                                                 |
+        v                                                 v
+PortfolioValuationResolver                    persisted calendar events
+        |                                                 |
+        +--------------------------+----------------------+
+                                   v
+                         CalendarEventSignal
+                                   |
+                                   v
+                         PortfolioRebalance
+                                   |
+                                   v
+                         PortfolioWeights
+                                   |
+                                   v
+                         PortfoliosDataNode
+</code></pre>
+<p>The signal has an explicit market-cap dependency. The quote transformation is
+owned by portfolio valuation, not by signal production. This allows one
+market-cap signal to feed separate USDT-, USDC-, or other quote-valued
+portfolios without creating different signal identities.</p>
+<p>No Universe resource or lifecycle is moved into <code>ms-markets</code>. The connector
+continues to own <code>UniverseSource</code>, <code>AssetUniverse</code>, and their services.</p>
+<h2 id="alpaca-parity-and-binance-substitutions">Alpaca parity and Binance substitutions</h2>
+<p>Parity means the same resource boundaries, lifecycle, canonical portfolio
+graph, API envelopes, and Job ownership. It does not mean copying
+provider-specific fields that have no Binance meaning.</p>
+<table>
+<thead>
+<tr>
+<th>Concern</th>
+<th>Alpaca reference</th>
+<th>Binance decision</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Universe-backed signal</td>
+<td>ETF holdings Universe plus runtime account</td>
+<td>Market-cap Universe plus the connector's single canonical market-cap dataset</td>
+</tr>
+<tr>
+<td>Signal output</td>
+<td>Canonical <code>SignalWeightsStorage</code></td>
+<td>Canonical <code>SignalWeightsStorage</code></td>
+</tr>
+<tr>
+<td>Rebalance definition</td>
+<td>Reusable persisted-calendar configuration</td>
+<td>Same fields and validation, with <code>CRYPTO_24_7</code> default instead of <code>NYSE</code></td>
+</tr>
+<tr>
+<td>Price dependency</td>
+<td>Durable Alpaca Bars Configuration</td>
+<td>Durable Binance Bars Configuration that resolves shared storage internally</td>
+</tr>
+<tr>
+<td>Held asset</td>
+<td>Equity Asset</td>
+<td>Base-currency Asset</td>
+</tr>
+<tr>
+<td>Price instrument</td>
+<td>Same equity Asset</td>
+<td>Direct <code>BASE/QUOTE</code> Binance spot Asset</td>
+</tr>
+<tr>
+<td>Valuation denomination</td>
+<td>Implied by the equity price source</td>
+<td>Explicit <code>valuation_quote_asset_uid</code>, initially supporting USDT</td>
+</tr>
+<tr>
+<td>Portfolio graph</td>
+<td>Interpolation -&gt; calendar event -&gt; rebalance -&gt; weights -&gt; valuation</td>
+<td>Same canonical graph, with the existing Binance valuation resolver mapping base currencies to pairs</td>
+</tr>
+<tr>
+<td>Operational execution</td>
+<td>One dedicated Job per Signal/Portfolio Configuration</td>
+<td>Same one-to-one Job relationship and argument-free JobRun entrypoints</td>
+</tr>
+<tr>
+<td>HTTP structure</td>
+<td>Signal, rebalance, and portfolio resources</td>
+<td>Same routes and envelopes, plus a Binance-specific read-only portfolio preflight</td>
+</tr>
+</tbody>
+</table>
+<p>Binance therefore reuses the Alpaca structure without recreating canonical
+<code>ms-markets</code> portfolio storage or execution machinery. The only new producer
+logic is the connector-owned market-cap signal; the only new portfolio-domain
+logic is strict quote-aware valuation routing and preflight.</p>
+<h2 id="market-cap-signal-configuration">Market-cap signal configuration</h2>
+<p>Add a connector-owned
+<code>BinanceMarketCapSignalConfigurationTable</code>. One row is one durable
+definition of a Universe-backed market-cap signal.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>uid</code></td>
+<td>Stable configuration UID and primary key</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>Human-readable name</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>Optional operator-facing description</td>
+</tr>
+<tr>
+<td><code>universe_uid</code></td>
+<td>Unique FK to <code>AssetUniverseTable.uid</code>, <code>RESTRICT</code> on delete</td>
+</tr>
+<tr>
+<td><code>weighting_method</code></td>
+<td>Initially and exclusively <code>market_cap</code></td>
+</tr>
+<tr>
+<td><code>maximum_forward_fill_seconds</code></td>
+<td>Positive maximum signal validity; default 172,800 seconds</td>
+</tr>
+<tr>
+<td><code>job_uid</code></td>
+<td>Nullable unique UID of the dedicated Main Sequence Job</td>
+</tr>
+<tr>
+<td><code>created_at</code></td>
+<td>Creation timestamp</td>
+</tr>
+<tr>
+<td><code>updated_at</code></td>
+<td>Last update timestamp</td>
+</tr>
+</tbody>
+</table>
+<p>The MetaTable must index <code>name</code>, <code>universe_uid</code>, and <code>job_uid</code>.
+<code>BaseCurrencyMarketCapStorage</code> is the one canonical market-cap table for the
+project. Its storage class resolves the registered TimeIndexMetaTable
+internally; the signal configuration does not store or accept a table UID.</p>
+<p><code>universe_uid</code>, <code>weighting_method</code>, and <code>maximum_forward_fill_seconds</code> are immutable after
+the first signal observation or after a Portfolio Configuration references
+the Signal Configuration. Changing signal semantics requires a new
+configuration and therefore a new signal UID. Human metadata and the Job
+relationship may change without changing signal identity.</p>
+<p>The signal configuration must not copy:</p>
+<ul>
+<li>CoinLore or another provider name;</li>
+<li><code>top_n</code>, denomination, or stablecoin policy;</li>
+<li>category UID or a static Asset list;</li>
+<li>valuation quote Asset;</li>
+<li>Binance price-pair identifiers;</li>
+<li>Job schedule, compute, image, deployment, or JobRun state; or</li>
+<li>signal observations.</li>
+</ul>
+<p>The Universe owns selection. The selected market-cap table owns observations.
+The Portfolio Configuration owns valuation currency. The Job owns operational
+execution.</p>
+<h2 id="signal-identity-and-calculation">Signal identity and calculation</h2>
+<p>Implement a connector-owned
+<code>BinanceUniverseMarketCapSignal(SignalWeights)</code>. It writes to the canonical
+<code>SignalWeightsStorage</code>; it does not create a Binance-specific signal storage
+table.</p>
+<p>Its serialized signal identity contains:</p>
+<pre><code class="language-text">universe_uid
+weighting_method
+maximum_forward_fill_seconds
+</code></pre>
+<p>Human names and <code>job_uid</code> are excluded. The final <code>signal_uid</code> is derived
+from the concrete signal class plus that semantic configuration.</p>
+<p>The derived <code>signal_uid</code> is not copied into the connector configuration row.
+Configuration create/reconcile reconstructs the signal and upserts its
+<code>SignalMetadataTable</code> row before a Job can publish weights. This follows the
+Alpaca <code>_ensure_signal_metadata</code> boundary and satisfies the canonical
+<code>SignalWeightsStorage.signal_uid -&gt; SignalMetadataTable.signal_uid</code> foreign
+key. The API may project the derived signal UID in responses.</p>
+<p>The node exposes:</p>
+<pre><code class="language-text">dependencies()
+  -&gt; market_cap_source: TimeIndexTableRef.from_uid(
+       BaseCurrencyMarketCapStorage.get_time_index_meta_table().uid
+     )
+</code></pre>
+<p>When the matching market-cap updater instance is already present in a run
+graph, that instance is injected instead of constructing a second reader.
+This is a runtime dependency, not serialized duplicate business
+configuration.</p>
+<p>For every complete market-cap observation batch:</p>
+<pre><code class="language-text">signal_weight(asset, t)
+  = market_cap(asset, t)
+    / sum(market_cap(all active Universe members, t))
+</code></pre>
+<p>The calculation must:</p>
+<ol>
+<li>resolve the active Universe and its current category membership;</li>
+<li>require every member to be an Asset of type <code>currency</code>;</li>
+<li>read only <code>market_cap</code> from the configured TimeIndexMetaTable;</li>
+<li>accept only a timestamp containing a complete current-Universe batch;</li>
+<li>require finite, non-negative values and a strictly positive total;</li>
+<li>publish the market-cap observation timestamp unchanged;</li>
+<li>publish one row for every current member, including explicit zero weights;</li>
+<li>include zero-weight rows for Assets present in the previous signal
+   observation but removed from the current Universe, so portfolios can
+   liquidate them; and</li>
+<li>reject incomplete or ambiguous batches rather than silently dropping
+   Assets and renormalizing the remainder.</li>
+</ol>
+<p>The new signal intentionally does not use the existing contributed
+<code>MarketCap</code> calculation because that implementation also requires price,
+volume, ATVR, and trading-frequency inputs. Version one is a pure
+market-cap-proportional signal. Universe selection already owns <code>top_n</code>.</p>
+<h2 id="signal-execution-lifecycle">Signal execution lifecycle</h2>
+<p>Signal execution follows the Alpaca one-configuration/one-Job pattern:</p>
+<ol>
+<li>resolve <code>JOB_RUN_UID -&gt; Job.uid -&gt; Signal Configuration.job_uid</code>;</li>
+<li>reconstruct the configured signal and require its registered
+   <code>SignalMetadataTable</code> row;</li>
+<li>require an active Universe and enabled Universe source;</li>
+<li>execute the ADR 0012 Universe Run service once, producing the current
+   membership and one complete market-cap batch;</li>
+<li>reuse the prepared market-cap plan and exact observation timestamp;</li>
+<li>run <code>BinanceUniverseMarketCapSignal</code> without a second provider request;</li>
+<li>publish a complete canonical signal observation; and</li>
+<li>return the source, Universe, category, canonical market-cap dataset identifier, signal UID,
+   observation timestamp, and row counts.</li>
+</ol>
+<p>A direct Universe Run continues to own only Universe membership and
+market-cap publication. It does not discover or run every downstream signal.
+The Signal Job is the scheduled composition boundary.</p>
+<p>Manual and scheduled Signal JobRuns receive no business arguments. Deleting a
+Signal Configuration deletes its dedicated Job after dependency checks but
+retains previously published canonical signal observations.</p>
+<h2 id="quote-and-valuation-transformation">Quote and valuation transformation</h2>
+<h3 id="separation-of-identities">Separation of identities</h3>
+<p>For a USDT-valued spot portfolio:</p>
+<pre><code class="language-text">Universe member               BTC__BINANCE
+market-cap row                BTC__BINANCE
+signal-weight row             BTC__BINANCE
+portfolio-weight row          BTC__BINANCE
+valuation quote               USDT__BINANCE
+persisted source-price row    BTC/USDT__BINANCE
+</code></pre>
+<p>The portfolio holds the base currency. The quoted spot pair is the observable
+price instrument, not the held Asset.</p>
+<p>Extend and reuse the existing <code>PortfolioValuationResolver</code>; do not create a
+second routing abstraction. The resolver derives:</p>
+<pre><code class="language-text">held base Asset + valuation quote Asset + Binance spot convention
+  -&gt; registered source-price Asset
+</code></pre>
+<p>For example:</p>
+<pre><code class="language-text">BTC__BINANCE + USDT__BINANCE
+  -&gt; BTC/USDT__BINANCE
+</code></pre>
+<p>The resolver reads persisted prices under the spot-pair identifier and aligns
+them to base-currency holdings only inside portfolio calculation.</p>
+<p>This shape is forbidden in market-price storage:</p>
+<pre><code class="language-text">(asset_identifier=BTC__BINANCE, close=&lt;BTC/USDT close&gt;)
+</code></pre>
+<p>It would attach a pair observation to the wrong Asset. It is valid for
+<code>PortfolioWeightsStorage.price_current</code> to retain the aligned USDT price
+beside the held <code>BTC__BINANCE</code> weight because that table is a portfolio
+calculation result, not a market-price table.</p>
+<h3 id="usd-market-caps-and-usdt-valuation">USD market caps and USDT valuation</h3>
+<p>CoinLore market caps are in USD. Version one does not convert them to USDT
+before normalization. A common USD-to-USDT multiplier cancels from
+proportional weights:</p>
+<pre><code class="language-text">(market_cap_usd_i * usd_to_usdt)
+--------------------------------
+sum(market_cap_usd_j * usd_to_usdt)
+
+= market_cap_usd_i / sum(market_cap_usd_j)
+</code></pre>
+<p>The portfolio NAV is nevertheless denominated in USDT because valuation uses
+<code>BASE/USDT</code> prices. If a later signal introduces absolute capitalization
+thresholds, mixed denominations, or non-proportional currency-sensitive
+rules, it must declare an explicit FX dependency. That behavior is outside
+version one.</p>
+<h3 id="quote-asset-as-a-constituent">Quote Asset as a constituent</h3>
+<p>If <code>USDT__BINANCE</code> itself is a Universe member, there is no
+<code>USDT/USDT</code> market. The resolver treats the quote Asset as a unit-valued
+cash holding inside the in-memory valuation frame:</p>
+<pre><code class="language-text">USDT__BINANCE -&gt; 1 USDT
+</code></pre>
+<p>It adds that value only at real valuation-source timestamps produced by other
+eligible pair observations. It must not persist a synthetic USDT market-price
+series or invent timestamps. A portfolio whose positive signal scope contains
+only the quote Asset has no external valuation clock and is rejected in
+version one.</p>
+<h3 id="missing-and-inactive-pairs">Missing and inactive pairs</h3>
+<p>Every non-quote Asset with a positive signal weight must resolve to one active
+direct Binance <code>BASE/QUOTE</code> spot Asset with matching
+<code>BinanceAssetCharacteristics</code>.</p>
+<p>Version one does not:</p>
+<ul>
+<li>silently remove an unpriceable Asset;</li>
+<li>renormalize after a price-route failure;</li>
+<li>invert a <code>QUOTE/BASE</code> pair;</li>
+<li>route through an intermediate currency; or</li>
+<li>substitute a perpetual future.</li>
+</ul>
+<h3 id="currency-and-futures-examples">Currency and futures examples</h3>
+<p>A Top-10 currency portfolio valued in USDT uses the following configuration boundary:</p>
+<pre><code class="language-text">UniverseSource(top_n=10, excluded_currency_symbols=[...])
+  -&gt; AssetUniverse(currency members)
+  -&gt; MarketCap Signal(currency weights)
+  -&gt; Portfolio(valuation_quote_asset_uid=USDT__BINANCE)
+  -&gt; spot price routes such as BTC/USDT__BINANCE
+</code></pre>
+<p>The Universe has no quote currency because market capitalization selects currencies, not markets.
+The portfolio supplies USDT only as the valuation quote.</p>
+<p>A Top-10 USD-M perpetual portfolio may reuse the same Universe and Signal, but needs an explicit
+downstream exposure mapping:</p>
+<pre><code class="language-text">currency weight BTC__BINANCE + exposure=usdm_perpetual + quote=USDT__BINANCE
+  -&gt; held contract BTC/USDT__BINANCE_FUTURES
+</code></pre>
+<p>That mapping is outside version one. The current preferred API must reject or omit that choice
+rather than silently turning currency weights into futures exposure. The legacy category-based
+portfolio workflow remains the available futures path until a dedicated exposure contract is
+designed and implemented.</p>
+<p>Preflight returns the exact missing or inactive pair registrations. Operators
+use the existing Binance asset-registration workflow before a Portfolio Job
+can run.</p>
+<h2 id="portfolio-rebalance-configuration">Portfolio rebalance configuration</h2>
+<p>Add a connector-owned <code>PortfolioRebalanceConfigurationTable</code> matching the
+current Alpaca calculation contract:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>uid</code></td>
+<td>Stable configuration UID</td>
+</tr>
+<tr>
+<td><code>name</code> and <code>description</code></td>
+<td>Human-facing metadata</td>
+</tr>
+<tr>
+<td><code>strategy</code></td>
+<td>Initially <code>calendar_event_signal</code> only</td>
+</tr>
+<tr>
+<td><code>calendar_identifier</code></td>
+<td>Persisted calendar identifier; default <code>CRYPTO_24_7</code></td>
+</tr>
+<tr>
+<td><code>session_label</code></td>
+<td>Persisted session label</td>
+</tr>
+<tr>
+<td><code>rebalance_event</code></td>
+<td><code>market_open</code> or <code>market_close</code></td>
+</tr>
+<tr>
+<td><code>event_offset_seconds</code></td>
+<td>Signed offset from the persisted event</td>
+</tr>
+<tr>
+<td><code>rebalance_cadence</code></td>
+<td><code>every_session</code> or <code>weekly</code></td>
+</tr>
+<tr>
+<td><code>rebalance_weekday</code></td>
+<td>Integer 0 through 6</td>
+</tr>
+<tr>
+<td><code>created_at</code> and <code>updated_at</code></td>
+<td>Audit timestamps</td>
+</tr>
+</tbody>
+</table>
+<p>The default is the persisted <code>CRYPTO_24_7</code> regular-session close, zero
+offset, every session. The Job schedule controls when computation is
+attempted; it never becomes the economic rebalance timestamp.</p>
+<p><code>ImmediateSignal</code>, <code>TimeWeighted</code>, and <code>VolumeParticipation</code> are not
+public choices in version one. The graph uses the released
+<code>CalendarEventSignal</code> and canonical <code>PortfolioRebalance</code>.</p>
+<h2 id="binance-bars-configuration">Binance Bars Configuration</h2>
+<p>Add a connector-owned <code>BinanceBarsConfigurationTable</code> and expose it at
+<code>/v1/market-data/bar-configurations</code>, matching Alpaca's domain-resource
+boundary. A user selects this configuration; no API, CLI, or UI flow accepts a
+bars TimeIndexMetaTable UID.</p>
+<p>Version one supports the existing shared <code>trade_time</code> / <code>1d</code> Binance bars
+profile. The pair <code>(bar_kind, frequency_id)</code> deterministically resolves
+<code>trade_time_bars_storage("1d")</code>, whose registered TimeIndexMetaTable UID is an
+internal execution detail. The Bars Configuration stores <code>uid</code>, <code>name</code>,
+<code>description</code>, <code>enabled</code>, <code>bar_kind</code>, <code>frequency_id</code>, <code>created_at</code>, and
+<code>updated_at</code>; it stores no physical or platform table UID.</p>
+<p>This differs from Alpaca only where provider semantics differ: Binance bars
+storage is a shared multi-asset dataset, while the Portfolio's signal Universe
+plus valuation quote determine which <code>BASE/QUOTE</code> rows are required.</p>
+<h2 id="portfolio-configuration">Portfolio configuration</h2>
+<p>Add a connector-owned
+<code>BinanceMarketCapPortfolioConfigurationTable</code>. One row is one durable
+analytical portfolio definition.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>uid</code></td>
+<td>Stable configuration UID and primary key</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>Human-readable portfolio name</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>Optional analytical description</td>
+</tr>
+<tr>
+<td><code>signal_configuration_uid</code></td>
+<td>FK to <code>BinanceMarketCapSignalConfigurationTable.uid</code>, <code>RESTRICT</code></td>
+</tr>
+<tr>
+<td><code>bars_configuration_uid</code></td>
+<td>FK to <code>BinanceBarsConfigurationTable.uid</code>, <code>RESTRICT</code></td>
+</tr>
+<tr>
+<td><code>rebalance_configuration_uid</code></td>
+<td>FK to <code>PortfolioRebalanceConfigurationTable.uid</code>, <code>RESTRICT</code></td>
+</tr>
+<tr>
+<td><code>valuation_quote_asset_uid</code></td>
+<td>FK to <code>AssetTable.uid</code>, <code>RESTRICT</code></td>
+</tr>
+<tr>
+<td><code>upsample_frequency_id</code></td>
+<td>Initially <code>1d</code></td>
+</tr>
+<tr>
+<td><code>intraday_bar_interpolation_rule</code></td>
+<td>Initially <code>ffill</code></td>
+</tr>
+<tr>
+<td><code>valuation_column</code></td>
+<td>Initially <code>close</code>, but stored explicitly</td>
+</tr>
+<tr>
+<td><code>valuation_maximum_staleness_seconds</code></td>
+<td>Positive bounded as-of tolerance</td>
+</tr>
+<tr>
+<td><code>fail_on_missing_prices</code></td>
+<td>Strict by default</td>
+</tr>
+<tr>
+<td><code>commission_fee</code></td>
+<td>Non-negative turnover fee</td>
+</tr>
+<tr>
+<td><code>portfolio_uid</code></td>
+<td>Nullable unique FK to <code>PortfolioTable.uid</code>, <code>SET NULL</code></td>
+</tr>
+<tr>
+<td><code>job_uid</code></td>
+<td>Nullable unique dedicated Main Sequence Job UID</td>
+</tr>
+<tr>
+<td><code>created_at</code> and <code>updated_at</code></td>
+<td>Audit timestamps</td>
+</tr>
+</tbody>
+</table>
+<p>The selected Bars Configuration resolves its registered shared bars table
+internally. Execution then uses the resolved UID with
+<code>TimeIndexTableRef.from_uid(...)</code>; this UID is never a user input or a field on
+the Portfolio Configuration. Its published cadence must be compatible with the
+interpolation configuration.</p>
+<p>The Portfolio Configuration must not copy:</p>
+<ul>
+<li>Universe UID or category UID already owned by the Signal Configuration;</li>
+<li>provider, <code>top_n</code>, stablecoin policy, or market-cap observations;</li>
+<li>a static base-to-pair mapping;</li>
+<li>signal weights, interpolated prices, portfolio weights, or portfolio values;</li>
+<li>Job schedule, compute, image, deployment, Environment, or JobRun state; or</li>
+<li>an optional published Index identity.</li>
+</ul>
+<p>The valuation quote Asset is a required FK and must resolve to an Asset of type
+<code>currency</code>. Changing it creates a different Portfolio Configuration and
+portfolio identity.</p>
+<h2 id="portfolio-identity">Portfolio identity</h2>
+<p>Materialize one canonical <code>PortfolioTable</code> row with:</p>
+<pre><code class="language-text">unique_identifier =
+  BINANCE_MCAP_PORTFOLIO__&lt;PORTFOLIO_CONFIGURATION_UID_WITHOUT_HYPHENS&gt;
+
+calendar_uid =
+  resolved CRYPTO_24_7 Calendar.uid
+</code></pre>
+<p><code>PortfolioTable.uid</code> is the relational identity used by account target
+allocations. Canonical storage uses
+<code>PortfolioTable.unique_identifier</code> as <code>portfolio_identifier</code>.</p>
+<p>The configuration UID makes portfolios with different signal, quote,
+rebalance, valuation, or fee settings distinct without encoding mutable names
+into identity. Version one does not create a published <code>Index</code> automatically.</p>
+<p>After a successful run, <code>PortfoliosDataNode.run(update_pointers=True)</code>
+updates the canonical signal, weights, and portfolio DataNode pointers. The
+project Portfolio Configuration stores only the resulting <code>portfolio_uid</code>
+relationship.</p>
+<h2 id="portfolio-execution-graph">Portfolio execution graph</h2>
+<p>Portfolio execution requires an already-published signal. It does not run
+CoinLore, Universe materialization, market-cap publication, signal
+publication, or raw Binance bars as hidden side effects.</p>
+<p>The resolved graph is:</p>
+<pre><code class="language-text">configured SignalWeights reference ----------------------+
+                                                           |
+persisted CRYPTO_24_7 Calendar                             |
+  -&gt; PortfolioCalendarEvents                              |
+  -&gt; CalendarEventSignal                                  |
+  -&gt; PortfolioRebalance ----------------------------------+
+                                                           |
+Binance Bars Configuration -&gt; resolved TimeIndexTableRef   |
+  -&gt; persistent InterpolatedPrices                         |
+  -&gt; PortfolioValuationResolver(BASE -&gt; BASE/QUOTE) -------+
+                                                           |
+                                                           v
+                                                   PortfolioWeights
+                                                           |
+                                                           v
+                                                   PortfoliosDataNode
+</code></pre>
+<p>The Portfolio Job explicitly updates:</p>
+<ol>
+<li>persistent interpolation;</li>
+<li>persisted calendar events;</li>
+<li>canonical rebalance state;</li>
+<li>executed portfolio weights; and</li>
+<li>portfolio valuation with <code>update_pointers=True</code>.</li>
+</ol>
+<p>The latest signal at or before each configured calendar event is eligible only
+within <code>maximum_forward_fill_seconds</code>. Valuation uses the latest actual
+source observation within
+<code>valuation_maximum_staleness_seconds</code>. Neither policy creates an economic
+timestamp.</p>
+<p>Portfolio history starts at the first observed market-cap signal. The old
+return-anchored market-cap table is not used to fabricate earlier signal
+history.</p>
+<h2 id="job-ownership">Job ownership</h2>
+<p>Each Signal Configuration and Portfolio Configuration has at most one
+dedicated Main Sequence Job. Each such Job executes exactly one configuration.</p>
+<p>Project configuration rows own calculation intent and only the nullable
+<code>job_uid</code> relationship. The Main Sequence Job is the sole owner of:</p>
+<ul>
+<li>execution path;</li>
+<li>interval or crontab schedule and IANA timezone;</li>
+<li>CPU, memory, GPU, spot, and maximum runtime;</li>
+<li>image and automatic deployment; and</li>
+<li>schedule attachment or pause state.</li>
+</ul>
+<p>JobRun owns status, timestamps, exact image and commit, logs, and failures.
+Create/update API requests may nest <code>job</code> settings for convenience, but
+services write every field only to its authoritative owner. Detail responses
+compose configuration rows with live Job and JobRun reads.</p>
+<p>Manual and scheduled JobRuns carry no Universe, quote, table, or portfolio
+arguments. They resolve the configuration through their Job UID.</p>
+<h2 id="http-api">HTTP API</h2>
+<p>Use the same public resource structure as Alpaca and the shared
+<code>msm.api.http</code> collection, discovery, preflight, operation, and error
+machinery.</p>
+<p>Signal resources:</p>
+<pre><code class="language-text">GET|POST /v1/signal-jobs
+GET       /v1/signal-jobs/discovery
+GET|PATCH|DELETE /v1/signal-jobs/{configuration_uid}
+POST      /v1/signal-jobs/{configuration_uid}/actions/run
+POST      /v1/signal-jobs/{configuration_uid}/actions/pause
+POST      /v1/signal-jobs/{configuration_uid}/actions/resume
+POST      /v1/signal-jobs/{configuration_uid}/actions/reconcile
+GET       /v1/signal-jobs/{configuration_uid}/runs
+GET       /v1/signal-jobs/{configuration_uid}/observations
+</code></pre>
+<p>Rebalance resources:</p>
+<pre><code class="language-text">GET|POST /v1/portfolio-rebalance-configurations
+GET      /v1/portfolio-rebalance-configurations/discovery
+GET|PATCH|DELETE
+         /v1/portfolio-rebalance-configurations/{configuration_uid}
+</code></pre>
+<p>Portfolio resources:</p>
+<pre><code class="language-text">GET|POST /v1/portfolio-configurations
+GET      /v1/portfolio-configurations/discovery
+GET|PATCH|DELETE /v1/portfolio-configurations/{configuration_uid}
+POST      /v1/portfolio-configurations/{configuration_uid}/actions/preflight
+POST      /v1/portfolio-configurations/{configuration_uid}/actions/run
+GET       /v1/portfolio-configurations/{configuration_uid}/runs
+</code></pre>
+<p>Operation resources:</p>
+<pre><code class="language-text">GET       /v1/operations/job-runs/{job_run_uid}
+</code></pre>
+<p>Run actions return this owned status URL so clients can observe terminal
+state, logs, image, commit, and sanitized failure details without relying on
+raw platform JobRun access.</p>
+<p>Preflight is read-only. It resolves the Signal Configuration, active Universe,
+quote Asset, required direct spot pairs, bars table contract and coverage,
+interpolation storage, Calendar, and latest signal observations. It returns
+all blockers in one response and performs set-based reads.</p>
+<p>Portfolio detail composes:</p>
+<ul>
+<li>Signal Configuration and resolved signal UID;</li>
+<li>Universe and current member count;</li>
+<li>quote Asset and resolved pair routes;</li>
+<li>bars and interpolated-price table identities;</li>
+<li>Rebalance Configuration;</li>
+<li>live Job settings and recent JobRuns;</li>
+<li>canonical Portfolio and Calendar identity; and</li>
+<li>bounded portfolio history and transparent performance statistics.</li>
+</ul>
+<p>The API does not run producer logic inside read handlers.</p>
+<h2 id="cli">CLI</h2>
+<p>Provide API-equivalent commands:</p>
+<pre><code class="language-text">binance-connectors signal-job list|get|create|update|delete
+binance-connectors signal-job run|pause|resume|reconcile
+binance-connectors signal-job runs|observations
+
+binance-connectors portfolio-rebalance list|get|create|update|delete
+
+binance-connectors portfolio list|get|create|update|delete
+binance-connectors portfolio preflight &lt;CONFIGURATION_UID&gt;
+binance-connectors portfolio run &lt;CONFIGURATION_UID&gt;
+binance-connectors portfolio runs &lt;CONFIGURATION_UID&gt;
+
+binance-connectors portfolio prepare-interpolated-prices
+binance-connectors portfolio prepare-interpolated-prices --check-only
+</code></pre>
+<p>Commands emit machine-readable JSON when requested. Mutation commands make
+their side effects explicit. The interpolation preparation command remains a
+migration/operator workflow; normal Portfolio Jobs never create schema.</p>
+<h2 id="migration-plan">Migration plan</h2>
+<p>After ADR 0012 is implemented, add these project models to the existing
+migration provider in dependency order:</p>
+<ol>
+<li><code>BinanceMarketCapSignalConfigurationTable</code>;</li>
+<li><code>PortfolioRebalanceConfigurationTable</code>; and</li>
+<li><code>BinanceMarketCapPortfolioConfigurationTable</code>.</li>
+</ol>
+<p>Register dependencies on <code>AssetUniverseTable</code>, <code>AssetTable</code>, and
+<code>PortfolioTable</code> in the provider metadata. Add scopes for
+<code>portfolio-configurations</code> and the existing aggregate <code>all</code> scope.</p>
+<p>Generate the next revision only after confirming the actual provider head.
+Do not hard-code a revision number based on the proposed ADR sequence.</p>
+<p>The migration creates only connector-owned configuration tables, indexes,
+checks, and foreign keys. Canonical <code>ms-markets</code> portfolio tables remain
+package-owned. Dynamic <code>InterpolatedPrices</code> tables continue through the
+existing migration-first preparation helper.</p>
+<p>No legacy category-based configuration is auto-converted because it has no
+durable source row from which to recover a Universe UID. Existing portfolio
+rows and historical tables remain untouched.</p>
+<h2 id="implementation-plan">Implementation plan</h2>
+<h3 id="phase-1-durable-configurations">Phase 1: durable configurations</h3>
+<ol>
+<li>Add the Signal, Rebalance, and Portfolio Configuration models and row
+   services.</li>
+<li>Add their migration provider metadata and revision.</li>
+<li>Implement relational reference validation and set-based list/detail reads.</li>
+<li>Implement Job linkage without copying Job-owned operational state.</li>
+</ol>
+<h3 id="phase-2-universe-backed-market-cap-signal">Phase 2: Universe-backed market-cap signal</h3>
+<ol>
+<li>Implement <code>BinanceUniverseMarketCapSignal</code> on canonical
+   <code>SignalWeightsStorage</code>.</li>
+<li>Bind its explicit <code>BinanceMarketCapTS</code> dependency.</li>
+<li>Implement complete-batch validation, proportional normalization, signal
+   progress, and removed-member zero weights.</li>
+<li>Compose Universe Run and signal publication in the Signal Job without
+   duplicate CoinLore extraction.</li>
+<li>Add bounded observation reads keyed by the resolved signal UID.</li>
+</ol>
+<h3 id="phase-3-quote-aware-valuation">Phase 3: quote-aware valuation</h3>
+<ol>
+<li>Extend the existing <code>PortfolioValuationResolver</code> to resolve
+   base-currency holdings to direct <code>BASE/QUOTE</code> Binance spot Assets.</li>
+<li>Add the quote-Asset unit-value branch without persisting synthetic market
+   prices.</li>
+<li>Add strict preflight for Asset types, characteristics, pair activity, bar
+   coverage, and interpolation compatibility.</li>
+<li>Keep source bars keyed by pair Asset and calculated portfolio weights keyed
+   by base-currency Asset.</li>
+</ol>
+<h3 id="phase-4-canonical-portfolio-graph">Phase 4: canonical portfolio graph</h3>
+<ol>
+<li>Resolve existing signal observations and a registered bars
+   <code>TimeIndexTableRef</code>.</li>
+<li>Build persistent <code>InterpolatedPrices</code>.</li>
+<li>Use persisted <code>PortfolioCalendarEvents</code>, <code>CalendarEventSignal</code>,
+   <code>PortfolioRebalance</code>, <code>PortfolioWeights</code>, and
+   <code>PortfoliosDataNode</code> from <code>ms-markets</code> 1.0.14.</li>
+<li>Upsert <code>PortfolioTable</code> from Portfolio Configuration identity.</li>
+<li>Run each non-producer stage explicitly and update canonical pointers.</li>
+</ol>
+<h3 id="phase-5-api-cli-and-jobs">Phase 5: API, CLI, and Jobs</h3>
+<ol>
+<li>Add Alpaca-compatible collections, discovery, detail, lifecycle, run, and
+   observation/history endpoints.</li>
+<li>Add equivalent CLI commands and JSON output.</li>
+<li>Add dedicated no-business-argument Signal and Portfolio Job entrypoints.</li>
+<li>Compose live Job state into API responses without persisting duplicates.</li>
+</ol>
+<h3 id="phase-6-compatibility-migration">Phase 6: compatibility migration</h3>
+<ol>
+<li>Keep the current category-based command available under a clearly marked
+   legacy path.</li>
+<li>Direct new workflows to Universe UID and durable configuration resources.</li>
+<li>Route all new signal workflows through the one canonical market-cap table;
+   never register a second observed-market-cap table.</li>
+<li>Remove the legacy category-based producer only in a later accepted ADR
+   after callers and stored workflows have migrated.</li>
+</ol>
+<h2 id="test-plan">Test plan</h2>
+<p>Unit and contract tests must prove:</p>
+<ul>
+<li>one Signal Configuration per Universe and one dedicated Job per
+  configuration;</li>
+<li>no Job schedule or compute fields exist in project configuration tables;</li>
+<li>the signal declares the exact market-cap TimeIndex dependency;</li>
+<li>Signal Metadata is registered before canonical signal weights are
+  published;</li>
+<li>the connector configuration derives rather than persists a duplicate
+  <code>signal_uid</code>;</li>
+<li>signal identity changes when semantic source or validity configuration
+  changes, but not when name or Job changes;</li>
+<li>pure market-cap weights sum to one for a valid complete batch;</li>
+<li>missing members, invalid values, duplicate coordinates, and zero totals
+  fail;</li>
+<li>removed Universe members receive explicit zero weights;</li>
+<li>market-cap timestamps pass unchanged into signal observations;</li>
+<li>USD-to-USDT conversion is not applied to proportional signal weights;</li>
+<li><code>BTC__BINANCE</code> resolves to <code>BTC/USDT__BINANCE</code> for USDT valuation;</li>
+<li>source prices remain persisted under pair Assets;</li>
+<li>signal and portfolio weights remain keyed by base-currency Assets;</li>
+<li>the quote Asset receives unit value only in memory at real source
+  timestamps;</li>
+<li>missing, inactive, inverse-only, or cross-only pair routes block execution;</li>
+<li>CalendarEventSignal uses persisted <code>CRYPTO_24_7</code> events;</li>
+<li>stale signals and stale valuations obey separate bounds;</li>
+<li>the Portfolio Job does not run CoinLore, Universe Run, the signal producer,
+  or raw bars;</li>
+<li>portfolio progress is scoped by
+  <code>PortfolioTable.unique_identifier</code>;</li>
+<li><code>update_pointers=True</code> links the canonical DataNodes; and</li>
+<li>existing category-based portfolio tests remain green during transition.</li>
+</ul>
+<h2 id="implementation-status">Implementation status</h2>
+<p>Implemented in revision <code>0007</code> with connector-owned Signal, Rebalance, and Portfolio Configuration MetaTables; canonical <code>SignalWeightsStorage</code>, rebalance, weights, and portfolio DataNodes remain owned by <code>ms-markets</code>. The FastAPI and CLI surfaces, dedicated argument-free Job entrypoints, read-only preflight, direct base-to-quote valuation resolver, persistent interpolation preparation, and <code>--check-only</code> verification path are present.</p>
+<p>Local acceptance verified migration head <code>0007</code>, active runtime attachment for all three configuration MetaTables, API route construction, signal identity and dependency behavior, and automated tests. No live Signal or Portfolio Configuration, scheduled Job, provider extraction, portfolio history, image, ResourceRelease, or deployment was provisioned as part of implementation; the data-producing acceptance checks below remain operator-run checks.</p>
+<h2 id="live-acceptance-criteria">Live acceptance criteria</h2>
+<p>The implementation is complete only when:</p>
+<ol>
+<li>all new connector MetaTables migrate and attach normally;</li>
+<li>a Signal Configuration can be created for an active market-cap Universe;</li>
+<li>the Signal Configuration resolves to a registered canonical Signal
+   Metadata row before weights are published;</li>
+<li>a Signal Job performs one CoinLore extraction, refreshes the Universe,
+   publishes one complete market-cap batch, and publishes one proportional
+   signal observation at the same timestamp;</li>
+<li>signal observations are stored in canonical
+   <code>SignalWeightsStorage</code> under base-currency identifiers;</li>
+<li>a Portfolio Configuration can select that signal, registered Binance bars,
+   a Rebalance Configuration, and <code>USDT__BINANCE</code>;</li>
+<li>preflight resolves every required <code>BASE/USDT</code> Asset or returns explicit
+   blockers without writes;</li>
+<li>a Portfolio Job produces canonical rebalance state, base-currency
+   portfolio weights, and USDT-valued portfolio history;</li>
+<li>persisted market prices remain keyed by <code>BASE/USDT</code> Assets;</li>
+<li>a second run with no new signal, calendar event, or valuation observation
+   produces an empty incremental update;</li>
+<li>changing the quote Asset creates a distinct portfolio identity while
+    retaining the same signal UID; and</li>
+<li>API and CLI lifecycle behavior matches the Alpaca resource structure.</li>
+</ol>
+<h2 id="consequences">Consequences</h2>
+<p>Positive consequences:</p>
+<ul>
+<li>Binance and Alpaca share the same user-facing portfolio lifecycle.</li>
+<li>Universe selection, market-cap production, signal generation, execution,
+  valuation, and scheduling each have one owner.</li>
+<li>One market-cap signal can serve multiple valuation quotes.</li>
+<li>The observed market-cap table remains narrow and provider-neutral.</li>
+<li>The implementation reuses canonical <code>ms-markets</code> signal and portfolio
+  storage and execution stages.</li>
+<li>Existing Binance registration, bars, interpolation, calendar, and valuation
+  routing code is extended rather than recreated.</li>
+</ul>
+<p>Costs and trade-offs:</p>
+<ul>
+<li>three connector configuration MetaTables and two dedicated Job workflows
+  are added;</li>
+<li>quote routing needs strict pair availability and bar-coverage preflight;</li>
+<li>changing Universe membership requires explicit zero-weight liquidation rows;</li>
+<li>first history begins with observed market-cap data rather than reconstructed
+  history; and</li>
+<li>direct-pair-only valuation limits version one but avoids hidden FX policy.</li>
+</ul>
+<h2 id="not-claimed-by-this-adr">Not claimed by this ADR</h2>
+<ul>
+<li>No automatic provisioning or execution of a production Signal or Portfolio Configuration.</li>
+<li>No upstreaming of Universe resources into <code>ms-markets</code>.</li>
+<li>No new generic portfolio engine or canonical storage tables.</li>
+<li>No price, volume, or liquidity filters in the version-one market-cap signal.</li>
+<li>No inverse-pair, cross-currency, or perpetual-futures valuation.</li>
+<li>No automatic registration of missing spot pairs during a read or Portfolio
+  Job.</li>
+<li>No synthetic historical market-cap or signal backfill.</li>
+<li>No destructive migration of the existing market-cap portfolio path.</li>
+<li>No production schedule, image, release, or deployment.</li>
+</ul></div>
+            </div>
+        </div>
+
+        <footer class="col-md-12">
+            <hr>
+            <p>Documentation built with <a href="https://www.mkdocs.org/">MkDocs</a>.</p>
+        </footer>
+        <script src="../../js/bootstrap.bundle.min.js"></script>
+        <script>
+            var base_url = "../..",
+                shortcuts = {"help": 191, "next": 78, "previous": 80, "search": 83};
+        </script>
+        <script src="../../js/base.js"></script>
+        <script src="../../search/main.js"></script>
+
+        <div class="modal" id="mkdocs_search_modal" tabindex="-1" role="dialog" aria-labelledby="searchModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title" id="searchModalLabel">Search</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p>From here you can search these documents. Enter your search terms below.</p>
+                <form>
+                    <div class="form-group">
+                        <input type="search" class="form-control" placeholder="Search..." id="mkdocs-search-query" title="Type search term here">
+                    </div>
+                </form>
+                <div id="mkdocs-search-results" data-no-results-text="No results found"></div>
+            </div>
+            <div class="modal-footer">
+            </div>
+        </div>
+    </div>
+</div><div class="modal" id="mkdocs_keyboard_modal" tabindex="-1" role="dialog" aria-labelledby="keyboardModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title" id="keyboardModalLabel">Keyboard Shortcuts</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th style="width: 20%;">Keys</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="help shortcut"><kbd>?</kbd></td>
+                    <td>Open this help</td>
+                  </tr>
+                  <tr>
+                    <td class="next shortcut"><kbd>n</kbd></td>
+                    <td>Next page</td>
+                  </tr>
+                  <tr>
+                    <td class="prev shortcut"><kbd>p</kbd></td>
+                    <td>Previous page</td>
+                  </tr>
+                  <tr>
+                    <td class="search shortcut"><kbd>s</kbd></td>
+                    <td>Search</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="modal-footer">
+            </div>
+        </div>
+    </div>
+</div>
+
+    </body>
+</html>

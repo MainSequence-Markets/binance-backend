@@ -8,6 +8,7 @@ the optional one-to-one ``job_uid`` relationship.
 from __future__ import annotations
 
 import datetime as dt
+import math
 import uuid
 from collections.abc import Sequence
 from typing import Any, ClassVar, Literal
@@ -42,11 +43,16 @@ WeightingMethod = Literal["market_cap"]
 RebalanceStrategy = Literal["calendar_event_signal"]
 RebalanceEvent = Literal["market_open", "market_close"]
 RebalanceCadence = Literal["every_session", "weekly"]
+PortfolioExposureType = Literal["spot_currency", "usdm_perpetual"]
 
 WEIGHTING_METHODS: tuple[WeightingMethod, ...] = ("market_cap",)
 REBALANCE_STRATEGIES: tuple[RebalanceStrategy, ...] = ("calendar_event_signal",)
 REBALANCE_EVENTS: tuple[RebalanceEvent, ...] = ("market_open", "market_close")
 REBALANCE_CADENCES: tuple[RebalanceCadence, ...] = ("every_session", "weekly")
+PORTFOLIO_EXPOSURE_TYPES: tuple[PortfolioExposureType, ...] = (
+    "spot_currency",
+    "usdm_perpetual",
+)
 DEFAULT_MAXIMUM_FORWARD_FILL_SECONDS = 172_800
 DEFAULT_VALUATION_MAXIMUM_STALENESS_SECONDS = 86_400
 DEFAULT_PORTFOLIO_CALENDAR_IDENTIFIER = "CRYPTO_24_7"
@@ -58,6 +64,8 @@ _PORTFOLIO_SEMANTIC_FIELDS = frozenset(
         "bars_configuration_uid",
         "rebalance_configuration_uid",
         "valuation_quote_asset_uid",
+        "exposure_type",
+        "initial_nav",
         "upsample_frequency_id",
         "intraday_bar_interpolation_rule",
         "valuation_column",
@@ -281,8 +289,9 @@ class BinanceMarketCapPortfolioConfigurationTable(
     __metatable_description__ = (
         "Durable Binance market-cap portfolio definitions composed from a canonical signal, "
         "one reusable Binance bars configuration, a persisted-calendar rebalance policy, and "
-        "a currency valuation quote. Operational Job settings remain on the linked Main "
-        "Sequence Job."
+        "a currency valuation quote. Exposure is either direct currency holdings or mapped "
+        "linear Binance USD-M perpetual Futures. Operational Job settings remain on the "
+        "linked Main Sequence Job."
     )
     __table_args__ = markets_table_args(
         "BinanceMarketCapPortfolioConfiguration",
@@ -293,6 +302,18 @@ class BinanceMarketCapPortfolioConfigurationTable(
             "valuation_maximum_staleness_seconds > 0", name="positive_valuation_staleness"
         ),
         CheckConstraint("commission_fee >= 0", name="nonnegative_commission_fee"),
+        CheckConstraint(
+            "exposure_type in ('spot_currency', 'usdm_perpetual')",
+            name="supported_exposure_type",
+        ),
+        CheckConstraint(
+            "initial_nav is null or initial_nav > 0",
+            name="positive_initial_nav",
+        ),
+        CheckConstraint(
+            "exposure_type != 'usdm_perpetual' or initial_nav is not null",
+            name="futures_initial_nav_required",
+        ),
         Index(None, "name"),
         Index(None, "signal_configuration_uid"),
         Index(None, "bars_configuration_uid"),
@@ -353,6 +374,23 @@ class BinanceMarketCapPortfolioConfigurationTable(
         ForeignKey(f"{AssetTable.__table__.fullname}.uid", ondelete="RESTRICT"),
         nullable=False,
         info=_info("Valuation Quote", "Currency Asset used to denominate portfolio valuation."),
+    )
+    exposure_type: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="spot_currency",
+        info=_info(
+            "Exposure Type",
+            "Direct currency holdings or mapped linear Binance USD-M perpetual Futures.",
+        ),
+    )
+    initial_nav: Mapped[float | None] = mapped_column(
+        Float,
+        nullable=True,
+        info=_info(
+            "Initial NAV",
+            "Strictly positive opening valuation-currency cash for position-aware portfolios.",
+        ),
     )
     upsample_frequency_id: Mapped[str] = mapped_column(
         String(16),
@@ -486,6 +524,8 @@ class BinanceMarketCapPortfolioConfiguration(MarketsMetaTableRow):
     bars_configuration_uid: uuid.UUID
     rebalance_configuration_uid: uuid.UUID
     valuation_quote_asset_uid: uuid.UUID
+    exposure_type: PortfolioExposureType
+    initial_nav: float | None
     upsample_frequency_id: str
     intraday_bar_interpolation_rule: str
     valuation_column: str
@@ -560,6 +600,28 @@ def normalize_rebalance_cadence(value: str) -> RebalanceCadence:
     if normalized not in REBALANCE_CADENCES:
         raise ValueError("rebalance_cadence must be every_session or weekly.")
     return normalized  # type: ignore[return-value]
+
+
+def normalize_portfolio_exposure_type(value: str) -> PortfolioExposureType:
+    normalized = str(value or "").strip().lower()
+    if normalized not in PORTFOLIO_EXPOSURE_TYPES:
+        raise ValueError("exposure_type must be spot_currency or usdm_perpetual.")
+    return normalized  # type: ignore[return-value]
+
+
+def normalize_initial_nav(
+    value: float | None,
+    *,
+    exposure_type: PortfolioExposureType,
+) -> float | None:
+    if value is None:
+        if exposure_type == "usdm_perpetual":
+            raise ValueError("initial_nav is required for usdm_perpetual portfolios.")
+        return None
+    normalized = float(value)
+    if not math.isfinite(normalized) or normalized <= 0:
+        raise ValueError("initial_nav must be finite and strictly positive.")
+    return normalized
 
 
 def _phase_one(value: str, *, label: str, expected: str, maximum: int) -> str:
@@ -911,6 +973,8 @@ def create_portfolio_configuration(
     rebalance_configuration_uid: uuid.UUID | str,
     valuation_quote_asset_uid: uuid.UUID | str,
     description: str | None = None,
+    exposure_type: str = "spot_currency",
+    initial_nav: float | None = None,
     upsample_frequency_id: str = "1d",
     intraday_bar_interpolation_rule: str = "ffill",
     valuation_column: str = "close",
@@ -923,6 +987,11 @@ def create_portfolio_configuration(
     bars_uid = uuid.UUID(str(bars_configuration_uid))
     rebalance_uid = uuid.UUID(str(rebalance_configuration_uid))
     quote_uid = uuid.UUID(str(valuation_quote_asset_uid))
+    normalized_exposure_type = normalize_portfolio_exposure_type(exposure_type)
+    normalized_initial_nav = normalize_initial_nav(
+        initial_nav,
+        exposure_type=normalized_exposure_type,
+    )
     if float(commission_fee) < 0:
         raise ValueError("commission_fee must be non-negative.")
     _start_runtime()
@@ -943,6 +1012,8 @@ def create_portfolio_configuration(
             "bars_configuration_uid": bars_uid,
             "rebalance_configuration_uid": rebalance_uid,
             "valuation_quote_asset_uid": quote_uid,
+            "exposure_type": normalized_exposure_type,
+            "initial_nav": normalized_initial_nav,
             "upsample_frequency_id": _phase_one(
                 upsample_frequency_id, label="upsample_frequency_id", expected="1d", maximum=16
             ),
@@ -1029,6 +1100,11 @@ def update_portfolio_configuration(
         "rebalance_configuration_uid": uuid.UUID(str(merged["rebalance_configuration_uid"])),
         "valuation_quote_asset_uid": uuid.UUID(str(merged["valuation_quote_asset_uid"])),
     }
+    exposure_type = normalize_portfolio_exposure_type(merged["exposure_type"])
+    initial_nav = normalize_initial_nav(
+        merged.get("initial_nav"),
+        exposure_type=exposure_type,
+    )
     _start_runtime()
     validate_portfolio_references(**references)
     values: dict[str, Any] = {"updated_at": utc_now()}
@@ -1043,6 +1119,10 @@ def update_portfolio_configuration(
             values[key] = _phase_one(value, label=key, expected="1d", maximum=16)
         elif key == "intraday_bar_interpolation_rule" and value is not None:
             values[key] = _phase_one(value, label=key, expected="ffill", maximum=16)
+        elif key == "exposure_type" and value is not None:
+            values[key] = exposure_type
+        elif key == "initial_nav":
+            values[key] = initial_nav
         elif key == "valuation_column" and value is not None:
             values[key] = _nonempty(value, label=key, maximum=64)
         elif key == "valuation_maximum_staleness_seconds" and value is not None:
@@ -1180,6 +1260,8 @@ def project_portfolio_configuration_models() -> list[type[MarketsBase]]:
 
 __all__ = [
     "BinanceMarketCapPortfolioConfiguration",
+    "PORTFOLIO_EXPOSURE_TYPES",
+    "PortfolioExposureType",
     "BinanceMarketCapPortfolioConfigurationTable",
     "BinanceMarketCapSignalConfiguration",
     "BinanceMarketCapSignalConfigurationTable",
@@ -1203,6 +1285,8 @@ __all__ = [
     "list_portfolio_configurations",
     "list_rebalance_configurations",
     "list_signal_configurations",
+    "normalize_initial_nav",
+    "normalize_portfolio_exposure_type",
     "normalize_rebalance_cadence",
     "normalize_rebalance_event",
     "normalize_rebalance_strategy",

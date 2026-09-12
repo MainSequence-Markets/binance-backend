@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+    <head>
+        <meta charset="utf-8">
+        <meta http-equiv="X-UA-Compatible" content="IE=edge">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        
+        
+        
+        <link rel="shortcut icon" href="../../img/favicon.ico">
+        <title>Market-Cap Portfolios From Asset Categories - Binance Connectors</title>
+        <link href="../../css/bootstrap.min.css" rel="stylesheet">
+        <link href="../../css/fontawesome.min.css" rel="stylesheet">
+        <link href="../../css/brands.min.css" rel="stylesheet">
+        <link href="../../css/solid.min.css" rel="stylesheet">
+        <link href="../../css/v4-font-face.min.css" rel="stylesheet">
+        <link href="../../css/base.css" rel="stylesheet">
+        <link id="hljs-light" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github.min.css" >
+        <link id="hljs-dark" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/styles/github-dark.min.css" disabled>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.8.0/highlight.min.js"></script>
+        <script>hljs.highlightAll();</script> 
+    </head>
+
+    <body>
+        <div class="navbar fixed-top navbar-expand-lg navbar-dark bg-primary">
+            <div class="container">
+                <a class="navbar-brand" href="../..">Binance Connectors</a>
+                <!-- Expander button -->
+                <button type="button" class="navbar-toggler" data-bs-toggle="collapse" data-bs-target="#navbar-collapse" aria-controls="navbar-collapse" aria-expanded="false" aria-label="Toggle navigation">
+                    <span class="navbar-toggler-icon"></span>
+                </button>
+
+                <!-- Expanded navigation -->
+                <div id="navbar-collapse" class="navbar-collapse collapse">
+                        <!-- Main navigation -->
+                        <ul class="nav navbar-nav">
+                            <li class="nav-item">
+                                <a href="../.." class="nav-link">Home</a>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Project</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../project/structure/" class="dropdown-item">Project Structure</a>
+</li>
+                                    
+<li>
+    <a href="../../project/settings/" class="dropdown-item">Settings</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Assets</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../assets/registration/" class="dropdown-item">Asset Registration</a>
+</li>
+                                    
+<li>
+    <a href="../../assets/markets/" class="dropdown-item">Markets</a>
+</li>
+                                    
+<li>
+    <a href="../../assets/instruments/" class="dropdown-item">Instruments</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../accounts/" class="nav-link">Accounts</a>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../api/" class="nav-link">Capability API</a>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">DataNodes</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../data_nodes/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../data_nodes/perpetual-funding/" class="dropdown-item">USD-M Perpetual Funding</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../universes/" class="nav-link">Market-Cap Universes</a>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Portfolios</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../portfolios/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../portfolios/binance_account_valuation_resolver/" class="dropdown-item">Account Valuation Resolver</a>
+</li>
+                                    
+<li>
+    <a href="../../portfolios/market_cap_interpolated_prices_graph/" class="dropdown-item">Market-Cap Interpolated Prices Graph</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Operations</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../operations/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../operations/cli/" class="dropdown-item">CLI Reference</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Implementation Tasks</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../../implementation_tasks/" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../../implementation_tasks/adr-0009-portfolio-quote-valuation-asset-configuration/" class="dropdown-item">Portfolio Quote Valuation Asset Configuration</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item dropdown">
+                                <a href="#" class="nav-link dropdown-toggle active" aria-current="page" role="button" data-bs-toggle="dropdown"  aria-expanded="false">Architecture Decisions</a>
+                                <ul class="dropdown-menu">
+                                    
+<li>
+    <a href="../" class="dropdown-item">Overview</a>
+</li>
+                                    
+<li>
+    <a href="../0001-binance-asset-characteristics-simple-table/" class="dropdown-item">Binance Asset Characteristics SimpleTable</a>
+</li>
+                                    
+<li>
+    <a href="../0002-migrate-binance-spot-registration-to-ms-markets-currencyspot/" class="dropdown-item">Binance Spot Registration To ms-markets CurrencySpot</a>
+</li>
+                                    
+<li>
+    <a href="../0003-migrate-binance-spot-datanodes-to-binanceassetcharacteristics/" class="dropdown-item">Binance Spot DataNodes To Asset Characteristics</a>
+</li>
+                                    
+<li>
+    <a href="../0004-migrate-binance-futures-registration-to-ms-markets-future/" class="dropdown-item">Binance Futures Registration To ms-markets Future</a>
+</li>
+                                    
+<li>
+    <a href="../0005-migrate-binance-bar-datanodes-to-storage-first-metatables/" class="dropdown-item">Binance Bar DataNodes To Storage-First MetaTables</a>
+</li>
+                                    
+<li>
+    <a href="../0006-adopt-sdk-managed-metatable-migration-provider/" class="dropdown-item">SDK-Managed MetaTable Migration Provider</a>
+</li>
+                                    
+<li>
+    <a href="../0007-binance-account-registration-and-holdings/" class="dropdown-item">Binance Account Registration And Holdings</a>
+</li>
+                                    
+<li>
+    <a href="./" class="dropdown-item active" aria-current="page">Market-Cap Portfolios From Asset Categories</a>
+</li>
+                                    
+<li>
+    <a href="../0009-portfolio-quote-valuation-asset-configuration/" class="dropdown-item">Portfolio Quote Valuation Asset Configuration</a>
+</li>
+                                    
+<li>
+    <a href="../0010-ms-markets-1-0-13-and-capability-api/" class="dropdown-item">ms-markets 1.0.13 And Capability API</a>
+</li>
+                                    
+<li>
+    <a href="../0011-consume-ms-markets-http-toolkit/" class="dropdown-item">Consume The ms-markets HTTP Toolkit</a>
+</li>
+                                    
+<li>
+    <a href="../0012-universe-configured-base-currency-market-cap/" class="dropdown-item">Universe-Configured Base-Currency Market-Cap Observations</a>
+</li>
+                                    
+<li>
+    <a href="../0013-universe-backed-market-cap-portfolios/" class="dropdown-item">Universe-Backed Market-Cap Portfolios</a>
+</li>
+                                    
+<li>
+    <a href="../0014-binance-perpetual-funding-portfolio-accounting/" class="dropdown-item">Binance Perpetual Funding In Portfolio Accounting</a>
+</li>
+                                </ul>
+                            </li>
+                            <li class="nav-item">
+                                <a href="../../SUMMARY/" class="nav-link">Documentation Summary</a>
+                            </li>
+                        </ul>
+
+                    <ul class="nav navbar-nav ms-md-auto">
+                        <li class="nav-item">
+                            <a href="#" class="nav-link" data-bs-toggle="modal" data-bs-target="#mkdocs_search_modal">
+                                <i class="fa fa-search"></i> Search
+                            </a>
+                        </li>
+                            <li class="nav-item">
+                                <a rel="prev" href="../0007-binance-account-registration-and-holdings/" class="nav-link">
+                                    <i class="fa fa-arrow-left"></i> Previous
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a rel="next" href="../0009-portfolio-quote-valuation-asset-configuration/" class="nav-link">
+                                    Next <i class="fa fa-arrow-right"></i>
+                                </a>
+                            </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="container">
+            <div class="row">
+                    <div class="col-md-3"><div class="navbar-expand-md bs-sidebar hidden-print affix" role="complementary">
+    <div class="navbar-header">
+        <button type="button" class="navbar-toggler collapsed" data-bs-toggle="collapse" data-bs-target="#toc-collapse" title="Table of Contents">
+            <span class="fa fa-angle-down"></span>
+        </button>
+    </div>
+
+    
+    <div id="toc-collapse" class="navbar-collapse collapse card bg-body-tertiary">
+        <ul class="nav flex-column">
+            
+            <li class="nav-item" data-bs-level="1"><a href="#adr-0008-market-cap-portfolios-from-binance-asset-categories" class="nav-link">ADR 0008: Market-Cap Portfolios From Binance Asset Categories</a>
+              <ul class="nav flex-column">
+            <li class="nav-item" data-bs-level="2"><a href="#context" class="nav-link">Context</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#decision" class="nav-link">Decision</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#architecture" class="nav-link">Architecture</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#historical-market-cap-return-anchored-estimate" class="nav-link">Historical market cap (return-anchored estimate)</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#components" class="nav-link">Components</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#data-flow" class="nav-link">Data flow</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#integration-decisions-to-settle-during-implementation" class="nav-link">Integration decisions to settle during implementation</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#proposed-module-layout" class="nav-link">Proposed module layout</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#reused-ms-markets-api-do-not-reimplement" class="nav-link">Reused ms-markets API (do not reimplement)</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#implementation-tasks" class="nav-link">Implementation Tasks</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#open-questions" class="nav-link">Open questions</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#consequences" class="nav-link">Consequences</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#validation-plan" class="nav-link">Validation Plan</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+              </ul>
+            </li>
+        </ul>
+    </div>
+</div></div>
+                    <div class="col-md-9" role="main">
+
+<h1 id="adr-0008-market-cap-portfolios-from-binance-asset-categories">ADR 0008: Market-Cap Portfolios From Binance Asset Categories</h1>
+<p>Status: Proposed</p>
+<p>Implementation note: the portfolio execution contract in this record is superseded by
+<a href="../0010-ms-markets-1-0-13-and-capability-api/">ADR 0010</a>. The market-cap domain decision remains
+useful historical context.</p>
+<p>Date: 2026-06-07</p>
+<h2 id="context">Context</h2>
+<p>The project can already (a) build <strong>market-cap asset categories</strong> from Binance assets and (b) publish
+<strong>OHLC bar DataNodes</strong> (prices) for those assets. It has <strong>no portfolio layer</strong> — nothing turns a
+category + prices into a weighted, rebalanced portfolio with a NAV/return series.</p>
+<p>What already exists in this project:</p>
+<ul>
+<li><strong>Universe</strong> — <code>src/market_universe.py</code> builds and syncs the market-cap <code>AssetCategory</code>
+  (<code>build_top_market_cap_asset_category_unique_identifier()</code>,
+  <code>sync_top_market_cap_spot_asset_category()</code>), named
+  <code>BINANCE__TOP_&lt;N&gt;_MCAP</code> (e.g. <code>BINANCE__TOP_100_MCAP</code>). The category holds <strong>ranked base
+  market-cap asset UIDs</strong> such as <code>BTC__BINANCE</code> via
+  <code>msm.api.assets.AssetCategory.replace_memberships()</code>. It does not encode spot/futures or quote.</li>
+<li><strong>Market-cap facts</strong> — <code>src/extractors/market_cap.py</code> → <code>MarketCapEntry(rank, symbol, price_usd,
+  circulating_supply, market_cap_usd, …)</code>, from the Binance products API, cached
+  (<code>get_market_cap_entries()</code>). This is a <strong>current snapshot</strong>, not a historical series.</li>
+<li><strong>Prices</strong> — <code>src/data_nodes/binance_bars.py</code> (<code>BinanceTradeTimeBarsNode</code>) + per-frequency storage
+  <code>binance_&lt;freq&gt;_trade_bars</code> / <code>binance_&lt;freq&gt;_kline_bars</code>
+  (<code>src/data_nodes/binance_bars_storage.py</code>), keyed <code>(time_index, asset_identifier)</code> with
+  <code>open/high/low/close/volume</code>. Bars can run for a whole category.</li>
+<li><strong>Asset identity</strong> — market-cap category members are base assets (<code>BASE__BINANCE</code>). Source price
+  assets are derived later from the base asset plus the requested quote (<code>BASE/QUOTE__BINANCE</code>).</li>
+</ul>
+<p>What ms-markets already provides (installed here: <code>msm</code>, <code>msm_portfolios</code>, <code>msm_pricing</code>) — the intent
+is to <strong>reuse this 100%, not reimplement weighting/backtesting</strong>:</p>
+<ul>
+<li><strong>Built-in market-cap signal</strong> — <code>msm_portfolios.contrib.signals.market_cap.MarketCap</code>
+  (+ <code>MarketCapConfig</code>), a <code>SignalWeights</code> DataNode that reads a market-cap time series, applies
+  top-N + liquidity (ATVR) filters, and normalizes to weights
+  (<code>weights = mc.div(mc.sum(axis=1), axis=0)</code>). <code>FixedWeights</code> is the static-weight alternative.</li>
+<li><strong>Rebalance strategies</strong> — <code>msm_portfolios.rebalance_strategy.ImmediateSignal</code> / <code>TimeWeighted</code>.</li>
+<li><strong>Portfolio engine</strong> — <code>msm_portfolios.data_nodes.PortfoliosDataNode</code> consumes signal weights +
+  prices and writes <code>PortfolioWeightsTS</code> (executed weights) and <code>PortfoliosTS</code> (NAV/return).</li>
+<li><strong>Price contract</strong> — the portfolio build receives an explicit
+  <code>PortfolioBuildConfiguration.valuation_source_instance</code>. For this project that instance is
+  <code>msm_portfolios.contrib.prices.InterpolatedPrices</code>, configured with the registered Binance
+  trade-time bars table as its source and <code>ffill</code> interpolation.</li>
+<li><strong>Identity</strong> — <code>msm.api.portfolios.Portfolio.upsert(unique_identifier, calendar_uid,
+  published_index_uid=optional_index_reference, …)</code> pre-registers the portfolio row. The current
+  <code>PortfoliosDataNode.run(update_pointers=True)</code> registration contract links
+  <code>signal_weights_data_node_uid</code>, <code>portfolio_weights_data_node_uid</code>, and <code>portfolio_data_node_uid</code>.</li>
+<li><strong>Config classes</strong> — <code>msm_portfolios.configuration</code>: <code>PortfolioConfiguration</code>,
+  <code>PortfolioBuildConfiguration</code>, <code>PortfolioExecutionConfiguration</code>, <code>BacktestingWeightsConfig</code>,
+  <code>PortfolioMarketsConfig</code>.</li>
+</ul>
+<p>So the portfolio "brain" (weights, rebalance, NAV) is all in ms-markets. The project only needs an
+<strong>orchestration + adapter layer</strong> that points ms-markets at our universe and our prices.</p>
+<h2 id="decision">Decision</h2>
+<p>Add a new <code>src/portfolios/</code> package that builds <strong>market-cap-weighted portfolios from a Binance
+market-cap <code>AssetCategory</code></strong> by configuring and running the ms-markets portfolio machinery. The project
+supplies three project-specific things; ms-markets does the rest:</p>
+<ol>
+<li><strong>Universe</strong> = our existing market-cap <code>AssetCategory</code> resolved to an explicit asset list.</li>
+<li><strong>Prices</strong> = an explicit <code>InterpolatedPrices</code> node sourced from our Binance trade-time bars.</li>
+<li><strong>Market-cap series</strong> = <code>bar close × circulating_supply</code>, published as the <code>market_cap_time_series</code>
+   the <code>MarketCap</code> signal consumes — this is how "prices from our data nodes" feed the weighting.</li>
+</ol>
+<p>The weights (<code>MarketCap</code>), execution (<code>ImmediateSignal</code>), and NAV (<code>PortfoliosDataNode</code>) are <strong>reused
+unchanged</strong> from <code>msm_portfolios</code>.</p>
+<h2 id="architecture">Architecture</h2>
+<pre><code>Legend:   [E] existing code        [N] new (src/portfolios)        [M] ms-markets (reused as-is)
+
+
+[E] UNIVERSE ── market_universe.py → AssetCategory
+                BINANCE__TOP_N_MCAP  →  ranked base asset_uids
+        │
+        ▼
+[E] BAR DATANODES ── binance_&lt;freq&gt;_*_bars
+                     key (time_index, asset_identifier) · open/high/low/close · volume
+        │ close prices
+        ├─────────────────────────────────────────────┐
+        ▼                                               ▼
+[N] market_cap_series.py                        [N] prices.py
+    market_cap = close × S_last                  bars table (keys on asset_identifier)
+    (S_last = last-observed supply)               → read directly, no re-key
+    → market-cap series (+ price, volume)        → price table uid
+        │ market-cap TS                                 │ price table uid
+        ▼                                               │
+[M] MarketCap signal                                    │
+    → SignalWeightsTS                                   │
+        │                                               │
+        ▼                                               │
+[M] ImmediateSignal (rebalance)                         │
+        │ executed weights                              │
+        ▼                                               ▼
+[M] PortfoliosDataNode.run(update_pointers=True)
+    consumes explicit InterpolatedPrices to value the book
+        ├──▶ PortfolioWeightsTS   (executed weights, per asset)
+        └──▶ PortfoliosTS         (portfolio NAV / return)
+        │
+        ▼
+[M] Portfolio.upsert(...) ── links signal / weights / portfolio node uids
+
+
+End-to-end orchestration:  [N] src/portfolios/builder.py
+</code></pre>
+<h2 id="historical-market-cap-return-anchored-estimate">Historical market cap (return-anchored estimate)</h2>
+<p>We have no historical circulating-supply feed (Binance exposes only a <strong>current</strong> snapshot via the
+products API, <code>extractors/market_cap.py</code>). We do already have historical <strong>price</strong> and <strong>volume</strong> (our
+bar DataNodes), so the only missing input is historical <strong>supply</strong>. We estimate it by <strong>anchoring on the
+last observed supply per asset and carrying market cap back with daily price returns</strong>:</p>
+<pre><code>anchor:      MC_i(T) = S_i(last) × close_i(T)
+carry back:  MC_i(t) = MC_i(T) × Π_{k=t+1..T} 1/(1+r_k)      (r_k = daily close return)
+  ⇒          MC_i(t) = S_i(last) × close_i(t)                (daily market-cap return = price return)
+</code></pre>
+<p>At the anchor <code>T</code> (now), <code>MC = S_last × close_T</code> is the <strong>true current market cap</strong>, so a backtest is
+pinned to the real market cap at the present and is the return-implied estimate before that. This needs
+<strong>no external feed</strong> — only our bars + the supply snapshot we already pull.</p>
+<p><strong>Be clear-eyed (documented so the weights aren't silently biased):</strong></p>
+<ul>
+<li>The per-asset <strong>last supply is the cross-sectional anchor</strong> — it is what sets the <em>relative</em> sizes
+  between assets at each date. Returns alone can't (they're scale-free per asset), but we have that
+  supply per asset, so it works.</li>
+<li>The estimate is <strong>tight for established large-caps and short lookbacks</strong> (supply ≈ flat) and <strong>drifts
+  on long backtests for high-issuance / token-unlock / burn names</strong> (their real past supply was
+  smaller/larger). For top-N market-cap <strong>ranking and weighting</strong> that is usually acceptable; for a
+  multi-year backtest it is an approximation to note.</li>
+</ul>
+<p>If a real supply history ever lands (multi-point supply snapshots or an external feed), the only change
+is to anchor on the <em>most-recent supply as-of each date</em> and return-chain within the gaps — same code
+path.</p>
+<h2 id="components">Components</h2>
+<h3 id="1-universe-adapter-reuse-existing">1. Universe adapter (reuse existing)</h3>
+<p>Resolve the market-cap <code>AssetCategory</code> <code>unique_identifier</code> to an explicit base-asset list. The
+portfolio builder derives tradable source price assets from that list plus the valuation quote asset.</p>
+<h3 id="2-srcportfoliospricespy-resolve-the-valuation-source">2. <code>src/portfolios/prices.py</code> — resolve the valuation source</h3>
+<p>The Binance bar storage keys on the ms-markets <strong><code>asset_identifier</code></strong> dimension (ADR 0005 /
+<code>binance_bars_storage.py</code>, conformed to the <code>AssetIndexedDataNode</code> contract), so <code>PortfoliosDataNode</code>
+reads it <strong>directly — no bridge/re-key</strong>. This module resolves the registered trade-time bars
+storage UID used to configure the explicit <code>InterpolatedPrices</code> node.</p>
+<h3 id="3-srcportfoliosmarket_cap_seriespy-market-cap-time-series-datanode">3. <code>src/portfolios/market_cap_series.py</code> — market-cap time series DataNode</h3>
+<p>Publishes the <code>MarketCap</code> signal's <code>market_cap</code>/<code>price</code>/<code>volume</code> series using the <strong>return-anchored
+estimate</strong> (see <em>Historical market cap</em> above): <code>market_cap = bar.close × S_last</code>, <code>price = bar.close</code>,
+<code>volume = bar volume</code>, keyed <code>(time_index, asset_identifier)</code>. <code>S_last</code> is the last-observed circulating
+supply per asset (<code>MarketCapEntry.circulating_supply</code>, <code>src/extractors/market_cap.py</code>) folded in as a
+<strong>static per-asset anchor</strong> (not a DataNode). The node's only updater dependency is the bar updater;
+when only a table UID is available, it uses <code>TimeIndexTableRef.from_uid(&lt;bar table uid&gt;)</code> for
+read-only access. Its project-owned output table (<code>BinanceMarketCapStorage</code>, keyed
+<code>(time_index, asset_identifier)</code>) is registered through the SDK migration provider per ADR 0006 (§6).</p>
+<h3 id="4-srcportfoliosbuilderpy-orchestration-the-only-new-logic">4. <code>src/portfolios/builder.py</code> — orchestration (the only "new logic")</h3>
+<p>Assembles the ms-markets config and runs it:
+- <code>InterpolatedPricesConfig(source_time_index_meta_table_uid=&lt;bars uid&gt;, upsample_frequency_id=…, intraday_bar_interpolation_rule="ffill", asset_list=…)</code>
+- <code>PortfolioBuildConfiguration(valuation_source_instance=&lt;InterpolatedPrices&gt;, valuation_column="close", …)</code>
+- <code>MarketCapConfig(asset_list=…, market_cap_time_series=MarketsTimeSeries(unique_identifier=&lt;our market-cap series&gt;), …)</code> → <code>MarketCap.from_signal_configuration(...)</code>
+- <code>ImmediateSignal(calendar_key="24/7")</code> (crypto trades 24/7)
+- <code>PortfolioConfiguration(PortfolioBuildConfiguration(...), PortfolioMarketsConfig(portfolio_name=…))</code>
+- <code>Portfolio.upsert(unique_identifier=&lt;…__PORTFOLIO&gt;, …)</code> → pre-register the portfolio identity.
+- <code>PortfoliosDataNode(...).set_portfolio_configuration(...).run(update_pointers=True)</code> → writes
+  <code>SignalWeightsTS</code>, <code>PortfolioWeightsTS</code>, <code>PortfoliosTS</code>, then links the produced DataNode UIDs onto
+  the <code>Portfolio</code> row.</p>
+<h3 id="5-srcportfoliosconfigpy-project-defaults-identifiers">5. <code>src/portfolios/config.py</code> — project defaults + identifiers</h3>
+<p>Portfolio <code>unique_identifier</code> scheme (e.g. <code>BINANCE__TOP_100_MCAP__PORTFOLIO</code>), default
+frequency (<code>1d</code>), commission, rebalance strategy, calendar (<code>24/7</code>). Mirrors <code>src/settings.py</code>
+conventions (<code>PROJECT_NAMESPACE</code>, <code>PROJECT_TABLE_APP</code>).</p>
+<h3 id="6-migrations">6. Migrations</h3>
+<ul>
+<li>Portfolio/signal/price <strong>library</strong> tables (<code>PortfoliosTS</code>, <code>PortfolioWeightsTS</code>, <code>SignalWeightsTS</code>,
+  <code>PortfolioMetadata</code>, <code>RebalanceStrategyMetadata</code>, <code>SignalMetadata</code>, <code>ExternalPricesTS</code>) are
+  <strong>ms-markets-owned</strong> — they must exist in the active namespace but are
+  <strong>not</strong> added to this project's migration registry (ADR 0006).</li>
+<li>The <code>InterpolatedPricesTS.&lt;hash&gt;</code> storage table is dynamic and depends on the source bars table UID,
+  cadence, upsample frequency, and interpolation rule. The example prepares this derived table with a
+  project-local dynamic migration provider before the portfolio graph runs.</li>
+<li>§3's project-owned <code>BinanceMarketCapStorage</code> (the market-cap series storage) is added to
+  <code>src/migrations/registry.py</code> and migrated via <code>mainsequence migrations upgrade head</code>.</li>
+</ul>
+<h3 id="7-cli">7. CLI</h3>
+<p>New <code>portfolio</code> subcommand in <code>src/cli/main.py</code> (+ <code>src/cli/portfolio_entry.py</code>), e.g.
+<code>portfolio create market-cap --asset-category BINANCE__TOP_100_MCAP --quote-asset USDT --frequency 1d
+[--rebalance immediate]</code>, plus <code>.vscode/launch.json</code> debug configs mirroring the existing CLI entries.</p>
+<h2 id="data-flow">Data flow</h2>
+<ol>
+<li>Resolve the market-cap <code>AssetCategory</code> → ranked base asset UIDs.</li>
+<li>Derive source price assets from the base assets and quote asset, then ensure bars exist for those
+   source price assets.</li>
+<li><code>market_cap_series</code> emits <code>market_cap = close × S_last</code>, <code>price = close</code>, <code>volume</code> (return-anchored
+   estimate; see <em>Historical market cap</em>) → market-cap time series.</li>
+<li><code>MarketCap</code> signal reads the market-cap series → <code>SignalWeightsTS</code> (raw market-cap weights).</li>
+<li><code>ImmediateSignal</code> applies execution → <code>PortfolioWeights</code> node → <code>PortfolioWeightsTS</code>.</li>
+<li><code>PortfoliosDataNode</code> reads weights + interpolated bar prices → <code>PortfoliosTS</code> (NAV/return).</li>
+<li><code>PortfoliosDataNode.run(update_pointers=True)</code> links the signal/weights/portfolio DataNode UIDs
+   onto the pre-registered <code>Portfolio</code> row.</li>
+</ol>
+<h2 id="integration-decisions-to-settle-during-implementation">Integration decisions to settle during implementation</h2>
+<ul>
+<li><strong>Price source</strong>: resolved — the bar storage was conformed to the ms-markets <code>asset_identifier</code>
+  dimension, so the portfolio reads our bars directly (no bridge). Requires migrating the renamed bar
+  columns (see Consequences).</li>
+<li><strong>Historical market cap</strong>: estimated via the return-anchored method (last-observed supply ×
+  historical close); see <em>Historical market cap</em> for the formula and documented caveats. No external
+  feed; the series equals the true market cap at the present.</li>
+<li><strong>Simpler first step</strong>: <code>FixedWeights</code> from current <code>MarketCapEntry.market_cap_usd</code> shares is a valid
+  v0 that exercises the whole pipeline before the historical market-cap series lands.</li>
+<li><strong>Library-table availability</strong>: confirm the <code>msm_portfolios</code> tables are migrated in the active
+  namespace before first run (dependency, not project-owned).</li>
+<li><strong>Auth/namespace</strong>: runs in the active <code>MSM_AUTO_REGISTER_NAMESPACE</code>; the SDK auto-resolves the pod
+  data source once authenticated (<code>mainsequence login</code>).</li>
+</ul>
+<h2 id="proposed-module-layout">Proposed module layout</h2>
+<pre><code>src/portfolios/
+  __init__.py
+  config.py             # identifiers, defaults (frequency, commission, calendar, rebalance)
+  prices.py             # resolve registered Binance bars storage for explicit price dependencies
+  market_cap_series.py  # market_cap = close × S_last (return-anchored) -&gt; MarketCap signal series
+  builder.py            # orchestrate ms-markets MarketCap + rebalance + PortfoliosDataNode pointer updates
+src/cli/portfolio_entry.py   # `portfolio` CLI entry (+ wire into src/cli/main.py)
+</code></pre>
+<h2 id="reused-ms-markets-api-do-not-reimplement">Reused ms-markets API (do not reimplement)</h2>
+<table>
+<thead>
+<tr>
+<th>Concern</th>
+<th>ms-markets symbol</th>
+<th>Location</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Market-cap weighting</td>
+<td><code>MarketCap</code>, <code>MarketCapConfig</code></td>
+<td><code>msm_portfolios/contrib/signals/market_cap.py</code></td>
+</tr>
+<tr>
+<td>Static weighting (v0)</td>
+<td><code>FixedWeights</code>, <code>FixedWeightsConfig</code></td>
+<td><code>msm_portfolios/contrib/signals/fixed_weights.py</code></td>
+</tr>
+<tr>
+<td>Rebalance</td>
+<td><code>ImmediateSignal</code> / <code>TimeWeighted</code></td>
+<td><code>msm_portfolios/rebalance_strategy/</code></td>
+</tr>
+<tr>
+<td>Portfolio engine</td>
+<td><code>PortfoliosDataNode</code></td>
+<td><code>msm_portfolios/data_nodes/portfolios/</code></td>
+</tr>
+<tr>
+<td>Prices</td>
+<td><code>InterpolatedPrices</code>, <code>ExternalPricesStorage</code></td>
+<td><code>…/contrib/prices/data_nodes.py</code>, <code>…/data_nodes/prices/storage.py</code></td>
+</tr>
+<tr>
+<td>Config</td>
+<td><code>PortfolioBuildConfiguration</code>, <code>PortfolioConfiguration</code>, …</td>
+<td><code>msm_portfolios/configuration.py</code></td>
+</tr>
+<tr>
+<td>Identity</td>
+<td><code>Portfolio.upsert</code></td>
+<td><code>msm.api.portfolios</code> / <code>msm/models/portfolios/core.py</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="implementation-tasks">Implementation Tasks</h2>
+<ul>
+<li>[x] <strong>T1 — Package skeleton + config</strong> (done). <code>src/portfolios/__init__.py</code>, <code>config.py</code>: portfolio /
+  index <code>unique_identifier</code> scheme (<code>…__PORTFOLIO</code> / <code>…__INDEX</code>), defaults (frequency <code>1d</code>, commission,
+  <code>num_top_assets</code>), 24/7 calendar identifiers, and <code>MARKET_CAP_SERIES_IDENTIFIER</code>.</li>
+<li>[x] <strong>T2 — Return-anchored market-cap series</strong> (done). <code>src/portfolios/market_cap_series.py</code>:
+  <code>BinanceMarketCapStorage</code> (project-app MetaTable keyed <code>(time_index, asset_identifier)</code> with
+  <code>market_cap</code>/<code>price</code>/<code>volume</code>) + <code>BinanceMarketCap</code> (<code>AssetIndexedDataNode</code>) computing
+  <code>market_cap = close × S_last</code>, <code>dependencies() -&gt; {"bars_ts": …}</code>, supply as a static anchor.</li>
+<li>[x] <strong>T3 — Conform bars to <code>asset_identifier</code></strong> (done; schema migration pending).
+  <code>binance_bars_storage.py</code> (3 storage classes) + <code>binance_bars.py</code> (3 frame sites): asset
+  dimension/column renamed <code>unique_identifier → asset_identifier</code> (value + FK unchanged) to match the
+  <code>AssetIndexedDataNode</code> contract, so the portfolio reads our bars directly. Migrating the existing bar
+  tables is the operator step — see <em>Remaining</em>.</li>
+<li>[x] <strong>T4 — Price source</strong> (done). <code>src/portfolios/prices.py</code>: resolves the registered bar storage
+  UID used to configure explicit <code>InterpolatedPrices</code> dependencies (no bridge — bars key on
+  <code>asset_identifier</code>).</li>
+<li>[x] <strong>T5 — Orchestration builder</strong> (done; live run auth-gated). <code>src/portfolios/builder.py</code>:
+  <code>build_market_cap_portfolio(...)</code> — resolve the category universe + per-asset supply anchor, publish
+  the market-cap series, pre-register the portfolio row, configure the ms-markets <code>MarketCap</code> signal +
+  <code>ImmediateSignal</code> + <code>PortfoliosDataNode</code>, and run with the default <code>update_pointers=True</code> so
+  ms-markets links the signal/weights/portfolio node UIDs. Heavy <code>msm_portfolios</code> imports deferred so
+  the module imports offline.</li>
+<li>[x] <strong>T6 — Migration registration</strong> (provider updated; apply pending auth). <code>BinanceMarketCapStorage</code>
+  added to <code>src/migrations/registry.py</code> (project-owned table → SDK migration provider, ADR 0006).</li>
+<li>[x] <strong>T7 — CLI</strong> (done). <code>portfolio market-cap --asset-category … --frequency-id … --top-n …</code> in
+  <code>src/cli/main.py</code> + <code>src/cli/portfolio_entry.py</code> + <code>pyproject</code> script + a <code>.vscode/launch.json</code> debug
+  config. Args parse-verified.</li>
+</ul>
+<h3 id="remaining-not-code-complete">Remaining (not code-complete)</h3>
+<ul>
+<li><strong>Migrate</strong> the renamed bar columns + the new <code>BinanceMarketCapStorage</code> and dynamic
+  <code>InterpolatedPrices</code> storage: the full example setup now generates/applies the static project
+  migration and then the dynamic interpolation migration. Backfill / re-run bars so existing data
+  carries the <code>asset_identifier</code> column.</li>
+<li><strong>Live run</strong> (auth-gated): <code>mainsequence login</code> → run bars for the category → <code>portfolio market-cap …</code>,
+  verifying <code>SignalWeightsTS</code> / <code>PortfolioWeightsTS</code> / <code>PortfoliosTS</code> and the <code>Portfolio</code> identity
+  linked by <code>PortfoliosDataNode.run(update_pointers=True)</code>, then an idempotent re-run.</li>
+<li><strong>Confirm the code <code>NOTE</code>s</strong> against the live API: market-cap series identifier resolution
+  (namespaced), the <code>PortfoliosDataNode</code> portfolio-resolver interface, and the returned portfolio
+  registration object.</li>
+</ul>
+<h2 id="open-questions">Open questions</h2>
+<ol>
+<li>(Resolved) Bars now key on the ms-markets <code>asset_identifier</code> dimension, so <code>PortfoliosDataNode</code>
+   reads them directly — no <code>ExternalPricesTS</code> republish needed.</li>
+<li>Is there an existing ms-markets market-cap <strong>DataNode</strong> (not just the signal) we should publish to,
+   or do we own the market-cap series table?</li>
+<li>(Resolved) The builder pre-registers the <code>Calendar</code>, optional published <code>Index</code>, and <code>Portfolio</code>
+   identity; ms-markets owns the final DataNode pointer update during <code>PortfoliosDataNode.run</code>.</li>
+<li>Spot-only first, or also USD-M futures categories?</li>
+</ol>
+<h2 id="consequences">Consequences</h2>
+<ul>
+<li><strong>Pros</strong>: portfolio logic (weights, rebalance, backtest NAV) stays ms-markets', consistent with the
+  platform and needing no maintenance here; the project owns only thin adapters + orchestration, and
+  reuses the existing universe and bar DataNodes directly.</li>
+<li><strong>Cons / risks</strong>: conforming the bars to <code>asset_identifier</code> is a schema change to the existing
+  <code>binance_&lt;freq&gt;_*_bars</code> tables (column rename → migration + backfill/re-run); the market cap is a
+  return-anchored estimate (supply held flat — exact at the present, an approximation for long backtests
+  on high-supply-change names); library tables must be migrated in the namespace as a prerequisite.</li>
+<li><strong>Scope</strong>: net-new <code>src/portfolios/</code> + a CLI command (+ optional project-owned market-cap storage
+  table in the migration provider). No changes to existing asset/bar/account code.</li>
+</ul>
+<h2 id="validation-plan">Validation Plan</h2>
+<ol>
+<li>Offline: <code>compileall src</code> passes; <code>import src.portfolios</code> and <code>import src.portfolios.builder</code>
+   (deferred ms-markets imports) succeed; the three bar tables key on <code>(time_index, asset_identifier)</code>;
+   <code>BinanceMarketCapStorage</code> is in the migration registry; the <code>portfolio market-cap</code> CLI parses to its
+   handler. (All run here.)</li>
+<li>Migrate (auth): <code>mainsequence migrations upgrade head --provider src.migrations:migration</code> creates
+   <code>BinanceMarketCapStorage</code> and applies the bar-column rename.</li>
+<li>End-to-end (auth + data source): run bars for the category, then <code>portfolio market-cap
+   --asset-category … --frequency-id 1d</code> — verify the market-cap series, <code>SignalWeightsTS</code>,
+   <code>PortfolioWeightsTS</code>, <code>PortfoliosTS</code>, and the <code>Portfolio</code> row with the three node UIDs linked by
+   <code>PortfoliosDataNode.run</code>; re-run to confirm idempotency.</li>
+</ol></div>
+            </div>
+        </div>
+
+        <footer class="col-md-12">
+            <hr>
+            <p>Documentation built with <a href="https://www.mkdocs.org/">MkDocs</a>.</p>
+        </footer>
+        <script src="../../js/bootstrap.bundle.min.js"></script>
+        <script>
+            var base_url = "../..",
+                shortcuts = {"help": 191, "next": 78, "previous": 80, "search": 83};
+        </script>
+        <script src="../../js/base.js"></script>
+        <script src="../../search/main.js"></script>
+
+        <div class="modal" id="mkdocs_search_modal" tabindex="-1" role="dialog" aria-labelledby="searchModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title" id="searchModalLabel">Search</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p>From here you can search these documents. Enter your search terms below.</p>
+                <form>
+                    <div class="form-group">
+                        <input type="search" class="form-control" placeholder="Search..." id="mkdocs-search-query" title="Type search term here">
+                    </div>
+                </form>
+                <div id="mkdocs-search-results" data-no-results-text="No results found"></div>
+            </div>
+            <div class="modal-footer">
+            </div>
+        </div>
+    </div>
+</div><div class="modal" id="mkdocs_keyboard_modal" tabindex="-1" role="dialog" aria-labelledby="keyboardModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title" id="keyboardModalLabel">Keyboard Shortcuts</h4>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th style="width: 20%;">Keys</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="help shortcut"><kbd>?</kbd></td>
+                    <td>Open this help</td>
+                  </tr>
+                  <tr>
+                    <td class="next shortcut"><kbd>n</kbd></td>
+                    <td>Next page</td>
+                  </tr>
+                  <tr>
+                    <td class="prev shortcut"><kbd>p</kbd></td>
+                    <td>Previous page</td>
+                  </tr>
+                  <tr>
+                    <td class="search shortcut"><kbd>s</kbd></td>
+                    <td>Search</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="modal-footer">
+            </div>
+        </div>
+    </div>
+</div>
+
+    </body>
+</html>

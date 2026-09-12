@@ -400,6 +400,34 @@ Version one does not:
 - route through an intermediate currency; or
 - substitute a perpetual future.
 
+### Currency and futures examples
+
+A Top-10 currency portfolio valued in USDT uses the following configuration boundary:
+
+```text
+UniverseSource(top_n=10, excluded_currency_symbols=[...])
+  -> AssetUniverse(currency members)
+  -> MarketCap Signal(currency weights)
+  -> Portfolio(valuation_quote_asset_uid=USDT__BINANCE)
+  -> spot price routes such as BTC/USDT__BINANCE
+```
+
+The Universe has no quote currency because market capitalization selects currencies, not markets.
+The portfolio supplies USDT only as the valuation quote.
+
+A Top-10 USD-M perpetual portfolio may reuse the same Universe and Signal, but needs an explicit
+downstream exposure mapping:
+
+```text
+currency weight BTC__BINANCE + exposure=usdm_perpetual + quote=USDT__BINANCE
+  -> held contract BTC/USDT__BINANCE_FUTURES
+```
+
+That mapping is outside version one. The current preferred API must reject or omit that choice
+rather than silently turning currency weights into futures exposure. The legacy category-based
+portfolio workflow remains the available futures path until a dedicated exposure contract is
+designed and implemented.
+
 Preflight returns the exact missing or inactive pair registrations. Operators
 use the existing Binance asset-registration workflow before a Portfolio Job
 can run.

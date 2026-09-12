@@ -77,6 +77,9 @@ def get_asset_universe_view(universe_uid: uuid.UUID | str) -> dict[str, Any] | N
             UniverseSourceTable.top_n.label("top_n"),
             UniverseSourceTable.denomination.label("denomination"),
             UniverseSourceTable.exclude_stablecoins.label("exclude_stablecoins"),
+            UniverseSourceTable.excluded_currency_symbols.label(
+                "excluded_currency_symbols"
+            ),
             AssetCategoryTable.unique_identifier.label("category_unique_identifier"),
             AssetCategoryTable.display_name.label("display_name"),
             AssetCategoryTable.description.label("description"),
@@ -162,6 +165,9 @@ def list_asset_universes(
             UniverseSourceTable.top_n.label("top_n"),
             UniverseSourceTable.denomination.label("denomination"),
             UniverseSourceTable.exclude_stablecoins.label("exclude_stablecoins"),
+            UniverseSourceTable.excluded_currency_symbols.label(
+                "excluded_currency_symbols"
+            ),
             AssetCategoryTable.unique_identifier.label("category_unique_identifier"),
             AssetCategoryTable.display_name.label("display_name"),
             AssetCategoryTable.description.label("description"),

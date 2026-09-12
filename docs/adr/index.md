@@ -13,3 +13,4 @@
 - [ADR 0011: Consume The ms-markets HTTP Toolkit](0011-consume-ms-markets-http-toolkit.md)
 - [ADR 0012: Universe-Configured Base-Currency Market-Cap Observations](0012-universe-configured-base-currency-market-cap.md)
 - [ADR 0013: Universe-Backed Market-Cap Portfolios](0013-universe-backed-market-cap-portfolios.md)
+- [ADR 0014: Binance Perpetual Funding In Portfolio Accounting](0014-binance-perpetual-funding-portfolio-accounting.md)

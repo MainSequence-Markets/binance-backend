@@ -12,7 +12,12 @@ from src.universes.services import build_market_cap_universe_plan
 from src.universes.sources import UniverseSource, normalize_source_values
 
 
-def _source(*, top_n: int = 2, exclude_stablecoins: bool = True) -> UniverseSource:
+def _source(
+    *,
+    top_n: int = 2,
+    exclude_stablecoins: bool = True,
+    excluded_currency_symbols: tuple[str, ...] = (),
+) -> UniverseSource:
     now = dt.datetime(2026, 9, 10, tzinfo=dt.timezone.utc)
     return UniverseSource(
         uid=uuid.uuid4(),
@@ -22,6 +27,7 @@ def _source(*, top_n: int = 2, exclude_stablecoins: bool = True) -> UniverseSour
         top_n=top_n,
         denomination="USD",
         exclude_stablecoins=exclude_stablecoins,
+        excluded_currency_symbols=excluded_currency_symbols,
         enabled=True,
         created_at=now,
         updated_at=now,
@@ -46,11 +52,46 @@ def test_source_normalization_enforces_supported_semantics() -> None:
         "top_n": 10,
         "denomination": "USD",
         "exclude_stablecoins": True,
+        "excluded_currency_symbols": [],
+        "excluded_currency_symbols_hash": (
+            "e3b0c44298fc1c149afbf4c8996fb924"
+            "27ae41e4649b934ca495991b7852b855"
+        ),
     }
     with pytest.raises(ValueError, match="between"):
         normalize_source_values(name="bad", top_n=0)
     with pytest.raises(ValueError, match="coinlore"):
         normalize_source_values(name="bad", top_n=1, provider="other")
+    normalized = normalize_source_values(
+        name="Top 10 excluding coins",
+        top_n=10,
+        excluded_currency_symbols=[" xrp ", "DOGE", "xrp"],
+    )
+    assert normalized["excluded_currency_symbols"] == ["DOGE", "XRP"]
+
+
+def test_market_cap_plan_applies_explicit_currency_exclusions_before_top_n() -> None:
+    plan = build_market_cap_universe_plan(
+        _source(
+            top_n=2,
+            exclude_stablecoins=False,
+            excluded_currency_symbols=("DOGE",),
+        ),
+        provider_records=[
+            _record("1", "BTC", 1, "100"),
+            _record("2", "DOGE", 2, "90"),
+            _record("3", "ETH", 3, "80"),
+        ],
+        binance_currency_symbols={"BTC", "DOGE", "ETH"},
+        existing_assets_by_identifier={},
+    )
+
+    assert plan.selected_symbols == ("BTC", "ETH")
+    assert plan.excluded_currency_symbols == ("DOGE",)
+    assert plan.exclusions == (
+        {"symbol": "DOGE", "reason": "excluded_currency_symbol"},
+    )
+    assert not plan.blockers
 
 
 def test_market_cap_plan_selects_base_currency_assets_and_filters_stablecoins() -> None:
@@ -141,6 +182,7 @@ def test_universe_tables_use_distinct_project_contracts() -> None:
             "top_n",
             "denomination",
             "exclude_stablecoins",
+            "excluded_currency_symbols_hash",
         }
         for index in source_indexes
     )

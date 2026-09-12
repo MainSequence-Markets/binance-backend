@@ -473,8 +473,9 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         help=(
-            "Scope group(s): assets, accounts, portfolio, universes, market-cap, bars, bars:<freq> "
-            "(trade-time bars, e.g. bars:1d), bars:kline:<freq>, bars:imbalance, all. "
+            "Scope group(s): assets, accounts, portfolio, universes, market-cap, funding, "
+            "portfolio-accounting, portfolio-configurations, bars, bars:<freq> (trade-time bars, "
+            "e.g. bars:1d), bars:kline:<freq>, bars:imbalance, all. "
             "Comma-separated or repeatable."
         ),
     )

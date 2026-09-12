@@ -16,6 +16,11 @@ from src.portfolios.configurations import (
     update_portfolio_configuration,
     validate_portfolio_references,
 )
+from src.portfolios.exposure import (
+    BinancePortfolioExposureMapping,
+    resolve_usdm_perpetual_exposure_mappings,
+)
+from src.portfolios.exposure_signal import build_portfolio_exposure_signal
 from src.portfolios.signal_history import (
     read_signal_observation_bounds,
     read_signal_observation_matrix,
@@ -23,21 +28,49 @@ from src.portfolios.signal_history import (
 from src.portfolios.universe_market_cap_signal import build_universe_market_cap_signal
 from src.portfolios.valuation import (
     PortfolioValuationResolver,
+    PortfolioValuationRoute,
     ValuationMappedPortfoliosDataNode,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class FundingCoverage:
+    asset_identifier: str
+    first_event_at: dt.datetime | None
+    last_event_at: dt.datetime | None
+    event_count: int
+
+    def summary(self) -> dict[str, Any]:
+        def iso(value: dt.datetime | None) -> str | None:
+            return None if value is None else value.isoformat().replace("+00:00", "Z")
+
+        return {
+            "asset_identifier": self.asset_identifier,
+            "first_event_at": iso(self.first_event_at),
+            "last_event_at": iso(self.last_event_at),
+            "event_count": self.event_count,
+        }
 
 
 @dataclass(frozen=True, slots=True)
 class PortfolioPreflight:
     configuration_uid: str
     signal_configuration_uid: str
-    signal_uid: str
+    source_signal_uid: str
+    portfolio_signal_uid: str
     universe_uid: str
+    exposure_type: str
+    initial_nav: float | None
     valuation_quote_asset_identifier: str
     bars_configuration_uid: str
     bars_dataset_identifier: str
     held_asset_identifiers: tuple[str, ...]
     source_price_asset_identifiers: tuple[str, ...]
+    exposure_mappings: tuple[BinancePortfolioExposureMapping, ...]
+    funding_dataset_identifier: str | None
+    funding_coverage: tuple[FundingCoverage, ...]
+    execution_fact_simulation_available: bool
+    portfolio_engine_composition_available: bool
     blockers: tuple[str, ...]
     warnings: tuple[str, ...]
 
@@ -49,13 +82,21 @@ class PortfolioPreflight:
         return {
             "configuration_uid": self.configuration_uid,
             "signal_configuration_uid": self.signal_configuration_uid,
-            "signal_uid": self.signal_uid,
+            "source_signal_uid": self.source_signal_uid,
+            "portfolio_signal_uid": self.portfolio_signal_uid,
             "universe_uid": self.universe_uid,
+            "exposure_type": self.exposure_type,
+            "initial_nav": self.initial_nav,
             "valuation_quote_asset_identifier": self.valuation_quote_asset_identifier,
             "bars_configuration_uid": self.bars_configuration_uid,
             "bars_dataset_identifier": self.bars_dataset_identifier,
             "held_asset_identifiers": list(self.held_asset_identifiers),
             "source_price_asset_identifiers": list(self.source_price_asset_identifiers),
+            "exposure_mappings": [mapping.summary() for mapping in self.exposure_mappings],
+            "funding_dataset_identifier": self.funding_dataset_identifier,
+            "funding_coverage": [coverage.summary() for coverage in self.funding_coverage],
+            "execution_fact_simulation_available": self.execution_fact_simulation_available,
+            "portfolio_engine_composition_available": (self.portfolio_engine_composition_available),
             "allowed": self.allowed,
             "blockers": list(self.blockers),
             "warnings": list(self.warnings),
@@ -74,6 +115,7 @@ class ResolvedPortfolioConfiguration:
     quote_asset_identifier: str
     bars_time_index_meta_table_uid: str
     valuation_resolver: PortfolioValuationResolver
+    exposure_mappings: tuple[BinancePortfolioExposureMapping, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,6 +125,17 @@ class PortfolioExecutionGraph:
     portfolio_rebalance: Any
     portfolio_weights: Any
     portfolio_node: Any
+    portfolio_row: Any
+
+
+@dataclass(frozen=True, slots=True)
+class PositionAwarePortfolioExecutionGraph:
+    valuation_source: Any
+    portfolio_marks: Any
+    calendar_events: Any
+    portfolio_signal: Any
+    funding_source: Any
+    portfolio_engine: Any
     portfolio_row: Any
 
 
@@ -97,9 +150,14 @@ class PortfolioExecutionResult:
     rebalance_result: Any
     portfolio_weights_result: Any
     portfolio_result: Any
+    exposure_type: str = "spot_currency"
+    mark_result: Any = None
+    portfolio_signal_result: Any = None
+    funding_result: Any = None
 
     def summary(self) -> dict[str, Any]:
         return {
+            "exposure_type": self.exposure_type,
             "configuration_uid": self.configuration_uid,
             "signal_uid": self.signal_uid,
             "portfolio_uid": self.portfolio_uid,
@@ -109,6 +167,9 @@ class PortfolioExecutionResult:
             "rebalance": _summarize_run_result(self.rebalance_result),
             "portfolio_weights": _summarize_run_result(self.portfolio_weights_result),
             "portfolio": _summarize_run_result(self.portfolio_result),
+            "marks": _summarize_run_result(self.mark_result),
+            "portfolio_signal": _summarize_run_result(self.portfolio_signal_result),
+            "funding": _summarize_run_result(self.funding_result),
         }
 
 
@@ -128,8 +189,112 @@ def _latest_positive_assets(matrix: Any) -> tuple[str, ...]:
     )
 
 
+def coordinated_execution_simulation_available() -> bool:
+    """Return whether ms-markets exposes its coordinated accounting engine."""
+
+    from msm_portfolios.data_nodes import PortfolioEngine
+    from msm_portfolios.rebalance_strategy import (
+        InstrumentExecutionSpec,
+        TargetWeightExecutionModel,
+    )
+
+    return all(
+        (
+            callable(getattr(PortfolioEngine, "calculate_backtest", None)),
+            bool(InstrumentExecutionSpec.model_fields),
+            bool(TargetWeightExecutionModel.model_fields),
+        )
+    )
+
+
+def binance_position_aware_portfolio_job_available() -> bool:
+    """Return whether this connector composes the new engine in its durable Job."""
+
+    return True
+
+
+def _read_funding_coverage(
+    asset_identifiers: tuple[str, ...],
+    *,
+    start: dt.datetime | None,
+) -> tuple[tuple[FundingCoverage, ...], tuple[str, ...]]:
+    from mainsequence.meta_tables import TimeIndexTableRef
+    from src.funding.storage import BinancePerpetualFundingRateStorage
+
+    if not asset_identifiers:
+        return (), ()
+    blockers: list[str] = []
+    try:
+        source = TimeIndexTableRef.from_uid(
+            str(BinancePerpetualFundingRateStorage.get_time_index_meta_table().uid)
+        )
+        frame = source.get_df_between_dates(
+            start_date=start,
+            great_or_equal=True,
+            dimension_filters={"asset_identifier": list(asset_identifiers)},
+        )
+    except (LookupError, RuntimeError, ValueError) as exc:
+        return (), (f"Canonical Binance perpetual funding dataset is unavailable: {exc}",)
+
+    flat = pd.DataFrame() if frame is None else frame.copy().reset_index()
+    if not flat.empty:
+        flat["time_index"] = pd.to_datetime(flat["time_index"], utc=True)
+        duplicate_revisions = (
+            flat.groupby(
+                ["asset_identifier", "source_event_identifier"],
+                dropna=False,
+            )["source_revision"]
+            .nunique()
+            .loc[lambda values: values > 1]
+        )
+        if not duplicate_revisions.empty:
+            affected = [f"{asset}:{event}" for asset, event in duplicate_revisions.index.tolist()]
+            blockers.append(
+                "Funding source corrections require unsupported tail replay: "
+                + ", ".join(sorted(affected))
+            )
+
+    coverage: list[FundingCoverage] = []
+    for identifier in asset_identifiers:
+        selected = (
+            pd.DataFrame()
+            if flat.empty
+            else flat[flat["asset_identifier"].astype(str) == identifier]
+        )
+        if selected.empty:
+            coverage.append(FundingCoverage(identifier, None, None, 0))
+            continue
+        times = selected["time_index"].sort_values()
+        coverage.append(
+            FundingCoverage(
+                asset_identifier=identifier,
+                first_event_at=pd.Timestamp(times.iloc[0]).to_pydatetime(),
+                last_event_at=pd.Timestamp(times.iloc[-1]).to_pydatetime(),
+                event_count=len(selected),
+            )
+        )
+    return tuple(coverage), tuple(blockers)
+
+
+def _require_observed_funding_coverage(
+    asset_identifiers: tuple[str, ...],
+    *,
+    start: dt.datetime,
+) -> tuple[FundingCoverage, ...]:
+    coverage, blockers = _read_funding_coverage(asset_identifiers, start=start)
+    if blockers:
+        raise ValueError("Funding coverage validation is blocked: " + "; ".join(blockers))
+    missing = [item.asset_identifier for item in coverage if item.event_count == 0]
+    if missing:
+        raise ValueError(
+            "Canonical funding backfill produced no settled events for: " + ", ".join(missing)
+        )
+    return coverage
+
+
 def preflight_portfolio_configuration(configuration_uid: Any) -> PortfolioPreflight:
-    """Resolve all portfolio dependencies without mutating provider or platform state."""
+    """Resolve semantic dependencies without mutating provider or platform state."""
+
     from msm.api.calendars import Calendar
 
     configuration = get_portfolio_configuration(configuration_uid)
@@ -142,24 +307,102 @@ def preflight_portfolio_configuration(configuration_uid: Any) -> PortfolioPrefli
         valuation_quote_asset_uid=configuration.valuation_quote_asset_uid,
     )
     bars_meta_table = bars.time_index_meta_table
-    signal = build_universe_market_cap_signal(signal_configuration)
-    matrix = read_signal_observation_matrix(signal_uid=signal.signal_uid, observation_limit=1)
-    held_assets = _latest_positive_assets(matrix)
+    source_signal = build_universe_market_cap_signal(signal_configuration)
+    matrix = read_signal_observation_matrix(
+        signal_uid=source_signal.signal_uid,
+        observation_limit=1000,
+    )
+    current_source_assets = _latest_positive_assets(matrix)
+    all_source_assets = matrix.historical_asset_identifiers
     blockers: list[str] = []
     warnings: list[str] = []
-    if not held_assets:
-        blockers.append(f"Signal {signal.signal_uid} has no published positive-weight observation.")
+    if not current_source_assets:
+        blockers.append(
+            f"Signal {source_signal.signal_uid} has no published positive-weight observation."
+        )
+
     quote_identifier = str(quote_asset.unique_identifier)
+    exposure_type = str(configuration.exposure_type)
+    exposure_mappings: tuple[BinancePortfolioExposureMapping, ...] = ()
+    held_assets = current_source_assets
     source_assets: tuple[str, ...] = ()
-    if held_assets:
-        try:
-            resolver = PortfolioValuationResolver.from_base_currency_assets(
-                held_assets,
-                quote_asset_identifier=quote_identifier,
+    portfolio_signal_uid = source_signal.signal_uid
+    funding_dataset_identifier: str | None = None
+    funding_coverage: tuple[FundingCoverage, ...] = ()
+    execution_simulation_available = coordinated_execution_simulation_available()
+    engine_composition_available = binance_position_aware_portfolio_job_available()
+
+    if exposure_type == "spot_currency":
+        if current_source_assets:
+            try:
+                resolver = PortfolioValuationResolver.from_base_currency_assets(
+                    current_source_assets,
+                    quote_asset_identifier=quote_identifier,
+                )
+                source_assets = tuple(
+                    resolver.required_source_asset_identifiers(current_source_assets)
+                )
+            except (LookupError, RuntimeError, ValueError) as exc:
+                blockers.append(str(exc))
+    elif exposure_type == "usdm_perpetual":
+        from src.funding.storage import BinancePerpetualFundingRateStorage
+
+        funding_dataset_identifier = str(
+            BinancePerpetualFundingRateStorage.__markets_base_identifier__
+        )
+        if all_source_assets:
+            try:
+                exposure_mappings = resolve_usdm_perpetual_exposure_mappings(
+                    all_source_assets,
+                    valuation_quote_asset=quote_asset,
+                )
+                held_assets = tuple(mapping.held_asset_identifier for mapping in exposure_mappings)
+                source_assets = held_assets
+                portfolio_signal_uid = build_portfolio_exposure_signal(
+                    configuration,
+                    source_signal_uid=source_signal.signal_uid,
+                    mappings=exposure_mappings,
+                    maximum_forward_fill_seconds=(
+                        signal_configuration.maximum_forward_fill_seconds
+                    ),
+                ).signal_uid
+            except (LookupError, RuntimeError, ValueError) as exc:
+                blockers.append(str(exc))
+                held_assets = ()
+                source_assets = ()
+        bounds = read_signal_observation_bounds(signal_uid=source_signal.signal_uid)
+        funding_coverage, funding_blockers = _read_funding_coverage(
+            held_assets,
+            start=bounds.first_observation_at,
+        )
+        blockers.extend(funding_blockers)
+        if funding_coverage:
+            missing_funding = [
+                item.asset_identifier for item in funding_coverage if item.event_count == 0
+            ]
+            if missing_funding:
+                warnings.append(
+                    "The Portfolio Job will backfill canonical funding history for: "
+                    + ", ".join(missing_funding)
+                )
+            warnings.append(
+                "Funding preflight verifies stored observed-event coverage; due-event "
+                "completeness is enforced again by position accounting."
             )
-            source_assets = tuple(resolver.required_source_asset_identifiers(held_assets))
-        except (RuntimeError, ValueError) as exc:
-            blockers.append(str(exc))
+        if not execution_simulation_available:
+            blockers.append(
+                "The installed ms-markets release does not provide coordinated "
+                "target-weight execution simulation with signed quantities. "
+                "USD-M perpetual accounting cannot run without canonical execution facts."
+            )
+        elif not engine_composition_available:
+            blockers.append(
+                "ms-markets coordinated target-weight execution simulation is installed, "
+                "but the Binance PortfolioEngine Job composition is not yet implemented."
+            )
+    else:
+        blockers.append(f"Unsupported portfolio exposure_type {exposure_type!r}.")
+
     if Calendar.get_by_unique_identifier(rebalance.calendar_identifier) is None:
         blockers.append(f"Persisted Calendar {rebalance.calendar_identifier!r} is not registered.")
     cadence = None
@@ -208,13 +451,21 @@ def preflight_portfolio_configuration(configuration_uid: Any) -> PortfolioPrefli
     return PortfolioPreflight(
         configuration_uid=str(configuration.uid),
         signal_configuration_uid=str(signal_configuration.uid),
-        signal_uid=signal.signal_uid,
+        source_signal_uid=source_signal.signal_uid,
+        portfolio_signal_uid=portfolio_signal_uid,
         universe_uid=str(signal_configuration.universe_uid),
+        exposure_type=exposure_type,
+        initial_nav=configuration.initial_nav,
         valuation_quote_asset_identifier=quote_identifier,
         bars_configuration_uid=str(configuration.bars_configuration_uid),
         bars_dataset_identifier=str(bars_meta_table.identifier),
         held_asset_identifiers=held_assets,
         source_price_asset_identifiers=source_assets,
+        exposure_mappings=exposure_mappings,
+        funding_dataset_identifier=funding_dataset_identifier,
+        funding_coverage=funding_coverage,
+        execution_fact_simulation_available=execution_simulation_available,
+        portfolio_engine_composition_available=engine_composition_available,
         blockers=tuple(blockers),
         warnings=tuple(warnings),
     )
@@ -233,24 +484,33 @@ def resolve_portfolio_configuration(configuration_uid: Any) -> ResolvedPortfolio
         rebalance_configuration_uid=configuration.rebalance_configuration_uid,
         valuation_quote_asset_uid=configuration.valuation_quote_asset_uid,
     )
-    bounds = read_signal_observation_bounds(signal_uid=preflight.signal_uid)
+    bounds = read_signal_observation_bounds(signal_uid=preflight.source_signal_uid)
     if bounds.first_observation_at is None:
         raise ValueError("The configured signal has no observation history.")
-    resolver = PortfolioValuationResolver.from_base_currency_assets(
-        preflight.held_asset_identifiers,
-        quote_asset_identifier=preflight.valuation_quote_asset_identifier,
-    )
+    if configuration.exposure_type == "spot_currency":
+        resolver = PortfolioValuationResolver.from_base_currency_assets(
+            preflight.held_asset_identifiers,
+            quote_asset_identifier=preflight.valuation_quote_asset_identifier,
+        )
+    else:
+        resolver = PortfolioValuationResolver(
+            [
+                PortfolioValuationRoute(identifier, identifier)
+                for identifier in preflight.held_asset_identifiers
+            ]
+        )
     return ResolvedPortfolioConfiguration(
         configuration=configuration,
         signal_configuration=signal_configuration,
         rebalance_configuration=rebalance,
-        signal_uid=preflight.signal_uid,
+        signal_uid=preflight.portfolio_signal_uid,
         signal_start_time=bounds.first_observation_at,
         held_asset_identifiers=preflight.held_asset_identifiers,
         source_price_asset_identifiers=preflight.source_price_asset_identifiers,
         quote_asset_identifier=preflight.valuation_quote_asset_identifier,
         bars_time_index_meta_table_uid=str(bars.time_index_meta_table.uid),
         valuation_resolver=resolver,
+        exposure_mappings=preflight.exposure_mappings,
     )
 
 
@@ -338,7 +598,223 @@ class QuoteMappedPortfoliosDataNode(ValuationMappedPortfoliosDataNode):
         return portfolio
 
 
-def build_portfolio_graph(resolved: ResolvedPortfolioConfiguration) -> PortfolioExecutionGraph:
+def build_position_aware_portfolio_graph(
+    resolved: ResolvedPortfolioConfiguration,
+) -> PositionAwarePortfolioExecutionGraph:
+    """Compose the released PortfolioEngine for linear Binance USD-M perpetuals."""
+
+    from msm.api.portfolios import Portfolio
+    from msm_portfolios.accounting import PortfolioAccountingConfiguration
+    from msm_portfolios.configuration import (
+        BacktestingWeightsConfig,
+        FrontEndDetails,
+        PortfolioBuildConfiguration,
+        PortfolioConfiguration,
+        PortfolioExecutionConfiguration,
+        PortfolioMarketsConfig,
+        ValuationAlignmentPolicy,
+    )
+    from msm_portfolios.contrib.prices.data_nodes import (
+        InterpolatedPrices,
+        InterpolatedPricesConfig,
+    )
+    from msm_portfolios.data_nodes import (
+        PortfolioCalendarEvents,
+        PortfolioCalendarEventsConfiguration,
+        PortfolioEngine,
+    )
+    from msm_portfolios.rebalance_strategy import (
+        CalendarEventSignal,
+        ProportionalExecutionCostModel,
+        TargetWeightExecutionModel,
+    )
+
+    from mainsequence.meta_tables import TimeIndexTableRef
+    from src.funding.accounting import (
+        build_binance_usdm_funding_cash_flow_model,
+        resolve_usdm_perpetual_funding_terms,
+    )
+    from src.funding.data_node import (
+        BinancePerpetualFundingRateConfig,
+        BinancePerpetualFundingRateDataNode,
+    )
+    from src.portfolios.accounting import (
+        BinanceUsdmVariationMarginCashFlowModel,
+        BinanceUsdmVariationMarginValuationModel,
+        build_usdm_instrument_execution_specs,
+    )
+    from src.portfolios.calendar import ensure_crypto_24_7_calendar
+    from src.portfolios.marks import (
+        BinancePortfolioMarkConfig,
+        BinancePortfolioMarks,
+    )
+
+    configuration = resolved.configuration
+    rebalance = resolved.rebalance_configuration
+    if configuration.exposure_type != "usdm_perpetual":
+        raise ValueError("Position-aware graph requires usdm_perpetual exposure.")
+    if configuration.initial_nav is None:
+        raise ValueError("USD-M perpetual accounting requires initial_nav.")
+
+    source_signal = build_universe_market_cap_signal(resolved.signal_configuration)
+    source_signal.set_runtime_asset_list(
+        [mapping.source_currency_identifier for mapping in resolved.exposure_mappings]
+    )
+    portfolio_signal = build_portfolio_exposure_signal(
+        configuration,
+        source_signal_uid=source_signal.signal_uid,
+        source_signal=source_signal,
+        mappings=resolved.exposure_mappings,
+        maximum_forward_fill_seconds=(resolved.signal_configuration.maximum_forward_fill_seconds),
+    )
+    if portfolio_signal.signal_uid != resolved.signal_uid:
+        raise RuntimeError("Resolved signal identity changed while building the accounting graph.")
+
+    bars_ref = TimeIndexTableRef.from_uid(resolved.bars_time_index_meta_table_uid)
+    valuation_source = InterpolatedPrices(
+        interpolation_config=InterpolatedPricesConfig(
+            asset_list=list(resolved.source_price_asset_identifiers),
+            source_price_instance=bars_ref,
+            upsample_frequency_id=configuration.upsample_frequency_id,
+            intraday_bar_interpolation_rule=(configuration.intraday_bar_interpolation_rule),
+        )
+    )
+    portfolio_marks = BinancePortfolioMarks(
+        config=BinancePortfolioMarkConfig(
+            offset_start=resolved.signal_start_time,
+            asset_list=list(resolved.held_asset_identifiers),
+            source_price_instance=valuation_source,
+            price_asset_identifier=resolved.quote_asset_identifier,
+            price_column=configuration.valuation_column,
+        )
+    )
+    funding_source = BinancePerpetualFundingRateDataNode(
+        config=BinancePerpetualFundingRateConfig(
+            asset_list=list(resolved.held_asset_identifiers),
+        )
+    )
+
+    calendar = ensure_crypto_24_7_calendar(
+        valid_from=resolved.signal_start_time.date(),
+        valid_to=dt.date.today() + dt.timedelta(days=1),
+    )
+    if str(calendar.unique_identifier) != rebalance.calendar_identifier:
+        raise ValueError("The configured rebalance Calendar does not match CRYPTO_24_7.")
+    calendar_events = PortfolioCalendarEvents(
+        config=PortfolioCalendarEventsConfiguration(
+            offset_start=resolved.signal_start_time,
+            calendar_identifier=rebalance.calendar_identifier,
+            session_label=rebalance.session_label,
+            event_types=(rebalance.rebalance_event,),
+        )
+    )
+
+    terms_by_asset = resolve_usdm_perpetual_funding_terms(
+        resolved.held_asset_identifiers,
+        valuation_asset_identifier=resolved.quote_asset_identifier,
+    )
+    maximum_staleness = dt.timedelta(seconds=configuration.valuation_maximum_staleness_seconds)
+    variation_margin_model = BinanceUsdmVariationMarginCashFlowModel(
+        mark_source=portfolio_marks,
+        terms_by_asset_identifier=terms_by_asset,
+        valuation_asset_identifier=resolved.quote_asset_identifier,
+    )
+    funding_model = build_binance_usdm_funding_cash_flow_model(
+        resolved.held_asset_identifiers,
+        valuation_asset_identifier=resolved.quote_asset_identifier,
+        funding_source=funding_source,
+    )
+    strategy = CalendarEventSignal(
+        calendar_events_instance=calendar_events,
+        calendar_identifier=rebalance.calendar_identifier,
+        session_label=rebalance.session_label,
+        rebalance_event=rebalance.rebalance_event,
+        event_offset=dt.timedelta(seconds=rebalance.event_offset_seconds),
+        rebalance_cadence=rebalance.rebalance_cadence,
+        rebalance_weekday=rebalance.rebalance_weekday,
+        execution_model_instance=TargetWeightExecutionModel(
+            instrument_specs=build_usdm_instrument_execution_specs(resolved.exposure_mappings),
+            price_column="price",
+            maximum_staleness=maximum_staleness,
+        ),
+        execution_cost_model_instances=(
+            ProportionalExecutionCostModel(rate=configuration.commission_fee),
+        ),
+    )
+    accounting_configuration = PortfolioAccountingConfiguration(
+        valuation_asset_identifier=resolved.quote_asset_identifier,
+        initial_nav=float(configuration.initial_nav),
+        initial_state_time_index=(resolved.signal_start_time - dt.timedelta(microseconds=1)),
+        position_valuation_model_instance=(
+            BinanceUsdmVariationMarginValuationModel(
+                valuation_source=portfolio_marks,
+                maximum_staleness=maximum_staleness,
+            )
+        ),
+        lifecycle_event_model_instances=(
+            variation_margin_model,
+            funding_model,
+        ),
+    )
+    description = configuration.description or (
+        "Universe-backed Binance market-cap portfolio expressed with linear "
+        "USD-M perpetual Futures and ledger-based funding accounting."
+    )
+    portfolio_configuration = PortfolioConfiguration(
+        portfolio_build_configuration=PortfolioBuildConfiguration(
+            valuation_source_instance=portfolio_marks,
+            valuation_column="price",
+            valuation_alignment_policy=ValuationAlignmentPolicy(
+                maximum_staleness=maximum_staleness,
+                fail_on_missing_values=configuration.fail_on_missing_prices,
+            ),
+            execution_configuration=PortfolioExecutionConfiguration(
+                commission_fee=configuration.commission_fee
+            ),
+            backtesting_weights_configuration=BacktestingWeightsConfig(
+                signal_weights_instance=portfolio_signal,
+                rebalance_strategy_instance=strategy,
+            ),
+            accounting_configuration=accounting_configuration,
+        ),
+        portfolio_markets_configuration=PortfolioMarketsConfig(
+            portfolio_name=configuration.name,
+            front_end_details=FrontEndDetails(
+                description=description,
+                signal_name=resolved.signal_configuration.name,
+                signal_description=portfolio_signal.get_explanation(),
+                rebalance_strategy_name="CalendarEventSignal",
+                rebalance_strategy_description=(
+                    "TargetWeightExecutionModel with explicit USD-M contract "
+                    "terms, variation margin, funding, and costs."
+                ),
+            ),
+        ),
+    )
+    unique_identifier = portfolio_unique_identifier(configuration.uid)
+    portfolio_row = Portfolio.upsert(
+        unique_identifier=unique_identifier,
+        calendar_uid=calendar.uid,
+    )
+    portfolio_engine = PortfolioEngine.from_portfolio_configuration(
+        portfolio_configuration,
+        portfolio_identifier=unique_identifier,
+    )
+    portfolio_engine.OFFSET_START = accounting_configuration.initial_state_time_index
+    return PositionAwarePortfolioExecutionGraph(
+        valuation_source=valuation_source,
+        portfolio_marks=portfolio_marks,
+        calendar_events=calendar_events,
+        portfolio_signal=portfolio_signal,
+        funding_source=funding_source,
+        portfolio_engine=portfolio_engine,
+        portfolio_row=portfolio_row,
+    )
+
+
+def build_portfolio_graph(
+    resolved: ResolvedPortfolioConfiguration,
+) -> PortfolioExecutionGraph | PositionAwarePortfolioExecutionGraph:
     from msm.api.portfolios import Portfolio
     from msm_portfolios.configuration import (
         BacktestingWeightsConfig,
@@ -364,6 +840,10 @@ def build_portfolio_graph(resolved: ResolvedPortfolioConfiguration) -> Portfolio
 
     configuration = resolved.configuration
     rebalance = resolved.rebalance_configuration
+    if configuration.exposure_type == "usdm_perpetual":
+        return build_position_aware_portfolio_graph(resolved)
+    if configuration.exposure_type != "spot_currency":
+        raise ValueError(f"Unsupported portfolio exposure_type {configuration.exposure_type!r}.")
     signal = build_universe_market_cap_signal(resolved.signal_configuration)
     signal.set_runtime_asset_list(list(resolved.held_asset_identifiers))
     if signal.signal_uid != resolved.signal_uid:
@@ -471,6 +951,41 @@ def execute_portfolio_configuration(configuration_uid: Any) -> PortfolioExecutio
     graph = build_portfolio_graph(resolved)
     interpolation_result = graph.valuation_source.run(update_tree=False)
     calendar_events_result = graph.calendar_events.run(update_tree=False)
+    if isinstance(graph, PositionAwarePortfolioExecutionGraph):
+        mark_result = graph.portfolio_marks.run(update_tree=False)
+        portfolio_signal_result = graph.portfolio_signal.run(update_tree=False)
+        funding_result = graph.funding_source.run(update_tree=False)
+        _require_observed_funding_coverage(
+            resolved.held_asset_identifiers,
+            start=resolved.signal_start_time,
+        )
+        portfolio_result = graph.portfolio_engine.run(
+            update_tree=False,
+            update_pointers=True,
+        )
+        persisted = graph.portfolio_row
+        if resolved.configuration.portfolio_uid is None or str(
+            resolved.configuration.portfolio_uid
+        ) != str(persisted.uid):
+            update_portfolio_configuration(
+                resolved.configuration.uid,
+                portfolio_uid=uuid.UUID(str(persisted.uid)),
+            )
+        return PortfolioExecutionResult(
+            configuration_uid=str(resolved.configuration.uid),
+            signal_uid=resolved.signal_uid,
+            portfolio_uid=str(persisted.uid),
+            portfolio_unique_identifier=str(persisted.unique_identifier),
+            interpolation_result=interpolation_result,
+            calendar_events_result=calendar_events_result,
+            rebalance_result=None,
+            portfolio_weights_result=None,
+            portfolio_result=portfolio_result,
+            exposure_type="usdm_perpetual",
+            mark_result=mark_result,
+            portfolio_signal_result=portfolio_signal_result,
+            funding_result=funding_result,
+        )
     signal_statistics = graph.portfolio_node.signal_weights.get_update_statistics()
     signal_statistics.filter_identity_level(level=1, filters=[resolved.signal_uid])
     graph.portfolio_node.signal_weights.update_statistics = signal_statistics
@@ -513,12 +1028,17 @@ def _summarize_run_result(value: Any) -> Any:
 
 
 __all__ = [
+    "FundingCoverage",
     "PortfolioExecutionGraph",
+    "PositionAwarePortfolioExecutionGraph",
     "PortfolioExecutionResult",
     "PortfolioPreflight",
     "QuoteMappedPortfoliosDataNode",
     "ResolvedPortfolioConfiguration",
     "build_portfolio_graph",
+    "build_position_aware_portfolio_graph",
+    "binance_position_aware_portfolio_job_available",
+    "coordinated_execution_simulation_available",
     "execute_portfolio_configuration",
     "portfolio_unique_identifier",
     "preflight_portfolio_configuration",

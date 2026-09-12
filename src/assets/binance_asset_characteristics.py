@@ -69,7 +69,10 @@ class BinanceAssetCharacteristicsTable(
     asset_unique_identifier: Mapped[str] = mapped_column(
         String(255),
         nullable=False,
-        info={"label": "Asset Identifier", "description": "Canonical AssetTable.unique_identifier."},
+        info={
+            "label": "Asset Identifier",
+            "description": "Canonical AssetTable.unique_identifier.",
+        },
     )
     asset_family: Mapped[str] = mapped_column(
         String(32),
@@ -89,7 +92,10 @@ class BinanceAssetCharacteristicsTable(
     asset_kind: Mapped[str] = mapped_column(
         String(32),
         nullable=False,
-        info={"label": "Asset Kind", "description": "Project classification of the Binance instrument."},
+        info={
+            "label": "Asset Kind",
+            "description": "Project classification of the Binance instrument.",
+        },
     )
     binance_symbol: Mapped[str | None] = mapped_column(
         String(64),
@@ -109,22 +115,34 @@ class BinanceAssetCharacteristicsTable(
     base_asset_unique_identifier: Mapped[str | None] = mapped_column(
         String(255),
         nullable=True,
-        info={"label": "Base Asset", "description": "Canonical identifier of the instrument's base asset."},
+        info={
+            "label": "Base Asset",
+            "description": "Canonical identifier of the instrument's base asset.",
+        },
     )
     quote_asset_unique_identifier: Mapped[str | None] = mapped_column(
         String(255),
         nullable=True,
-        info={"label": "Quote Asset", "description": "Canonical identifier of the instrument's quote asset."},
+        info={
+            "label": "Quote Asset",
+            "description": "Canonical identifier of the instrument's quote asset.",
+        },
     )
     margin_asset_unique_identifier: Mapped[str | None] = mapped_column(
         String(255),
         nullable=True,
-        info={"label": "Margin Asset", "description": "Canonical identifier of the margin currency."},
+        info={
+            "label": "Margin Asset",
+            "description": "Canonical identifier of the margin currency.",
+        },
     )
     underlying_index_unique_identifier: Mapped[str | None] = mapped_column(
         String(255),
         nullable=True,
-        info={"label": "Underlying Index", "description": "Canonical identifier of the underlying index."},
+        info={
+            "label": "Underlying Index",
+            "description": "Canonical identifier of the underlying index.",
+        },
     )
     futures_type: Mapped[str | None] = mapped_column(
         String(64),
@@ -144,7 +162,10 @@ class BinanceAssetCharacteristicsTable(
     maturity_code: Mapped[str | None] = mapped_column(
         String(32),
         nullable=True,
-        info={"label": "Maturity Code", "description": "Exchange maturity code for dated contracts."},
+        info={
+            "label": "Maturity Code",
+            "description": "Exchange maturity code for dated contracts.",
+        },
     )
     delivery_date: Mapped[dt.datetime | None] = mapped_column(
         DateTime(timezone=True),
@@ -154,47 +175,92 @@ class BinanceAssetCharacteristicsTable(
     onboard_date: Mapped[dt.datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
-        info={"label": "Onboard Date", "description": "UTC timestamp when Binance listed the instrument."},
+        info={
+            "label": "Onboard Date",
+            "description": "UTC timestamp when Binance listed the instrument.",
+        },
     )
     underlying_type: Mapped[str | None] = mapped_column(
         String(64),
         nullable=True,
-        info={"label": "Underlying Type", "description": "Binance classification of the underlying."},
+        info={
+            "label": "Underlying Type",
+            "description": "Binance classification of the underlying.",
+        },
     )
     underlying_sub_type: Mapped[list[str] | None] = mapped_column(
         JSON,
         nullable=True,
-        info={"label": "Underlying Subtypes", "description": "Binance underlying subtype classifications."},
+        info={
+            "label": "Underlying Subtypes",
+            "description": "Binance underlying subtype classifications.",
+        },
     )
     contract_size: Mapped[str | None] = mapped_column(
         String(64),
         nullable=True,
-        info={"label": "Contract Size", "description": "Exchange contract-size value preserved as text."},
+        info={
+            "label": "Contract Size",
+            "description": "Exchange contract-size value preserved as text.",
+        },
+    )
+    quantity_step: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        info={
+            "label": "Quantity Step",
+            "description": (
+                "Persisted exchange quantity increment used for deterministic execution."
+            ),
+        },
+    )
+    execution_terms_revision: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        info={
+            "label": "Execution Terms Revision",
+            "description": ("SHA-256 revision of normalized instrument execution semantics."),
+        },
     )
     spot_reference_unique_identifier: Mapped[str | None] = mapped_column(
         String(255),
         nullable=True,
-        info={"label": "Spot Reference", "description": "Canonical identifier of the related spot instrument."},
+        info={
+            "label": "Spot Reference",
+            "description": "Canonical identifier of the related spot instrument.",
+        },
     )
     is_spot_trading_allowed: Mapped[bool | None] = mapped_column(
         Boolean,
         nullable=True,
-        info={"label": "Spot Trading Allowed", "description": "Whether Binance reports spot trading as allowed."},
+        info={
+            "label": "Spot Trading Allowed",
+            "description": "Whether Binance reports spot trading as allowed.",
+        },
     )
     is_margin_trading_allowed: Mapped[bool | None] = mapped_column(
         Boolean,
         nullable=True,
-        info={"label": "Margin Trading Allowed", "description": "Whether Binance reports margin trading as allowed."},
+        info={
+            "label": "Margin Trading Allowed",
+            "description": "Whether Binance reports margin trading as allowed.",
+        },
     )
     source_retrieved_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
-        info={"label": "Source Retrieved At", "description": "UTC timestamp when the source payload was retrieved."},
+        info={
+            "label": "Source Retrieved At",
+            "description": "UTC timestamp when the source payload was retrieved.",
+        },
     )
     last_seen_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
-        info={"label": "Last Seen At", "description": "UTC timestamp of the most recent successful discovery."},
+        info={
+            "label": "Last Seen At",
+            "description": "UTC timestamp of the most recent successful discovery.",
+        },
     )
 
 
@@ -203,9 +269,7 @@ class BinanceAssetCharacteristics(BaseModel):
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 
-    __table__: ClassVar[type[BinanceAssetCharacteristicsTable]] = (
-        BinanceAssetCharacteristicsTable
-    )
+    __table__: ClassVar[type[BinanceAssetCharacteristicsTable]] = BinanceAssetCharacteristicsTable
     __upsert_keys__: ClassVar[tuple[str, ...]] = ("asset_uid",)
 
     uid: uuid.UUID = Field(validation_alias=AliasChoices("uid", "asset_uid"))
@@ -231,6 +295,8 @@ class BinanceAssetCharacteristics(BaseModel):
     underlying_type: str | None = None
     underlying_sub_type: list[str] | None = None
     contract_size: str | None = None
+    quantity_step: str | None = None
+    execution_terms_revision: str | None = None
     spot_reference_unique_identifier: str | None = None
     is_spot_trading_allowed: bool | None = None
     is_margin_trading_allowed: bool | None = None
@@ -243,12 +309,8 @@ class BinanceSpotAssetCharacteristicsLookup(BaseModel):
 
     model_config = ConfigDict(arbitrary_types_allowed=True, frozen=True)
 
-    by_asset_uid: dict[uuid.UUID, BinanceAssetCharacteristics] = Field(
-        default_factory=dict
-    )
-    by_asset_unique_identifier: dict[str, BinanceAssetCharacteristics] = Field(
-        default_factory=dict
-    )
+    by_asset_uid: dict[uuid.UUID, BinanceAssetCharacteristics] = Field(default_factory=dict)
+    by_asset_unique_identifier: dict[str, BinanceAssetCharacteristics] = Field(default_factory=dict)
 
 
 class BinanceAssetCharacteristicsLookup(BaseModel):
@@ -256,9 +318,7 @@ class BinanceAssetCharacteristicsLookup(BaseModel):
 
     model_config = ConfigDict(arbitrary_types_allowed=True, frozen=True)
 
-    by_asset_unique_identifier: dict[str, BinanceAssetCharacteristics] = Field(
-        default_factory=dict
-    )
+    by_asset_unique_identifier: dict[str, BinanceAssetCharacteristics] = Field(default_factory=dict)
 
 
 def _normalize_timestamp(value: dt.datetime | None) -> dt.datetime:
@@ -346,8 +406,7 @@ def _search_spot_characteristics_rows(
         limit=max(500, max(query_sizes)),
     )
     return [
-        BinanceAssetCharacteristics.model_validate(row)
-        for row in operation_result_rows(result)
+        BinanceAssetCharacteristics.model_validate(row) for row in operation_result_rows(result)
     ]
 
 
@@ -375,9 +434,7 @@ def _build_spot_characteristics_lookup(
         else:
             by_asset_uid[asset_uid] = row
 
-        existing_by_unique_identifier = by_asset_unique_identifier.get(
-            row.asset_unique_identifier
-        )
+        existing_by_unique_identifier = by_asset_unique_identifier.get(row.asset_unique_identifier)
         if (
             existing_by_unique_identifier is not None
             and _coerce_uuid(existing_by_unique_identifier.asset_uid) != asset_uid
@@ -422,9 +479,7 @@ def _build_characteristics_lookup(
             f"{sorted(duplicate_unique_identifiers)!r}."
         )
 
-    return BinanceAssetCharacteristicsLookup(
-        by_asset_unique_identifier=by_asset_unique_identifier
-    )
+    return BinanceAssetCharacteristicsLookup(by_asset_unique_identifier=by_asset_unique_identifier)
 
 
 def load_binance_asset_characteristics_lookup(
@@ -463,8 +518,7 @@ def load_binance_asset_characteristics_lookup(
         limit=max(500, len(normalized_unique_identifiers)),
     )
     rows = [
-        BinanceAssetCharacteristics.model_validate(row)
-        for row in operation_result_rows(result)
+        BinanceAssetCharacteristics.model_validate(row) for row in operation_result_rows(result)
     ]
     return _build_characteristics_lookup(rows)
 
@@ -480,11 +534,7 @@ def load_binance_asset_characteristics_by_binance_symbol(
     timeout: int | float | tuple[float, float] | None = None,
 ) -> dict[str, BinanceAssetCharacteristics]:
     normalized_symbols = sorted(
-        {
-            str(symbol).strip().upper()
-            for symbol in binance_symbols
-            if str(symbol).strip()
-        }
+        {str(symbol).strip().upper() for symbol in binance_symbols if str(symbol).strip()}
     )
     if not normalized_symbols:
         return {}
@@ -512,8 +562,7 @@ def load_binance_asset_characteristics_by_binance_symbol(
         limit=max(500, len(normalized_symbols)),
     )
     rows = [
-        BinanceAssetCharacteristics.model_validate(row)
-        for row in operation_result_rows(result)
+        BinanceAssetCharacteristics.model_validate(row) for row in operation_result_rows(result)
     ]
     rows_by_symbol: dict[str, BinanceAssetCharacteristics] = {}
     duplicates: set[str] = set()
@@ -522,10 +571,7 @@ def load_binance_asset_characteristics_by_binance_symbol(
         if not symbol:
             continue
         existing = rows_by_symbol.get(symbol)
-        if (
-            existing is not None
-            and existing.asset_unique_identifier != row.asset_unique_identifier
-        ):
+        if existing is not None and existing.asset_unique_identifier != row.asset_unique_identifier:
             duplicates.add(symbol)
         else:
             rows_by_symbol[symbol] = row
@@ -632,9 +678,7 @@ def resolve_binance_spot_asset_characteristics_by_identity(
     resolved_row = row_by_uid or row_by_unique_identifier
     assert resolved_row is not None
 
-    if asset_uid is not None and _coerce_uuid(resolved_row.asset_uid) != _coerce_uuid(
-        asset_uid
-    ):
+    if asset_uid is not None and _coerce_uuid(resolved_row.asset_uid) != _coerce_uuid(asset_uid):
         raise ValueError(
             "Resolved BinanceAssetCharacteristics row does not match requested asset_uid "
             f"{asset_uid!r}: {resolved_row.model_dump()!r}."
@@ -685,9 +729,7 @@ def write_binance_spot_asset_characteristics(
         spot_runtime=spot_runtime,
         timeout=timeout,
     )
-    observed_at = _normalize_timestamp(
-        source_retrieved_at or getattr(plan, "generated_at", None)
-    )
+    observed_at = _normalize_timestamp(source_retrieved_at or getattr(plan, "generated_at", None))
     written_rows: dict[str, BinanceAssetCharacteristics] = {}
 
     for currency in plan.currencies:
@@ -756,9 +798,7 @@ def _futures_asset_family(plan: Any) -> str:
         return BINANCE_USDM_FUTURES_ASSET_FAMILY
     if futures_type == BINANCE_COINM_FUTURES_TYPE:
         return BINANCE_COINM_FUTURES_ASSET_FAMILY
-    raise ValueError(
-        f"Unsupported Binance futures_type for sidecar write: {futures_type!r}."
-    )
+    raise ValueError(f"Unsupported Binance futures_type for sidecar write: {futures_type!r}.")
 
 
 def _enum_or_raw_value(value: Any) -> str | None:
@@ -801,9 +841,13 @@ def build_current_snapshot_from_binance_characteristics(
         "contract_type": characteristics.contract_type,
         "maturity_code": characteristics.maturity_code,
         "contract_size": characteristics.contract_size,
-        "spot_reference_unique_identifier": (
-            characteristics.spot_reference_unique_identifier
+        "quantity_step": getattr(characteristics, "quantity_step", None),
+        "execution_terms_revision": getattr(
+            characteristics,
+            "execution_terms_revision",
+            None,
         ),
+        "spot_reference_unique_identifier": (characteristics.spot_reference_unique_identifier),
         "is_spot_trading_allowed": characteristics.is_spot_trading_allowed,
         "is_margin_trading_allowed": characteristics.is_margin_trading_allowed,
     }
@@ -813,9 +857,7 @@ def build_current_snapshot_from_binance_characteristics(
         exchange_code=characteristics.venue,
         asset_ticker_group_id=symbol[:12],
         venue_specific_properties={
-            key: value
-            for key, value in venue_specific_properties.items()
-            if value is not None
+            key: value for key, value in venue_specific_properties.items() if value is not None
         },
     )
 
@@ -886,9 +928,7 @@ def write_binance_futures_asset_characteristics(
         futures_runtime=futures_runtime,
         timeout=timeout,
     )
-    observed_at = _normalize_timestamp(
-        source_retrieved_at or getattr(plan, "generated_at", None)
-    )
+    observed_at = _normalize_timestamp(source_retrieved_at or getattr(plan, "generated_at", None))
     asset_family = _futures_asset_family(plan)
     venue, market_type = _futures_venue_and_market_type(asset_family)
     futures_type = _futures_type(plan)
@@ -938,6 +978,16 @@ def write_binance_futures_asset_characteristics(
                     str(getattr(contract, "contract_size"))
                     if getattr(contract, "contract_size", None) is not None
                     else None
+                ),
+                "quantity_step": (
+                    str(getattr(contract, "quantity_step"))
+                    if getattr(contract, "quantity_step", None) is not None
+                    else None
+                ),
+                "execution_terms_revision": getattr(
+                    contract,
+                    "execution_terms_revision",
+                    None,
                 ),
                 "spot_reference_unique_identifier": getattr(
                     contract,

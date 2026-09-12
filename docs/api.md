@@ -16,14 +16,18 @@ credential validation, registration, and snapshots remain under `src/`.
 - `/v1/market-data/bar-configurations`, discovery, CRUD, and deterministic shared-dataset resolution
 - `/v1/signal-jobs`, discovery, CRUD, run/pause/resume/reconcile, Job runs, and signal observations
 - `/v1/portfolio-rebalance-configurations`, discovery, CRUD, and persisted-calendar policy
-- `/v1/portfolio-configurations`, discovery, CRUD, read-only preflight, run submission, and Job runs
+- `/v1/portfolio-configurations`, discovery, exposure capabilities, CRUD, read-only preflight,
+  run submission, Job runs, and ledger-derived accounting results
 - `/v1/operations/job-runs/{job_run_uid}`, owned JobRun status, logs, image, commit, and failure details
 - `/v1/universe-sources`, discovery, CRUD, and read-only CoinLore preview
 - `/v1/universes`, discovery, CRUD, assets, dry-run/execute Run, activation, deactivation, and removal
 
 Signal creation accepts an `universe_uid` and resolves the project's single
 `BinanceMarketCapTS` table internally. Portfolio creation accepts a
-`bars_configuration_uid`; neither workflow accepts a TimeIndexMetaTable UID.
+`bars_configuration_uid`, `exposure_type`, and optional `initial_nav`; USD-M perpetual
+exposure requires a positive initial NAV. The capability endpoint reports exposure prerequisites,
+and preflight resolves the derived Future signal plus the one canonical
+`BinancePerpetualFundingRateTS` dataset. Neither workflow accepts a TimeIndexMetaTable UID.
 
 Collection responses use `items` plus `pageInfo`. Discovery responses use
 `command-center.resource_discovery@v1`, and account bulk preflights use
@@ -76,3 +80,11 @@ The shared `InMemoryOperationStore` used for asset registration is process-local
 canonical owner-scoped observable-operation contract but is not restart-safe or suitable for multiple
 API workers. A multi-worker deployment must replace it with a durable shared store implementing the
 same contract.
+
+The repository consumes ms-markets 1.0.16 for position-aware portfolios. Its
+rebalance strategy owns execution sizing and costs, its accounting configuration
+owns valuation and lifecycle models, and `PortfolioEngine` is the only
+coordinated simulation and ledger-publication entry point. The Binance USD-M Job
+composes the engine with persisted execution terms, canonical marks, variation
+margin, and funding. The accounting result route uses the upstream pure ledger
+projections and resolves the canonical ledger internally.
