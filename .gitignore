@@ -12,3 +12,6 @@ __pycache__/
 .uv-cache/
 .uv-cache
 .pytest_cache/
+
+# Generated MkDocs output.
+site/
