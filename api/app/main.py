@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 import re
 from collections.abc import AsyncIterator
@@ -22,6 +23,8 @@ from .routers.signal_jobs import router as signal_jobs_router
 from .routers.universe_sources import router as universe_sources_router
 from .routers.universes import router as universes_router
 
+logger = logging.getLogger(__name__)
+
 
 def create_app(*, attach_runtime: bool = True) -> FastAPI:
     @asynccontextmanager
@@ -43,6 +46,10 @@ def create_app(*, attach_runtime: bool = True) -> FastAPI:
 
     @application.exception_handler(Exception)
     async def sanitized_unhandled_error(_request: Request, _exc: Exception) -> JSONResponse:
+        logger.error(
+            "Unhandled Binance API dependency failure.",
+            exc_info=(type(_exc), _exc, _exc.__traceback__),
+        )
         return JSONResponse(
             status_code=503,
             content={
