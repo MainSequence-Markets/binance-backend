@@ -14,7 +14,7 @@ from src.portfolios.market_cap_series import BinanceMarketCap, BinanceMarketCapS
 
 
 def test_runtime_dependency_versions_are_sdk8_targets() -> None:
-    assert version("mainsequence") == "8.1.11"
+    assert version("mainsequence") == "8.1.12"
     assert version("ms-markets") == "1.0.16"
 
 

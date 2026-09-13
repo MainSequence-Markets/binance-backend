@@ -32,6 +32,6 @@ def get_project_configuration(*, request_user_uid: str | None) -> ProjectConfigu
         supported_account_families=SUPPORTED_ACCOUNT_FAMILIES,
         supported_asset_classes=SUPPORTED_ASSET_CLASSES,
         request_user_uid=request_user_uid,
-        registered_account_count=account_collection.pageInfo.totalItems,
-        registered_asset_count=asset_collection.pageInfo.totalItems,
+        registered_account_count=account_collection.page_info.total_items,
+        registered_asset_count=asset_collection.page_info.total_items,
     )

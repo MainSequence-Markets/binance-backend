@@ -53,7 +53,7 @@ wheels = [
 
 [[package]]
 name = "binance-connectors"
-version = "0.1.27"
+version = "0.1.28"
 source = { editable = "." }
 dependencies = [
     { name = "boto3" },
@@ -80,7 +80,7 @@ requires-dist = [
     { name = "ms-markets", extras = ["portfolios"], specifier = ">=1.0.16" },
     { name = "pip", specifier = ">=26.0.1" },
     { name = "setuptools", specifier = ">=82.0.1" },
-    { name = "uvicorn", specifier = ">=0.44.0" },
+    { name = "uvicorn", specifier = "==0.52.4" },
 ]
 provides-extras = ["s3"]
 
@@ -371,7 +371,7 @@ wheels = [
 
 [[package]]
 name = "mainsequence"
-version = "8.1.11"
+version = "8.1.12"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
@@ -397,9 +397,9 @@ dependencies = [
     { name = "typer" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/34/36/c938953b57cf233976c6ff2cb94078a4c756ae0987e58d13bfd130d83f48/mainsequence-8.1.11.tar.gz", hash = "sha256:b9270b84026dbbf729d1d1ecac7c2022a37d07718c124f49ad6c83cbc2aea53a", size = 540742, upload-time = "2026-09-12T14:16:29.728Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ea/09/b2d51fb558231a9c8645c796a704db84514294cef93644f45f635fbef49a/mainsequence-8.1.12.tar.gz", hash = "sha256:e273cf2ccebf50b308cfb60276b7f6047ad6e59a35a21c2831390d7ca76f141d", size = 540786, upload-time = "2026-09-12T19:20:30.966Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9f/e7/973713aef75a0c56fc719642c592370563d0c2c3783e10f1d1229c8d2685/mainsequence-8.1.11-py3-none-any.whl", hash = "sha256:abeb5e9b51544240c6f602f65b34116ff221e0a403a90fbde4582fd180c1a52d", size = 411771, upload-time = "2026-09-12T14:16:27.805Z" },
+    { url = "https://files.pythonhosted.org/packages/8f/99/a2578bf7117a18b60afc79d2d2f18234b242dd9e78dfb61965948f8e9db9/mainsequence-8.1.12-py3-none-any.whl", hash = "sha256:2170a32dd6ad51a27a40fd03ee7c64b9e93bcbe0d53e1da17ea7ea7f5d993bec", size = 411716, upload-time = "2026-09-12T19:20:28.817Z" },
 ]
 
 [[package]]
@@ -1214,13 +1214,13 @@ wheels = [
 
 [[package]]
 name = "uvicorn"
-version = "0.49.0"
+version = "0.52.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
     { name = "h11" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c4/1f/fa18009dea8469069cca78a4e877a008ab78f08b064bfc9ab891579077ff/uvicorn-0.49.0.tar.gz", hash = "sha256:ebf4271aa580d9de97f93192d4595176df6e91f9aae919ca73e4fc07df1e66a3", size = 91284, upload-time = "2026-06-03T22:01:30.448Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f2/0f/3f86e61397dd33bf2ccf28188c40db6a740658aeebbbf6e7dbc101a1f487/uvicorn-0.52.4.tar.gz", hash = "sha256:73acfee47a0b133c5de13d219492d62d8a31e935f4fe6e41a232451a15379f86", size = 100627, upload-time = "2026-08-19T06:27:41.821Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/88/fa/e1388bbcf24ef3274f45c0c1c7b501fd14971037c1b6ee23610553307497/uvicorn-0.49.0-py3-none-any.whl", hash = "sha256:ba3d14c3ee7e41c6c654c46c9eb489d33213cdd30aa1696eab1374337c13f68f", size = 71376, upload-time = "2026-06-03T22:01:29.037Z" },
+    { url = "https://files.pythonhosted.org/packages/f1/79/4a20b54ab0491485ccd8c077db2d39187c7f12b3e15485d38a7be37c81b4/uvicorn-0.52.4-py3-none-any.whl", hash = "sha256:f86e41a149d7d05a9969337e3946a9c171c06a5d42680896daaba624aeac8da1", size = 79871, upload-time = "2026-08-19T06:27:40.36Z" },
 ]

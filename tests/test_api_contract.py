@@ -113,7 +113,6 @@ EXPECTED_CAPABILITY_OPERATIONS = {
     ("GET", "/v1/portfolio-configurations/{configuration_uid}/accounting"),
 }
 
-
 def test_api_exposes_alpaca_compatible_core_route_structure() -> None:
     app = create_app(attach_runtime=False)
     operations = {
@@ -124,7 +123,6 @@ def test_api_exposes_alpaca_compatible_core_route_structure() -> None:
     }
 
     assert operations == EXPECTED_CAPABILITY_OPERATIONS
-
 
 def test_health_and_discovery_work_without_platform_io() -> None:
     with TestClient(create_app(attach_runtime=False)) as client:
@@ -151,6 +149,26 @@ def test_health_and_discovery_work_without_platform_io() -> None:
     ResourceDiscovery.model_validate(asset_discovery.json())
 
 
+def test_project_configuration_reads_collection_counts(monkeypatch) -> None:
+    from api.app.services import project_state
+    from api.app.services.common import collection_response
+
+    monkeypatch.setattr(
+        project_state,
+        "list_accounts",
+        lambda **_kwargs: collection_response(items=[], total=2, limit=1, offset=0),
+    )
+    monkeypatch.setattr(
+        project_state,
+        "list_assets",
+        lambda **_kwargs: collection_response(items=[], total=3, limit=1, offset=0),
+    )
+
+    configuration = project_state.get_project_configuration(request_user_uid="user-1")
+
+    assert configuration.registered_account_count == 2
+    assert configuration.registered_asset_count == 3
+
 def test_http_contract_machinery_comes_from_ms_markets() -> None:
     from api.app.errors import api_http_error
     from api.app.services import assets
@@ -173,7 +191,6 @@ def test_http_contract_machinery_comes_from_ms_markets() -> None:
         "/v1/accounts/{account_uid}/holdings/actions/capture/preflight",
     }
 
-
 def test_asset_registration_normalizes_exact_symbols() -> None:
     request = AssetRegistrationRequest(
         asset_class="spot",
@@ -181,7 +198,6 @@ def test_asset_registration_normalizes_exact_symbols() -> None:
     )
 
     assert request.symbols == ["BTCUSDT", "ETHUSDT"]
-
 
 def test_account_registration_accepts_secret_references_only() -> None:
     request = AccountRegistrationRequest(
@@ -205,7 +221,6 @@ def test_account_registration_accepts_secret_references_only() -> None:
     else:
         raise AssertionError("Raw credential fields must be rejected by the HTTP schema.")
 
-
 def test_universe_source_normalizes_explicit_currency_exclusions() -> None:
     request = UniverseSourceCreateRequest(
         name="Top 10 excluding coins",
@@ -214,7 +229,6 @@ def test_universe_source_normalizes_explicit_currency_exclusions() -> None:
     )
 
     assert request.excluded_currency_symbols == ["DOGE", "XRP"]
-
 
 def test_dependency_errors_are_sanitized(monkeypatch) -> None:
     from api.app.routers import accounts
@@ -230,7 +244,6 @@ def test_dependency_errors_are_sanitized(monkeypatch) -> None:
     assert response.status_code == 503
     assert response.json()["detail"]["code"] == "dependency_unavailable"
     assert "SECRET provider detail" not in response.text
-
 
 def test_registration_operation_is_owner_scoped_and_observable(monkeypatch) -> None:
     from api.app.services import assets
