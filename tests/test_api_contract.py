@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from api.app.main import create_app
 from api.app.schemas import (
     AccountRegistrationRequest,
@@ -9,6 +10,7 @@ from api.app.schemas import (
     ResourceCollection,
     ResourceDiscoveryResponse,
     UniverseSourceCreateRequest,
+    UniverseUpdateRequest,
 )
 from fastapi.testclient import TestClient
 from msm.api.http import (
@@ -67,8 +69,8 @@ EXPECTED_CAPABILITY_OPERATIONS = {
     ("POST", "/v1/universes"),
     ("GET", "/v1/universes/discovery"),
     ("POST", "/v1/universes/run"),
-    ("POST", "/v1/universes/activate"),
-    ("POST", "/v1/universes/deactivate"),
+    ("POST", "/v1/universes/lock"),
+    ("POST", "/v1/universes/unlock"),
     ("POST", "/v1/universes/remove"),
     ("GET", "/v1/universes/{universe_uid}"),
     ("PATCH", "/v1/universes/{universe_uid}"),
@@ -113,6 +115,7 @@ EXPECTED_CAPABILITY_OPERATIONS = {
     ("GET", "/v1/portfolio-configurations/{configuration_uid}/accounting"),
 }
 
+
 def test_api_exposes_alpaca_compatible_core_route_structure() -> None:
     app = create_app(attach_runtime=False)
     operations = {
@@ -123,6 +126,7 @@ def test_api_exposes_alpaca_compatible_core_route_structure() -> None:
     }
 
     assert operations == EXPECTED_CAPABILITY_OPERATIONS
+
 
 def test_health_and_discovery_work_without_platform_io() -> None:
     with TestClient(create_app(attach_runtime=False)) as client:
@@ -142,11 +146,50 @@ def test_health_and_discovery_work_without_platform_io() -> None:
     assert account_discovery.json()["resource"]["label"] == "Binance Accounts"
     assert holdings_discovery.json()["resource"]["label"] == "Account Holdings"
     assert source_discovery.json()["resource"]["label"] == "Binance Universe Sources"
+    source_columns = {column["id"]: column for column in source_discovery.json()["list"]["columns"]}
+    assert source_columns["excluded-currency-symbols"]["data_type"] == "list"
     assert universe_discovery.json()["resource"]["label"] == "Binance Asset Universes"
+    universe_columns = {
+        column["id"]: column for column in universe_discovery.json()["list"]["columns"]
+    }
+    assert universe_columns["is-locked"]["header"] == "Locked"
+    assert universe_columns["is-locked"]["value_path"] == "is_locked"
+    assert "is-active" not in universe_columns
+    universe_actions = {
+        action["id"]: action for action in universe_discovery.json()["bulk_actions"]
+    }
+    assert set(universe_actions) == {"run", "lock", "unlock", "remove"}
+    assert all("preflight_endpoint" not in action for action in universe_actions.values())
+    assert universe_actions["run"] == {
+        "id": "run",
+        "label": "Populate assets",
+        "endpoint": "/v1/universes/run",
+        "method": "POST",
+        "selection_modes": ["explicit"],
+        "options": [
+            {
+                "key": "execute",
+                "type": "boolean",
+                "default": True,
+                "label": "Execute population",
+                "description": (
+                    "Register missing base-currency assets, replace the linked AssetCategory "
+                    "membership, and publish current market-cap observations. Turn this off "
+                    "for a read-only plan."
+                ),
+            }
+        ],
+        "tone": "primary",
+    }
+    assert universe_actions["lock"]["endpoint"] == "/v1/universes/lock"
+    assert universe_actions["lock"]["tone"] == "warning"
+    assert universe_actions["unlock"]["endpoint"] == "/v1/universes/unlock"
+    assert universe_actions["remove"]["endpoint"] == "/v1/universes/remove"
     assert bars_discovery.json()["resource"]["label"] == "Binance Bar Configurations"
     assert asset_discovery.headers["cache-control"] == "private, max-age=0, must-revalidate"
     assert "Authorization" in asset_discovery.headers["vary"]
     ResourceDiscovery.model_validate(asset_discovery.json())
+    ResourceDiscovery.model_validate(universe_discovery.json())
 
 
 def test_project_configuration_reads_collection_counts(monkeypatch) -> None:
@@ -168,6 +211,7 @@ def test_project_configuration_reads_collection_counts(monkeypatch) -> None:
 
     assert configuration.registered_account_count == 2
     assert configuration.registered_asset_count == 3
+
 
 def test_http_contract_machinery_comes_from_ms_markets() -> None:
     from api.app.errors import api_http_error
@@ -191,6 +235,7 @@ def test_http_contract_machinery_comes_from_ms_markets() -> None:
         "/v1/accounts/{account_uid}/holdings/actions/capture/preflight",
     }
 
+
 def test_asset_registration_normalizes_exact_symbols() -> None:
     request = AssetRegistrationRequest(
         asset_class="spot",
@@ -198,6 +243,7 @@ def test_asset_registration_normalizes_exact_symbols() -> None:
     )
 
     assert request.symbols == ["BTCUSDT", "ETHUSDT"]
+
 
 def test_account_registration_accepts_secret_references_only() -> None:
     request = AccountRegistrationRequest(
@@ -221,6 +267,7 @@ def test_account_registration_accepts_secret_references_only() -> None:
     else:
         raise AssertionError("Raw credential fields must be rejected by the HTTP schema.")
 
+
 def test_universe_source_normalizes_explicit_currency_exclusions() -> None:
     request = UniverseSourceCreateRequest(
         name="Top 10 excluding coins",
@@ -229,6 +276,54 @@ def test_universe_source_normalizes_explicit_currency_exclusions() -> None:
     )
 
     assert request.excluded_currency_symbols == ["DOGE", "XRP"]
+
+
+def test_universe_source_creation_serializes_domain_row(monkeypatch) -> None:
+    import datetime as dt
+    import uuid
+
+    from api.app.services import universe_sources
+
+    from src.universes.sources import UniverseSource
+
+    source_uid = uuid.uuid4()
+    now = dt.datetime(2026, 9, 13, tzinfo=dt.timezone.utc)
+    monkeypatch.setattr(
+        universe_sources,
+        "create_universe_source",
+        lambda **_kwargs: UniverseSource(
+            uid=source_uid,
+            name="Top 10 crypto",
+            source_kind="market_cap",
+            provider="coinlore",
+            top_n=10,
+            denomination="USD",
+            exclude_stablecoins=True,
+            excluded_currency_symbols=("USDT",),
+            enabled=True,
+            created_at=now,
+            updated_at=now,
+        ),
+    )
+
+    with TestClient(create_app(attach_runtime=False)) as client:
+        response = client.post(
+            "/v1/universe-sources",
+            json={"name": "Top 10 crypto", "top_n": 10},
+        )
+
+    assert response.status_code == 201
+    assert response.json()["uid"] == str(source_uid)
+    assert response.json()["excluded_currency_symbols"] == ["USDT"]
+
+
+def test_universe_update_exposes_locked_not_active() -> None:
+    assert UniverseUpdateRequest(is_locked=True).model_dump(exclude_unset=True) == {
+        "is_locked": True
+    }
+    with pytest.raises(ValidationError):
+        UniverseUpdateRequest.model_validate({"is_active": False})
+
 
 def test_dependency_errors_are_sanitized(monkeypatch) -> None:
     from api.app.routers import accounts
@@ -244,6 +339,7 @@ def test_dependency_errors_are_sanitized(monkeypatch) -> None:
     assert response.status_code == 503
     assert response.json()["detail"]["code"] == "dependency_unavailable"
     assert "SECRET provider detail" not in response.text
+
 
 def test_registration_operation_is_owner_scoped_and_observable(monkeypatch) -> None:
     from api.app.services import assets

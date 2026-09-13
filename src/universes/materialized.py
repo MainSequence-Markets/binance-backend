@@ -11,7 +11,7 @@ from src.universes.registry import (
     create_asset_universe_row,
     get_asset_universe,
     get_asset_universe_by_source_uid,
-    set_asset_universe_active,
+    set_asset_universe_locked,
 )
 
 INTERNAL_UNIVERSE_PREFIX = "BINANCE__UNIVERSE__"
@@ -68,7 +68,7 @@ def get_asset_universe_view(universe_uid: uuid.UUID | str) -> dict[str, Any] | N
             AssetUniverseTable.uid.label("uid"),
             AssetUniverseTable.source_uid.label("source_uid"),
             AssetUniverseTable.asset_category_uid.label("asset_category_uid"),
-            AssetUniverseTable.is_active.label("is_active"),
+            AssetUniverseTable.is_locked.label("is_locked"),
             AssetUniverseTable.created_at.label("created_at"),
             AssetUniverseTable.updated_at.label("updated_at"),
             UniverseSourceTable.name.label("name"),
@@ -77,9 +77,7 @@ def get_asset_universe_view(universe_uid: uuid.UUID | str) -> dict[str, Any] | N
             UniverseSourceTable.top_n.label("top_n"),
             UniverseSourceTable.denomination.label("denomination"),
             UniverseSourceTable.exclude_stablecoins.label("exclude_stablecoins"),
-            UniverseSourceTable.excluded_currency_symbols.label(
-                "excluded_currency_symbols"
-            ),
+            UniverseSourceTable.excluded_currency_symbols.label("excluded_currency_symbols"),
             AssetCategoryTable.unique_identifier.label("category_unique_identifier"),
             AssetCategoryTable.display_name.label("display_name"),
             AssetCategoryTable.description.label("description"),
@@ -131,7 +129,7 @@ def list_asset_universes(
     limit: int = 25,
     offset: int = 0,
     search: str | None = None,
-    active: bool | None = None,
+    locked: bool | None = None,
     ordering: str = "display_name",
 ) -> tuple[list[dict[str, Any]], int]:
     from msm.api.base import operation_result_rows
@@ -156,7 +154,7 @@ def list_asset_universes(
             AssetUniverseTable.uid.label("uid"),
             AssetUniverseTable.source_uid.label("source_uid"),
             AssetUniverseTable.asset_category_uid.label("asset_category_uid"),
-            AssetUniverseTable.is_active.label("is_active"),
+            AssetUniverseTable.is_locked.label("is_locked"),
             AssetUniverseTable.created_at.label("created_at"),
             AssetUniverseTable.updated_at.label("updated_at"),
             UniverseSourceTable.name.label("name"),
@@ -165,9 +163,7 @@ def list_asset_universes(
             UniverseSourceTable.top_n.label("top_n"),
             UniverseSourceTable.denomination.label("denomination"),
             UniverseSourceTable.exclude_stablecoins.label("exclude_stablecoins"),
-            UniverseSourceTable.excluded_currency_symbols.label(
-                "excluded_currency_symbols"
-            ),
+            UniverseSourceTable.excluded_currency_symbols.label("excluded_currency_symbols"),
             AssetCategoryTable.unique_identifier.label("category_unique_identifier"),
             AssetCategoryTable.display_name.label("display_name"),
             AssetCategoryTable.description.label("description"),
@@ -181,8 +177,8 @@ def list_asset_universes(
             AssetCategoryMembershipTable.category_uid == AssetCategoryTable.uid,
         )
     )
-    if active is not None:
-        statement = statement.where(AssetUniverseTable.is_active == active)
+    if locked is not None:
+        statement = statement.where(AssetUniverseTable.is_locked == locked)
     if search:
         pattern = f"%{search.strip()}%"
         statement = statement.where(
@@ -312,7 +308,7 @@ def create_asset_universe_configuration(
             uid=universe_uid,
             source_uid=source.uid,
             asset_category_uid=category.uid,
-            is_active=True,
+            is_locked=False,
         )
         created = get_asset_universe_view(universe.uid)
         if created is None:
@@ -331,7 +327,7 @@ def update_asset_universe(
     *,
     display_name: str | None = None,
     description: str | None = None,
-    is_active: bool | None = None,
+    is_locked: bool | None = None,
 ) -> dict[str, Any]:
     from msm.api.assets import AssetCategory
 
@@ -345,8 +341,8 @@ def update_asset_universe(
     }
     if category_values:
         AssetCategory.update(current["asset_category_uid"], category_values)
-    if is_active is not None:
-        set_asset_universe_active(universe_uid, is_active=is_active)
+    if is_locked is not None:
+        set_asset_universe_locked(universe_uid, is_locked=is_locked)
     updated = get_asset_universe_view(universe_uid)
     if updated is None:
         raise RuntimeError("Updated Asset Universe could not be read back.")

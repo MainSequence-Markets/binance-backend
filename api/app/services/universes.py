@@ -9,7 +9,7 @@ from src.universes import (
     list_asset_universe_assets,
     list_asset_universes,
     run_asset_universe,
-    set_asset_universe_active,
+    set_asset_universe_locked,
     update_asset_universe,
 )
 
@@ -17,12 +17,14 @@ from ..schemas import UniverseCreateRequest, UniverseUpdateRequest
 from .common import collection_response
 
 
-def list_universes(*, limit: int, offset: int, search: str | None, active: bool | None, ordering: str):
+def list_universes(
+    *, limit: int, offset: int, search: str | None, locked: bool | None, ordering: str
+):
     rows, total = list_asset_universes(
         limit=limit,
         offset=offset,
         search=search,
-        active=active,
+        locked=locked,
         ordering=ordering,
     )
     return collection_response(items=rows, total=total, limit=limit, offset=offset)
@@ -51,8 +53,8 @@ def run_universe(universe_uid: str, *, execute: bool):
     return run_asset_universe(universe_uid, execute=execute)
 
 
-def set_universe_active(universe_uid: str, *, active: bool):
-    set_asset_universe_active(universe_uid, is_active=active)
+def set_universe_locked(universe_uid: str, *, locked: bool):
+    set_asset_universe_locked(universe_uid, is_locked=locked)
     updated = get_asset_universe_view(universe_uid)
     if updated is None:
         raise RuntimeError("Updated Asset Universe could not be read back.")
@@ -70,6 +72,6 @@ __all__ = [
     "list_universes",
     "remove_universe",
     "run_universe",
-    "set_universe_active",
+    "set_universe_locked",
     "update_universe",
 ]

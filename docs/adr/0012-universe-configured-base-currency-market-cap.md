@@ -8,7 +8,7 @@
 The connector already uses `AssetCategoryTable` membership as an informal
 universe, but a category does not preserve the configuration that produced its
 members. It therefore cannot independently express source identity, lifecycle,
-preview, activation, or a reproducible refresh operation.
+preview, locking, or a reproducible refresh operation.
 
 The Alpaca connector solves this with two connector-owned resources:
 
@@ -59,7 +59,7 @@ UniverseSource
   top_n, denomination, stablecoin policy
           |
           v
-AssetUniverse(source_uid, asset_category_uid, is_active)
+AssetUniverse(source_uid, asset_category_uid, is_locked)
           |
           v
 AssetCategory members
@@ -125,7 +125,7 @@ The contract contains:
 | `uid` | Stable Universe UID and primary key |
 | `source_uid` | Unique FK to `UniverseSourceTable.uid`, `RESTRICT` on delete |
 | `asset_category_uid` | Unique FK to `AssetCategoryTable.uid`, `RESTRICT` on delete |
-| `is_active` | Whether the universe may be consumed |
+| `is_locked` | Whether planning, materialization, and new signal calculation are blocked |
 | `created_at` | Creation timestamp |
 | `updated_at` | Last update timestamp |
 
@@ -167,7 +167,7 @@ from an external-data operation.
 Universe Run is dry-run by default and requires an explicit `--execute` for
 mutation. Execution follows this sequence:
 
-1. require an active Universe and an enabled source;
+1. require an unlocked Universe and an enabled source;
 2. fetch CoinLore once and build an immutable `MarketCapUniversePlan`;
 3. validate denomination, normalize explicit currency exclusions, apply those
    exclusions and the stablecoin policy, and then select the configured
@@ -190,15 +190,31 @@ configuration. A blocker leaves category membership unchanged. Registering
 spot or perpetual instruments for the selected currencies is a separate
 consumer workflow and is not part of Universe Run.
 
-### Activation and deletion
+### Locking and deletion
 
-Activation, deactivation, and deletion mirror the Alpaca connector:
+The Universe exposes explicit lock, unlock, and delete actions:
 
-- inactive universes cannot be run or consumed;
-- deactivation does not remove category membership;
+- locked universes cannot be planned, run, selected by a new Signal
+  Configuration, or used by a new market-cap signal calculation;
+- locking is a soft lifecycle gate: it does not remove category
+  membership, linked configuration, observations, results, or Job definitions;
+- locking does not pause or unschedule existing Signal or Portfolio Jobs;
+  a subsequent Signal Job run fails while the Universe is locked, while a
+  Portfolio Job may continue from already-published signal and bars data because
+  it does not run the Universe or source Signal Job as a hidden dependency;
+- an enabled source may still be previewed while its linked Universe is locked;
+- disabling a source separately rejects source preview, Universe Run, new Signal
+  Configuration, and market-cap signal calculation without deleting the source
+  or its linked Universe;
 - deleting a Universe removes its link and owned internal category only after
   dependency checks; and
 - deleting a Universe does not delete its `UniverseSource`.
+
+Therefore the Universe lock is not a global Job kill switch. Operators who
+need a full operational stop must manage the related Jobs through their own
+lifecycle controls in addition to locking the Universe. The lock does not make
+the row immutable: metadata can still be edited, and the Universe can be
+unlocked or deleted through its explicit lifecycle actions.
 
 ## Updater configuration
 
@@ -312,8 +328,8 @@ PATCH  /v1/universes/{universe_uid}
 DELETE /v1/universes/{universe_uid}
 GET    /v1/universes/{universe_uid}/assets
 POST   /v1/universes/run
-POST   /v1/universes/activate
-POST   /v1/universes/deactivate
+POST   /v1/universes/lock
+POST   /v1/universes/unlock
 POST   /v1/universes/remove
 ```
 
@@ -337,8 +353,8 @@ binance-connectors universe list
 binance-connectors universe get <UNIVERSE_UID>
 binance-connectors universe create --source-uid <SOURCE_UID>
 binance-connectors universe update <UNIVERSE_UID> ...
-binance-connectors universe activate <UNIVERSE_UID>
-binance-connectors universe deactivate <UNIVERSE_UID>
+binance-connectors universe lock <UNIVERSE_UID>
+binance-connectors universe unlock <UNIVERSE_UID>
 binance-connectors universe delete <UNIVERSE_UID>
 binance-connectors universe run <UNIVERSE_UID>
 binance-connectors universe run <UNIVERSE_UID> --execute
@@ -384,6 +400,11 @@ Existing ad hoc categories are not automatically reclassified as Universes.
 Operators create explicit sources and Universes, run them, and then migrate
 consumers deliberately.
 
+Revision `0014` renames the original `is_active` column to `is_locked` and
+inverts every stored value in place. Thus an old `is_active=true` row becomes
+`is_locked=false`, and an old `is_active=false` row becomes `is_locked=true`.
+The physical table and the Universe identity remain unchanged.
+
 ## Implementation plan
 
 ### Phase 1: persistence and domain services
@@ -392,7 +413,7 @@ consumers deliberately.
    services.
 2. Register the models and dependency metadata with the migration provider.
 3. Generate, inspect, and test the migration.
-4. Implement create, lookup, update, activation, dependency-aware deletion,
+4. Implement create, lookup, update, locking, dependency-aware deletion,
    and category membership replacement.
 
 ### Phase 2: provider-neutral planning and CoinLore extraction
@@ -440,7 +461,7 @@ Unit and contract tests must cover:
 - distinct source, Universe, and category identities;
 - empty category creation without extraction;
 - preview and default Run producing no writes;
-- disabled source and inactive Universe rejection;
+- disabled source and locked Universe rejection;
 - CoinLore pagination, throttling, retries, malformed numbers, missing values,
   collisions, explicit currency exclusions, stablecoin exclusions, and bounded scans;
 - deterministic `top_n` selection;
@@ -450,7 +471,7 @@ Unit and contract tests must cover:
 - DataNode config identity by Universe UID;
 - storage schema, Asset FK, type validation, and repeated observations;
 - API parity with the Alpaca route/envelope structure;
-- dependency-aware activation and deletion; and
+- dependency-aware locking and deletion; and
 - one market-cap model identity across the canonical and legacy Python names.
 
 ## Live acceptance criteria

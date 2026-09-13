@@ -20,7 +20,16 @@ credential validation, registration, and snapshots remain under `src/`.
   run submission, Job runs, and ledger-derived accounting results
 - `/v1/operations/job-runs/{job_run_uid}`, owned JobRun status, logs, image, commit, and failure details
 - `/v1/universe-sources`, discovery, CRUD, and read-only CoinLore preview
-- `/v1/universes`, discovery, CRUD, assets, dry-run/execute Run, activation, deactivation, and removal
+- `/v1/universes`, discovery, CRUD, assets, dry-run/execute Run, lock, unlock, and removal
+
+The Universe lock is a soft lifecycle gate, not deletion and not a global Job control. New
+Universes are unlocked. Locking blocks Universe Run, creation of a new signal configuration, and the
+next market-cap signal calculation. It preserves the linked category and membership, published
+data, configurations, results, and Job definitions. A source that remains enabled can still be
+previewed. Existing scheduled Jobs must be managed separately; Portfolio Jobs may continue from
+already-published signal and bars data because they do not rerun the Universe or source Signal Job.
+The API field is `is_locked`; bulk lifecycle routes are `POST /v1/universes/lock` and
+`POST /v1/universes/unlock`.
 
 Signal creation accepts an `universe_uid` and resolves the project's single
 `BinanceMarketCapTS` table internally. Portfolio creation accepts a

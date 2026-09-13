@@ -66,7 +66,7 @@ def _holdings_discovery(*, latest: bool) -> ResourceDiscoveryResponse:
     )
 
 
-@router.get("/discovery", response_model=ResourceDiscoveryResponse)
+@router.get("/discovery", response_model=ResourceDiscoveryResponse, response_model_exclude_none=True)
 def holdings_discovery(account_uid: str) -> ResourceDiscoveryResponse:
     del account_uid
     return _holdings_discovery(latest=False)

@@ -54,8 +54,7 @@ def test_source_normalization_enforces_supported_semantics() -> None:
         "exclude_stablecoins": True,
         "excluded_currency_symbols": [],
         "excluded_currency_symbols_hash": (
-            "e3b0c44298fc1c149afbf4c8996fb924"
-            "27ae41e4649b934ca495991b7852b855"
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         ),
     }
     with pytest.raises(ValueError, match="between"):
@@ -68,6 +67,68 @@ def test_source_normalization_enforces_supported_semantics() -> None:
         excluded_currency_symbols=[" xrp ", "DOGE", "xrp"],
     )
     assert normalized["excluded_currency_symbols"] == ["DOGE", "XRP"]
+
+
+def test_source_creation_reuses_existing_semantic_configuration(monkeypatch) -> None:
+    from msm import bootstrap
+    from msm.repositories import crud
+
+    from src.universes import sources
+
+    existing = _source(top_n=25)
+    monkeypatch.setattr(sources, "_start_runtime", lambda: None)
+    monkeypatch.setattr(
+        bootstrap,
+        "resolve_runtime",
+        lambda **_kwargs: SimpleNamespace(context=object()),
+    )
+    monkeypatch.setattr(
+        sources,
+        "_find_source_by_semantic_values",
+        lambda **_kwargs: existing,
+    )
+    monkeypatch.setattr(
+        crud,
+        "create_model",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("Existing semantic source must not be inserted again.")
+        ),
+    )
+
+    result = sources.create_universe_source(name=existing.name, top_n=existing.top_n)
+
+    assert result is existing
+
+
+def test_source_creation_recovers_concurrent_unique_conflict(monkeypatch) -> None:
+    from msm import bootstrap
+    from msm.repositories import crud
+
+    from mainsequence.client.exceptions import ConflictError
+    from src.universes import sources
+
+    existing = _source(top_n=25)
+    reads = iter((None, existing))
+    monkeypatch.setattr(sources, "_start_runtime", lambda: None)
+    monkeypatch.setattr(
+        bootstrap,
+        "resolve_runtime",
+        lambda **_kwargs: SimpleNamespace(context=object()),
+    )
+    monkeypatch.setattr(
+        sources,
+        "_find_source_by_semantic_values",
+        lambda **_kwargs: next(reads),
+    )
+    monkeypatch.setattr(
+        crud,
+        "create_model",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(ConflictError("duplicate")),
+    )
+
+    result = sources.create_universe_source(name=existing.name, top_n=existing.top_n)
+
+    assert result is existing
 
 
 def test_market_cap_plan_applies_explicit_currency_exclusions_before_top_n() -> None:
@@ -88,9 +149,7 @@ def test_market_cap_plan_applies_explicit_currency_exclusions_before_top_n() -> 
 
     assert plan.selected_symbols == ("BTC", "ETH")
     assert plan.excluded_currency_symbols == ("DOGE",)
-    assert plan.exclusions == (
-        {"symbol": "DOGE", "reason": "excluded_currency_symbol"},
-    )
+    assert plan.exclusions == ({"symbol": "DOGE", "reason": "excluded_currency_symbol"},)
     assert not plan.blockers
 
 
@@ -162,6 +221,13 @@ def test_universe_tables_use_distinct_project_contracts() -> None:
 
     assert UniverseSourceTable.__markets_base_identifier__ == "UniverseSource"
     assert AssetUniverseTable.__markets_base_identifier__ == "AssetUniverse"
+    assert "is_locked" in AssetUniverseTable.__table__.columns
+    assert "is_active" not in AssetUniverseTable.__table__.columns
+    assert AssetUniverseTable.__table__.columns["is_locked"].default.arg is False
+    assert any(
+        {column.name for column in index.columns} == {"is_locked"}
+        for index in AssetUniverseTable.__table__.indexes
+    )
     assert BaseCurrencyMarketCapStorage.__markets_base_identifier__ == "BinanceMarketCapTS"
     assert BaseCurrencyMarketCapStorage.__index_names__ == ["time_index", "asset_identifier"]
     assert BaseCurrencyMarketCapStorage.__cadence__ == "1d"
@@ -186,6 +252,24 @@ def test_universe_tables_use_distinct_project_contracts() -> None:
         }
         for index in source_indexes
     )
+
+
+def test_locked_universe_is_rejected_before_provider_extraction(monkeypatch) -> None:
+    from src.universes import services
+
+    universe_uid = uuid.uuid4()
+    monkeypatch.setattr(
+        services,
+        "require_asset_universe_links",
+        lambda _uid: (
+            SimpleNamespace(uid=universe_uid, is_locked=True),
+            SimpleNamespace(enabled=True),
+            SimpleNamespace(),
+        ),
+    )
+
+    with pytest.raises(ValueError, match="is locked"):
+        services.plan_asset_universe(universe_uid)
 
 
 def test_market_cap_plan_is_deeply_immutable() -> None:

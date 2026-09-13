@@ -14,7 +14,7 @@ def configure_list_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--limit", type=int, default=25)
     parser.add_argument("--offset", type=int, default=0)
     parser.add_argument("--search")
-    parser.add_argument("--active", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--locked", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--ordering", default="display_name")
     parser.set_defaults(handler=run_list_command)
 
@@ -34,7 +34,7 @@ def configure_update_parser(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("universe_uid")
     parser.add_argument("--display-name")
     parser.add_argument("--description")
-    parser.add_argument("--active", action=argparse.BooleanOptionalAction, default=None)
+    parser.add_argument("--locked", action=argparse.BooleanOptionalAction, default=None)
     parser.set_defaults(handler=run_update_command)
 
 
@@ -62,7 +62,7 @@ def run_list_command(args: argparse.Namespace) -> int:
         limit=args.limit,
         offset=args.offset,
         search=args.search,
-        active=args.active,
+        locked=args.locked,
         ordering=args.ordering,
     )
     _print({"items": rows, "total": total})
@@ -98,7 +98,7 @@ def run_update_command(args: argparse.Namespace) -> int:
         for key, value in {
             "display_name": args.display_name,
             "description": args.description,
-            "is_active": args.active,
+            "is_locked": args.locked,
         }.items()
         if value is not None
     }
@@ -108,20 +108,20 @@ def run_update_command(args: argparse.Namespace) -> int:
     return 0
 
 
-def _set_active(universe_uid: str, *, active: bool) -> int:
-    from src.universes import get_asset_universe_view, set_asset_universe_active
+def _set_locked(universe_uid: str, *, locked: bool) -> int:
+    from src.universes import get_asset_universe_view, set_asset_universe_locked
 
-    set_asset_universe_active(universe_uid, is_active=active)
+    set_asset_universe_locked(universe_uid, is_locked=locked)
     _print(get_asset_universe_view(universe_uid))
     return 0
 
 
-def run_activate_command(args: argparse.Namespace) -> int:
-    return _set_active(args.universe_uid, active=True)
+def run_lock_command(args: argparse.Namespace) -> int:
+    return _set_locked(args.universe_uid, locked=True)
 
 
-def run_deactivate_command(args: argparse.Namespace) -> int:
-    return _set_active(args.universe_uid, active=False)
+def run_unlock_command(args: argparse.Namespace) -> int:
+    return _set_locked(args.universe_uid, locked=False)
 
 
 def run_delete_command(args: argparse.Namespace) -> int:

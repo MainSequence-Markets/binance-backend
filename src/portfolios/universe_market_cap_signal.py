@@ -57,7 +57,7 @@ def build_market_cap_signal_frame(
     """Validate one complete batch and produce proportional weights plus liquidation zeros."""
     current = tuple(sorted({str(value) for value in current_asset_identifiers}))
     if not current:
-        raise ValueError("The active Asset Universe has no currency members.")
+        raise ValueError("The unlocked Asset Universe has no currency members.")
     if market_cap_frame is None or market_cap_frame.empty:
         raise ValueError("No market-cap observations are available for the current Universe.")
 
@@ -226,8 +226,12 @@ class BinanceUniverseMarketCapSignal(SignalWeights):
         from src.universes.materialized import list_asset_universe_assets
 
         universe = get_asset_universe(self.market_cap_config.universe_uid)
-        if universe is None or not universe.is_active:
-            raise ValueError(f"Asset Universe {self.market_cap_config.universe_uid} is inactive.")
+        if universe is None:
+            raise LookupError(
+                f"Asset Universe {self.market_cap_config.universe_uid} does not exist."
+            )
+        if universe.is_locked:
+            raise ValueError(f"Asset Universe {self.market_cap_config.universe_uid} is locked.")
         source = get_universe_source(universe.source_uid)
         if source is None or not source.enabled:
             raise ValueError("The Asset Universe source is disabled.")

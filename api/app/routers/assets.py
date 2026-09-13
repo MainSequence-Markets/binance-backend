@@ -48,7 +48,7 @@ def assets_list(
         raise api_http_error(exc) from exc
 
 
-@router.get("/discovery", response_model=ResourceDiscoveryResponse)
+@router.get("/discovery", response_model=ResourceDiscoveryResponse, response_model_exclude_none=True)
 def assets_discovery() -> ResourceDiscoveryResponse:
     return resource_discovery(
         resource_id="binance-assets",

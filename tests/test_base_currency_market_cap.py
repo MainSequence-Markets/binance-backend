@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import datetime as dt
 import uuid
 from decimal import Decimal
@@ -69,3 +70,54 @@ def test_prepared_plan_emits_utc_ns_currency_market_cap_frame(monkeypatch) -> No
     assert frame.index.names == ["time_index", "asset_identifier"]
     assert str(frame.index.get_level_values("time_index").dtype) == "datetime64[ns, UTC]"
     assert frame.loc[(observed_at, "BTC__BINANCE"), "market_cap"] == 123.45
+    assert list(frame.columns) == ["market_cap", "price", "volume"]
+    assert frame.loc[(observed_at, "BTC__BINANCE"), ["price", "volume"]].isna().all()
+
+
+def test_prepared_plan_stays_outside_updater_configuration_hash(monkeypatch) -> None:
+    universe_uid = uuid.uuid4()
+    plan = MarketCapUniversePlan(
+        source_uid=str(uuid.uuid4()),
+        universe_uid=str(universe_uid),
+        asset_category_uid=str(uuid.uuid4()),
+        observed_at=dt.datetime(2026, 9, 13, tzinfo=dt.timezone.utc),
+        provider="coinlore",
+        denomination="USD",
+        top_n=1,
+        excluded_currency_symbols=(),
+        selected_records=(
+            CoinLoreMarketCapRecord(
+                provider_id="90",
+                symbol="BTC",
+                name="Bitcoin",
+                rank=1,
+                market_cap=Decimal("123.45"),
+            ),
+        ),
+        asset_identifiers_by_symbol={"BTC": "BTC__BINANCE"},
+        asset_uids_by_symbol={"BTC": str(uuid.uuid4())},
+        missing_asset_identifiers=(),
+        exclusions=(),
+        rejected_records=(),
+        collisions={},
+        blockers=(),
+    )
+
+    monkeypatch.setattr(
+        "mainsequence.meta_tables.time_index_table_updates.updaters.ensure_registered_output_table",
+        lambda value, *, context: value,
+    )
+    monkeypatch.setattr(
+        CoinLoreBaseCurrencyMarketCap,
+        "run_after_post_init_routines",
+        lambda _self: None,
+    )
+
+    node = CoinLoreBaseCurrencyMarketCap(
+        config=BaseCurrencyMarketCapConfig(universe_uid=universe_uid)
+    )
+    node.set_prepared_plan(plan)
+
+    assert "prepared_plan" not in node.build_configuration
+    copy.deepcopy(node.build_configuration)
+    assert node._prepared_plan is plan

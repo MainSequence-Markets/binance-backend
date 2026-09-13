@@ -94,7 +94,7 @@ class BinanceMarketCapSignalConfigurationTable(
     __project_storage_concept__ = "market_cap_signal_configuration"
     __markets_base_identifier__ = "BinanceMarketCapSignalConfiguration"
     __metatable_description__ = (
-        "Durable Binance market-cap signal definitions linking one active Asset Universe "
+        "Durable Binance market-cap signal definitions linking one unlocked Asset Universe "
         "to the project's canonical BinanceMarketCapTS dataset. Operational Job "
         "settings remain on the linked Main Sequence Job."
     )
@@ -637,8 +637,8 @@ def validate_signal_references(*, universe_uid: uuid.UUID) -> None:
     universe = get_asset_universe(universe_uid)
     if universe is None:
         raise LookupError(f"Asset Universe {universe_uid!s} does not exist.")
-    if not universe.is_active:
-        raise ValueError(f"Asset Universe {universe_uid!s} is inactive.")
+    if universe.is_locked:
+        raise ValueError(f"Asset Universe {universe_uid!s} is locked.")
     source = get_universe_source(universe.source_uid)
     if source is None or not source.enabled:
         raise ValueError(f"Asset Universe {universe_uid!s} has no enabled source.")
@@ -751,7 +751,7 @@ def update_signal_configuration(
         raise ValueError(
             "Signal semantic fields are immutable after observations exist or a portfolio "
             "references the configuration; create a new signal configuration."
-    )
+        )
     next_universe_uid = uuid.UUID(str(universe_uid or current.universe_uid))
     if semantic_change:
         validate_signal_references(universe_uid=next_universe_uid)

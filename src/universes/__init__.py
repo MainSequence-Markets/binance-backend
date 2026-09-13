@@ -14,7 +14,7 @@ from .registry import (
     AssetUniverseTable,
     get_asset_universe,
     get_asset_universe_by_source_uid,
-    set_asset_universe_active,
+    set_asset_universe_locked,
 )
 from .services import (
     MarketCapUniversePlan,
@@ -57,7 +57,7 @@ __all__ = [
     "preview_universe_source",
     "require_asset_universe_links",
     "run_asset_universe",
-    "set_asset_universe_active",
+    "set_asset_universe_locked",
     "update_asset_universe",
     "update_universe_source",
 ]

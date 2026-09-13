@@ -31,7 +31,7 @@ class AssetUniverseTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, 
         "AssetUniverse",
         Index(None, "source_uid", unique=True),
         Index(None, "asset_category_uid", unique=True),
-        Index(None, "is_active"),
+        Index(None, "is_locked"),
     )
 
     uid: Mapped[uuid.UUID] = mapped_column(
@@ -55,11 +55,17 @@ class AssetUniverseTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, 
             "description": "The owned AssetCategory used to materialize selected currencies.",
         },
     )
-    is_active: Mapped[bool] = mapped_column(
+    is_locked: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
-        default=True,
-        info={"label": "Active", "description": "Whether this Universe may run or be consumed."},
+        default=False,
+        info={
+            "label": "Locked",
+            "description": (
+                "Whether this Universe is blocked from planning, materialization, and new "
+                "market-cap signal calculation."
+            ),
+        },
     )
     created_at: Mapped[dt.datetime] = mapped_column(
         DateTime(timezone=True),
@@ -88,7 +94,7 @@ class AssetUniverse(MarketsMetaTableRow):
 
     source_uid: uuid.UUID
     asset_category_uid: uuid.UUID
-    is_active: bool
+    is_locked: bool
     created_at: dt.datetime
     updated_at: dt.datetime
 
@@ -103,7 +109,7 @@ def create_asset_universe_row(
     *,
     source_uid: uuid.UUID | str,
     asset_category_uid: uuid.UUID | str,
-    is_active: bool = True,
+    is_locked: bool = False,
     uid: uuid.UUID | str | None = None,
 ) -> AssetUniverse:
     from msm.bootstrap import resolve_runtime
@@ -114,7 +120,7 @@ def create_asset_universe_row(
         "uid": uuid.UUID(str(uid)) if uid is not None else new_markets_uid(),
         "source_uid": uuid.UUID(str(source_uid)),
         "asset_category_uid": uuid.UUID(str(asset_category_uid)),
-        "is_active": bool(is_active),
+        "is_locked": bool(is_locked),
         "created_at": now,
         "updated_at": now,
     }
@@ -143,14 +149,12 @@ def get_asset_universe_by_source_uid(source_uid: uuid.UUID | str) -> AssetUniver
     return rows[0] if rows else None
 
 
-def set_asset_universe_active(
-    universe_uid: uuid.UUID | str, *, is_active: bool
-) -> AssetUniverse:
+def set_asset_universe_locked(universe_uid: uuid.UUID | str, *, is_locked: bool) -> AssetUniverse:
     if get_asset_universe(universe_uid) is None:
         raise LookupError(f"Asset Universe {universe_uid!s} does not exist.")
     return AssetUniverse.update(
         universe_uid,
-        {"is_active": bool(is_active), "updated_at": utc_now()},
+        {"is_locked": bool(is_locked), "updated_at": utc_now()},
     )
 
 
@@ -160,5 +164,5 @@ __all__ = [
     "create_asset_universe_row",
     "get_asset_universe",
     "get_asset_universe_by_source_uid",
-    "set_asset_universe_active",
+    "set_asset_universe_locked",
 ]

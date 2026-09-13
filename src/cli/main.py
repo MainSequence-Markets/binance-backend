@@ -73,12 +73,8 @@ from .universe import (
 from .universe import (
     configure_update_parser as configure_universe_update_parser,
 )
-from .universe import (
-    run_activate_command as run_universe_activate_command,
-)
-from .universe import (
-    run_deactivate_command as run_universe_deactivate_command,
-)
+from .universe import run_lock_command as run_universe_lock_command
+from .universe import run_unlock_command as run_universe_unlock_command
 from .universe_source import (
     configure_create_parser as configure_source_create_parser,
 )
@@ -342,10 +338,10 @@ def build_parser() -> argparse.ArgumentParser:
     configure_universe_create_parser(universe_commands.add_parser("create"))
     configure_universe_update_parser(universe_commands.add_parser("update"))
     configure_universe_action_parser(
-        universe_commands.add_parser("activate"), handler=run_universe_activate_command
+        universe_commands.add_parser("lock"), handler=run_universe_lock_command
     )
     configure_universe_action_parser(
-        universe_commands.add_parser("deactivate"), handler=run_universe_deactivate_command
+        universe_commands.add_parser("unlock"), handler=run_universe_unlock_command
     )
     configure_universe_delete_parser(universe_commands.add_parser("delete"))
     configure_universe_run_parser(universe_commands.add_parser("run"))

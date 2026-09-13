@@ -37,7 +37,7 @@ def capability_summaries() -> list[CapabilitySummary]:
             name="Market-cap Universes",
             purpose="Configure, preview, and materialize ranked Binance base-currency universes.",
             contents=["universe sources", "asset universes", "base-currency memberships"],
-            actions=["preview", "run", "activate", "deactivate", "remove"],
+            actions=["preview", "run", "lock", "unlock", "remove"],
             surfaces=["api", "cli"],
             availability="available",
         ),

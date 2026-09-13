@@ -110,9 +110,7 @@ def _binance_currency_symbols() -> set[str]:
 
     symbols = load_binance_spot_symbols(fetch_binance_spot_exchange_info())
     return {
-        value.upper()
-        for symbol in symbols
-        for value in (symbol.base_asset, symbol.quote_asset)
+        value.upper() for symbol in symbols for value in (symbol.base_asset, symbol.quote_asset)
     }
 
 
@@ -140,16 +138,12 @@ def build_market_cap_universe_plan(
     if not source.enabled:
         raise ValueError(f"Universe source {source.uid!s} is disabled.")
     if source.source_kind != "market_cap" or source.provider != "coinlore":
-        raise ValueError(
-            f"Unsupported Universe source {source.source_kind!r}/{source.provider!r}."
-        )
+        raise ValueError(f"Unsupported Universe source {source.source_kind!r}/{source.provider!r}.")
     if source.denomination != "USD":
         raise ValueError("CoinLore market-cap Universes require USD denomination.")
 
     if provider_records is None:
-        records, rejected = provider(
-            top_n=source.top_n + len(source.excluded_currency_symbols)
-        )
+        records, rejected = provider(top_n=source.top_n + len(source.excluded_currency_symbols))
     else:
         records = list(provider_records)
         rejected = list(rejected_records or ())
@@ -175,9 +169,7 @@ def build_market_cap_universe_plan(
     excluded_currency_symbols = set(source.excluded_currency_symbols)
     for record in records:
         if record.symbol in excluded_currency_symbols:
-            exclusions.append(
-                {"symbol": record.symbol, "reason": "excluded_currency_symbol"}
-            )
+            exclusions.append({"symbol": record.symbol, "reason": "excluded_currency_symbol"})
             continue
         if record.symbol in collisions:
             continue
@@ -203,7 +195,8 @@ def build_market_cap_universe_plan(
     blocking_collisions = {
         symbol
         for symbol, symbol_records in by_symbol.items()
-        if symbol in collisions and min(record.rank for record in symbol_records) <= source.top_n
+        if symbol in collisions
+        and min(record.rank for record in symbol_records) <= source.top_n
         and symbol not in excluded_currency_symbols
         and not (source.exclude_stablecoins and is_stablecoin_symbol(symbol))
     }
@@ -231,7 +224,8 @@ def build_market_cap_universe_plan(
     asset_uids = {
         symbol: str(existing[identifier].uid)
         for symbol, identifier in identifiers.items()
-        if identifier in existing and getattr(existing[identifier], "asset_type", None) == "currency"
+        if identifier in existing
+        and getattr(existing[identifier], "asset_type", None) == "currency"
     }
     missing = tuple(identifier for identifier in identifiers.values() if identifier not in existing)
     resolved_observed_at = observed_at or dt.datetime.now(UTC)
@@ -268,8 +262,8 @@ def preview_universe_source(source_uid: uuid.UUID | str) -> MarketCapUniversePla
 
 def plan_asset_universe(universe_uid: uuid.UUID | str) -> MarketCapUniversePlan:
     universe, source, _ = require_asset_universe_links(universe_uid)
-    if not universe.is_active:
-        raise ValueError(f"Asset Universe {universe_uid!s} is inactive.")
+    if universe.is_locked:
+        raise ValueError(f"Asset Universe {universe_uid!s} is locked.")
     return build_market_cap_universe_plan(
         source,
         universe_uid=universe.uid,
@@ -341,8 +335,8 @@ def execute_asset_universe_plan(plan: MarketCapUniversePlan) -> dict[str, Any]:
     )
     node = CoinLoreBaseCurrencyMarketCap(
         config=BaseCurrencyMarketCapConfig(universe_uid=uuid.UUID(executable.universe_uid)),
-        prepared_plan=executable,
     )
+    node.set_prepared_plan(executable)
     error_on_last_update, frame = node.run()
     if error_on_last_update:
         raise RuntimeError(
@@ -362,9 +356,7 @@ def execute_asset_universe_plan(plan: MarketCapUniversePlan) -> dict[str, Any]:
     return result
 
 
-def run_asset_universe(
-    universe_uid: uuid.UUID | str, *, execute: bool = False
-) -> dict[str, Any]:
+def run_asset_universe(universe_uid: uuid.UUID | str, *, execute: bool = False) -> dict[str, Any]:
     plan = plan_asset_universe(universe_uid)
     if not execute:
         return {**plan.summary(), "executed": False}

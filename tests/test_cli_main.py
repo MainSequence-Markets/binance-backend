@@ -50,6 +50,10 @@ class CliMainTests(unittest.TestCase):
         self.assertFalse(dry_run.execute)
         execution = parser.parse_args(["universe", "run", str(uuid.uuid4()), "--execute"])
         self.assertTrue(execution.execute)
+        locked = parser.parse_args(["universe", "lock", str(uuid.uuid4())])
+        self.assertEqual(locked.universe_command, "lock")
+        unlocked = parser.parse_args(["universe", "unlock", str(uuid.uuid4())])
+        self.assertEqual(unlocked.universe_command, "unlock")
 
         datanode = parser.parse_args(
             ["run-market-cap-datanode", "--universe-uid", str(uuid.uuid4())]

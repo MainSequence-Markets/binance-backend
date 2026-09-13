@@ -39,7 +39,7 @@ def signal_jobs_list(
         raise api_http_error(exc) from exc
 
 
-@router.get("/discovery", response_model=ResourceDiscoveryResponse)
+@router.get("/discovery", response_model=ResourceDiscoveryResponse, response_model_exclude_none=True)
 def signal_jobs_discovery():
     return resource_discovery(
         resource_id="binance-market-cap-signal-jobs",

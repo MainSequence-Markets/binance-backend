@@ -9,6 +9,51 @@ Universe creation is deterministic and performs no provider call. It creates an 
 category named `BINANCE__UNIVERSE__<UNIVERSE_UID>` and the relational link. Preview is read-only.
 Universe Run is dry-run by default; execution must be explicit.
 
+The Command Center Universe list advertises **Populate assets** as a backend-discovered action.
+Its **Execute population** option defaults to enabled. In that mode the action registers missing
+base-currency Assets, atomically replaces membership in the Universe's linked `AssetCategory`, and
+publishes the same current observations to `BinanceMarketCapTS`. Turning the option off performs the
+same provider and catalog planning without changing Assets, category membership, or market-cap
+storage. A newly created Universe therefore correctly reports zero assets until its first executing
+Run completes.
+
+## Lock lifecycle
+
+`AssetUniverse.is_locked` is a soft operational lock. New Universes are unlocked
+(`is_locked=false`). Locking one stops it from producing new membership and signal state without
+deleting its configuration, owned `AssetCategory`, current category membership, or published
+history.
+
+| State | Source preview | Universe dry-run or execution | New signal configuration | Signal Job execution |
+| --- | --- | --- | --- | --- |
+| Universe unlocked and source enabled | Allowed | Allowed | Allowed | Allowed |
+| Universe locked and source enabled | Allowed | Rejected | Rejected | Rejected |
+| Source disabled | Rejected | Rejected | Rejected | Rejected |
+
+Locking has the following precise behavior:
+
+- both a dry-run and an executing Universe Run are rejected before provider extraction;
+- creating a signal configuration for the Universe is rejected;
+- an existing market-cap Signal Job fails when it next attempts to plan or calculate from the
+  locked Universe;
+- the Universe and its source remain queryable, and the Universe asset list remains readable;
+- current `AssetCategory` membership is retained; and
+- existing market-cap observations, signal observations, portfolio configurations, portfolio
+  results, and Job definitions are not deleted.
+
+Locking changes only the Universe lifecycle row. It does not pause, delete, or unschedule a
+Main Sequence Job. In particular, a Portfolio Job consumes already-published signal and bars data
+and does not rerun the Universe or source Signal Job, so locking the Universe alone is not a
+guaranteed portfolio stop. Operators requiring a full operational stop must separately stop the
+related Jobs through their own lifecycle controls.
+
+`UniverseSource.enabled` and `AssetUniverse.is_locked` protect different boundaries. Disabling the
+source stops the provider-backed selection recipe itself, including direct source preview.
+Locking the Universe stops materialization and new signal consumption while still allowing an
+enabled source to be previewed. The lock does not mean the row is immutable: metadata can still be
+edited, and the Universe can be unlocked or deleted through its explicit lifecycle actions.
+Neither operation is deletion, and changing one flag does not implicitly change the other.
+
 ## CLI workflow
 
 ```bash
@@ -21,6 +66,8 @@ binance-connectors universe-source preview <SOURCE_UID>
 binance-connectors universe create --source-uid <SOURCE_UID>
 binance-connectors universe run <UNIVERSE_UID>
 binance-connectors universe run <UNIVERSE_UID> --execute
+binance-connectors universe lock <UNIVERSE_UID>
+binance-connectors universe unlock <UNIVERSE_UID>
 ```
 
 The execution path fetches CoinLore once, validates and ranks the bounded result, checks the Binance
@@ -63,7 +110,7 @@ publisher leaves them null. No second market-cap TimeIndexMetaTable is registere
 ## API resources
 
 The capability API exposes Alpaca-shaped `/v1/universe-sources` and `/v1/universes` resources,
-including discovery, source preview, Universe assets, run, activation, deactivation, and removal.
+including discovery, source preview, Universe assets, run, lock, unlock, and removal.
 Bulk Universe Run accepts `options.execute=true` to mutate; omission is a dry-run.
 
 ## Migrations

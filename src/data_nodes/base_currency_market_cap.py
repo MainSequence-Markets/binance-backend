@@ -28,16 +28,25 @@ class CoinLoreBaseCurrencyMarketCap(AssetTimestampedDataNode):
         self,
         config: BaseCurrencyMarketCapConfig,
         *,
-        prepared_plan=None,
         hash_namespace: str | None = None,
     ) -> None:
-        self._prepared_plan = prepared_plan
+        # Prepared plans are transient execution input, not updater configuration. In
+        # particular, MarketCapUniversePlan contains read-only MappingProxyType values
+        # that must never cross the SDK deterministic constructor-hashing boundary.
+        self._prepared_plan = None
         self._resolved_plan_cache = None
         super().__init__(
             config=config,
             output_table=BaseCurrencyMarketCapStorage,
             hash_namespace=hash_namespace,
         )
+
+    def set_prepared_plan(self, plan) -> None:
+        """Attach one transient plan after deterministic updater initialization."""
+
+        if plan.universe_uid != str(self.config.universe_uid):
+            raise ValueError("Prepared market-cap plan belongs to a different Asset Universe.")
+        self._prepared_plan = plan
 
     @classmethod
     def _required_output_table(cls) -> type[BaseCurrencyMarketCapStorage]:
@@ -120,6 +129,8 @@ class CoinLoreBaseCurrencyMarketCap(AssetTimestampedDataNode):
                         "time_index": timestamp,
                         ASSET_IDENTIFIER_DIMENSION: plan.asset_identifiers_by_symbol[record.symbol],
                         "market_cap": market_cap,
+                        "price": math.nan,
+                        "volume": math.nan,
                     }
                 )
             frame = pd.DataFrame(rows)

@@ -21,7 +21,7 @@ from ..services.universes import (
     list_universes,
     remove_universe,
     run_universe,
-    set_universe_active,
+    set_universe_locked,
     update_universe,
 )
 
@@ -49,20 +49,20 @@ def universes_list(
     limit: int = Query(default=25, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     search: str | None = None,
-    active: bool | None = None,
+    locked: bool | None = None,
     ordering: str = "display_name",
 ) -> ResourceCollection:
     validate_page_window(limit=limit, offset=offset)
     validate_ordering(ordering, allowed_fields={"display_name", "top_n", "updated_at"})
     try:
         return list_universes(
-            limit=limit, offset=offset, search=search, active=active, ordering=ordering
+            limit=limit, offset=offset, search=search, locked=locked, ordering=ordering
         )
     except Exception as exc:
         raise api_http_error(exc) from exc
 
 
-@router.get("/discovery", response_model=ResourceDiscoveryResponse)
+@router.get("/discovery", response_model=ResourceDiscoveryResponse, response_model_exclude_none=True)
 def universes_discovery() -> ResourceDiscoveryResponse:
     return resource_discovery(
         resource_id="binance-universes",
@@ -70,16 +70,80 @@ def universes_discovery() -> ResourceDiscoveryResponse:
         item_label="universe",
         identity_fields=["uid"],
         searchable_fields=["name", "display_name", "provider"],
-        filterable_fields=["is_active"],
-        filter_types={"is_active": "boolean"},
+        filterable_fields=["is_locked"],
+        filter_types={"is_locked": "boolean"},
         orderable_fields=["display_name", "top_n", "updated_at"],
         columns=[
             {"id": "display_name", "header": "Universe", "hideable": False},
             {"id": "provider", "header": "Provider"},
             {"id": "top_n", "header": "Top N", "data_type": "number"},
             {"id": "asset_count", "header": "Assets", "data_type": "number"},
-            {"id": "is_active", "header": "Active", "data_type": "boolean"},
+            {"id": "is_locked", "header": "Locked", "data_type": "boolean"},
             {"id": "updated_at", "header": "Updated", "data_type": "datetime"},
+        ],
+        actions=[
+            {
+                "id": "run",
+                "label": "Populate assets",
+                "endpoint": "/v1/universes/run",
+                "method": "POST",
+                "tone": "primary",
+                "selection_modes": ["explicit"],
+                "options": [
+                    {
+                        "key": "execute",
+                        "type": "boolean",
+                        "default": True,
+                        "label": "Execute population",
+                        "description": (
+                            "Register missing base-currency assets, replace the linked "
+                            "AssetCategory membership, and publish current market-cap "
+                            "observations. Turn this off for a read-only plan."
+                        ),
+                    }
+                ],
+            },
+            {
+                "id": "lock",
+                "label": "Lock",
+                "endpoint": "/v1/universes/lock",
+                "method": "POST",
+                "tone": "warning",
+                "selection_modes": ["explicit"],
+                "confirmation": {
+                    "title": "Lock Universe",
+                    "word": "LOCK",
+                    "button_label": "Lock",
+                    "warning": (
+                        "Planning, population, and new market-cap signal calculations "
+                        "will be blocked. Existing data and memberships are retained."
+                    ),
+                },
+                "options": [],
+            },
+            {
+                "id": "unlock",
+                "label": "Unlock",
+                "endpoint": "/v1/universes/unlock",
+                "method": "POST",
+                "selection_modes": ["explicit"],
+                "options": [],
+            },
+            {
+                "id": "remove",
+                "label": "Remove",
+                "endpoint": "/v1/universes/remove",
+                "method": "POST",
+                "tone": "danger",
+                "selection_modes": ["explicit"],
+                "confirmation": {
+                    "title": "Remove Universe",
+                    "word": "REMOVE",
+                    "button_label": "Remove",
+                    "warning": "The Universe link and its owned Asset Category will be deleted.",
+                },
+                "options": [],
+            },
         ],
     )
 
@@ -110,22 +174,21 @@ def _lifecycle_action(request: BulkActionRequest, *, action: str):
             results = [remove_universe(uid) for uid in request.selection.uids]
         else:
             results = [
-                set_universe_active(uid, active=action == "activate")
-                for uid in request.selection.uids
+                set_universe_locked(uid, locked=action == "lock") for uid in request.selection.uids
             ]
         return {"results": results}
     except Exception as exc:
         raise api_http_error(exc) from exc
 
 
-@router.post("/activate", response_model=dict[str, Any])
-def universes_activate(request: BulkActionRequest = Body(...)):
-    return _lifecycle_action(request, action="activate")
+@router.post("/lock", response_model=dict[str, Any])
+def universes_lock(request: BulkActionRequest = Body(...)):
+    return _lifecycle_action(request, action="lock")
 
 
-@router.post("/deactivate", response_model=dict[str, Any])
-def universes_deactivate(request: BulkActionRequest = Body(...)):
-    return _lifecycle_action(request, action="deactivate")
+@router.post("/unlock", response_model=dict[str, Any])
+def universes_unlock(request: BulkActionRequest = Body(...)):
+    return _lifecycle_action(request, action="unlock")
 
 
 @router.post("/remove", response_model=dict[str, Any])

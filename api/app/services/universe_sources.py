@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from src.universes import (
+    UniverseSource,
     create_universe_source,
     delete_universe_source,
     get_universe_source,
@@ -20,7 +21,13 @@ from ..schemas import (
 from .common import collection_response, json_safe
 
 
-def list_sources(*, limit: int, offset: int, search: str | None, enabled: bool | None, ordering: str):
+def _source_response(source: UniverseSource) -> UniverseSourceResponse:
+    return UniverseSourceResponse.model_validate(source.model_dump(mode="json"))
+
+
+def list_sources(
+    *, limit: int, offset: int, search: str | None, enabled: bool | None, ordering: str
+):
     rows, total = list_universe_sources(
         limit=limit,
         offset=offset,
@@ -32,16 +39,16 @@ def list_sources(*, limit: int, offset: int, search: str | None, enabled: bool |
 
 
 def create_source(request: UniverseSourceCreateRequest):
-    return UniverseSourceResponse.model_validate(create_universe_source(**request.model_dump()))
+    return _source_response(create_universe_source(**request.model_dump()))
 
 
 def get_source(source_uid: str):
     source = get_universe_source(source_uid)
-    return UniverseSourceResponse.model_validate(source) if source else None
+    return _source_response(source) if source else None
 
 
 def update_source(source_uid: str, request: UniverseSourceUpdateRequest):
-    return UniverseSourceResponse.model_validate(
+    return _source_response(
         update_universe_source(source_uid, **request.model_dump(exclude_unset=True))
     )
 

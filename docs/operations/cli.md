@@ -32,11 +32,19 @@ binance-connectors universe-source preview <SOURCE_UID>
 binance-connectors universe create --source-uid <SOURCE_UID>
 binance-connectors universe run <UNIVERSE_UID>
 binance-connectors universe run <UNIVERSE_UID> --execute
+binance-connectors universe lock <UNIVERSE_UID>
+binance-connectors universe unlock <UNIVERSE_UID>
 binance-connectors run-market-cap-datanode --universe-uid <UNIVERSE_UID>
 ```
 
 The source selects base currencies; it does not store a quote currency or register spot/futures
 instruments. Stablecoins are excluded by default.
+
+Universe locking is a reversible materialization and signal-consumption gate. It preserves
+the linked category, membership, published observations, configurations, and Job definitions. It
+does not pause or unschedule those Jobs; manage their lifecycle separately when a full operational
+stop is required. An existing Signal Job will fail on its next run while the Universe is locked,
+whereas a Portfolio Job may continue from already-published signal and bars data.
 
 ## Assets
 

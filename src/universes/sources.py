@@ -16,6 +16,7 @@ from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, Integer, Strin
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON, Uuid
 
+from mainsequence.client.exceptions import ConflictError
 from src.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 
 UTC = dt.timezone.utc
@@ -237,6 +238,32 @@ def _start_runtime() -> Any:
     return create_universe_markets_runtime()
 
 
+def _find_source_by_semantic_values(
+    *, context: Any, values: dict[str, Any]
+) -> UniverseSource | None:
+    from msm.repositories.base import compile_markets_statement, execute_markets_operation
+    from sqlalchemy import select
+
+    statement = select(UniverseSourceTable).where(
+        UniverseSourceTable.source_kind == values["source_kind"],
+        UniverseSourceTable.provider == values["provider"],
+        UniverseSourceTable.top_n == values["top_n"],
+        UniverseSourceTable.denomination == values["denomination"],
+        UniverseSourceTable.exclude_stablecoins == values["exclude_stablecoins"],
+        UniverseSourceTable.excluded_currency_symbols_hash
+        == values["excluded_currency_symbols_hash"],
+    )
+    operation = compile_markets_statement(
+        statement.limit(1),
+        context=context,
+        operation="select",
+        models=[UniverseSourceTable],
+        access="read",
+    )
+    rows = operation_result_rows(execute_markets_operation(operation, context=context))
+    return UniverseSource.model_validate(rows[0]) if rows else None
+
+
 def create_universe_source(
     *,
     name: str,
@@ -270,7 +297,16 @@ def create_universe_source(
         values["uid"] = uuid.UUID(str(uid))
     _start_runtime()
     runtime = resolve_runtime(models=[UniverseSourceTable], row_model_name="UniverseSource")
-    result = create_model(runtime.context, model=UniverseSourceTable, values=values)
+    existing = _find_source_by_semantic_values(context=runtime.context, values=values)
+    if existing is not None:
+        return existing
+    try:
+        result = create_model(runtime.context, model=UniverseSourceTable, values=values)
+    except ConflictError:
+        existing = _find_source_by_semantic_values(context=runtime.context, values=values)
+        if existing is not None:
+            return existing
+        raise
     rows = operation_result_rows(result)
     if not rows:
         raise RuntimeError("Universe source create returned no row.")
@@ -374,9 +410,7 @@ def update_universe_source(source_uid: uuid.UUID | str, **changes: Any) -> Unive
         provider=str(supplied.get("provider", current.provider)),
         top_n=int(supplied.get("top_n", current.top_n)),
         denomination=str(supplied.get("denomination", current.denomination)),
-        exclude_stablecoins=bool(
-            supplied.get("exclude_stablecoins", current.exclude_stablecoins)
-        ),
+        exclude_stablecoins=bool(supplied.get("exclude_stablecoins", current.exclude_stablecoins)),
         excluded_currency_symbols=supplied.get(
             "excluded_currency_symbols", current.excluded_currency_symbols
         ),

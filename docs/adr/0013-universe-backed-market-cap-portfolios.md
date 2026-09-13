@@ -256,12 +256,12 @@ For every complete market-cap observation batch:
 ```text
 signal_weight(asset, t)
   = market_cap(asset, t)
-    / sum(market_cap(all active Universe members, t))
+    / sum(market_cap(all current Universe members, t))
 ```
 
 The calculation must:
 
-1. resolve the active Universe and its current category membership;
+1. resolve the unlocked Universe and its current category membership;
 2. require every member to be an Asset of type `currency`;
 3. read only `market_cap` from the configured TimeIndexMetaTable;
 4. accept only a timestamp containing a complete current-Universe batch;
@@ -286,7 +286,7 @@ Signal execution follows the Alpaca one-configuration/one-Job pattern:
 1. resolve `JOB_RUN_UID -> Job.uid -> Signal Configuration.job_uid`;
 2. reconstruct the configured signal and require its registered
    `SignalMetadataTable` row;
-3. require an active Universe and enabled Universe source;
+3. require an unlocked Universe and enabled Universe source;
 4. execute the ADR 0012 Universe Run service once, producing the current
    membership and one complete market-cap batch;
 5. reuse the prepared market-cap plan and exact observation timestamp;
@@ -662,7 +662,7 @@ Run actions return this owned status URL so clients can observe terminal
 state, logs, image, commit, and sanitized failure details without relying on
 raw platform JobRun access.
 
-Preflight is read-only. It resolves the Signal Configuration, active Universe,
+Preflight is read-only. It resolves the Signal Configuration, unlocked Universe,
 quote Asset, required direct spot pairs, bars table contract and coverage,
 interpolation storage, Calendar, and latest signal observations. It returns
 all blockers in one response and performs set-based reads.
@@ -836,7 +836,7 @@ Local acceptance verified migration head `0007`, active runtime attachment for a
 The implementation is complete only when:
 
 1. all new connector MetaTables migrate and attach normally;
-2. a Signal Configuration can be created for an active market-cap Universe;
+2. a Signal Configuration can be created for an unlocked market-cap Universe;
 3. the Signal Configuration resolves to a registered canonical Signal
    Metadata row before weights are published;
 4. a Signal Job performs one CoinLore extraction, refreshes the Universe,

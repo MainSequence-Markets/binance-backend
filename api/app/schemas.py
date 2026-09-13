@@ -293,7 +293,7 @@ class UniverseUpdateRequest(BaseModel):
 
     display_name: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = Field(default=None, max_length=2000)
-    is_active: bool | None = None
+    is_locked: bool | None = None
 
     @model_validator(mode="after")
     def require_change(self) -> UniverseUpdateRequest:
@@ -316,7 +316,7 @@ class UniverseResponse(BaseModel):
     denomination: str
     exclude_stablecoins: bool
     excluded_currency_symbols: list[str]
-    is_active: bool
+    is_locked: bool
     asset_count: int
     asset_category: dict[str, Any]
     created_at: dt.datetime
