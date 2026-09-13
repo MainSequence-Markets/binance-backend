@@ -131,6 +131,97 @@ def test_source_creation_recovers_concurrent_unique_conflict(monkeypatch) -> Non
     assert result is existing
 
 
+def test_user_facing_universe_creation_owns_internal_source_lifecycle(monkeypatch) -> None:
+    from msm import base
+
+    from src.universes import materialized, sources
+
+    source_uid = uuid.uuid4()
+    source = _source(top_n=25, excluded_currency_symbols=("DOGE", "XRP")).model_copy(
+        update={"uid": source_uid, "name": "Top crypto by market cap"}
+    )
+    calls: dict[str, object] = {}
+    monkeypatch.setattr(base, "new_markets_uid", lambda: source_uid)
+    monkeypatch.setattr(
+        sources,
+        "create_universe_source",
+        lambda **kwargs: calls.setdefault("source", kwargs) and source,
+    )
+    monkeypatch.setattr(
+        materialized,
+        "get_asset_universe_by_source_uid",
+        lambda _source_uid: None,
+    )
+    monkeypatch.setattr(
+        materialized,
+        "create_asset_universe_configuration",
+        lambda **kwargs: calls.setdefault("universe", kwargs) and {"uid": "universe-1"},
+    )
+    monkeypatch.setattr(
+        sources,
+        "delete_universe_source",
+        lambda _source_uid: (_ for _ in ()).throw(
+            AssertionError("Successful creation must not roll back its source.")
+        ),
+    )
+
+    result = materialized.create_market_cap_asset_universe(
+        name="Top crypto by market cap",
+        top_n=25,
+        excluded_currency_symbols=["DOGE", "XRP"],
+    )
+
+    assert result == {"uid": "universe-1"}
+    assert calls["source"] == {
+        "uid": source_uid,
+        "name": "Top crypto by market cap",
+        "source_kind": "market_cap",
+        "provider": "coinlore",
+        "top_n": 25,
+        "denomination": "USD",
+        "exclude_stablecoins": True,
+        "excluded_currency_symbols": ["DOGE", "XRP"],
+        "enabled": True,
+    }
+    assert calls["universe"] == {
+        "source_uid": source_uid,
+        "display_name": "Top crypto by market cap",
+    }
+
+
+def test_user_facing_universe_creation_rolls_back_new_internal_source(monkeypatch) -> None:
+    from msm import base
+
+    from src.universes import materialized, sources
+
+    source_uid = uuid.uuid4()
+    source = _source(top_n=25).model_copy(
+        update={"uid": source_uid, "name": "Top crypto by market cap"}
+    )
+    deleted: list[uuid.UUID] = []
+    monkeypatch.setattr(base, "new_markets_uid", lambda: source_uid)
+    monkeypatch.setattr(sources, "create_universe_source", lambda **_kwargs: source)
+    monkeypatch.setattr(
+        materialized,
+        "get_asset_universe_by_source_uid",
+        lambda _source_uid: None,
+    )
+    monkeypatch.setattr(
+        materialized,
+        "create_asset_universe_configuration",
+        lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("category failed")),
+    )
+    monkeypatch.setattr(sources, "delete_universe_source", deleted.append)
+
+    with pytest.raises(RuntimeError, match="category failed"):
+        materialized.create_market_cap_asset_universe(
+            name="Top crypto by market cap",
+            top_n=25,
+        )
+
+    assert deleted == [source_uid]
+
+
 def test_market_cap_plan_applies_explicit_currency_exclusions_before_top_n() -> None:
     plan = build_market_cap_universe_plan(
         _source(

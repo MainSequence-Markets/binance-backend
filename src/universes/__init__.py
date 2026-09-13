@@ -2,6 +2,7 @@
 
 from .materialized import (
     create_asset_universe_configuration,
+    create_market_cap_asset_universe,
     delete_asset_universe,
     get_asset_universe_view,
     list_asset_universe_assets,
@@ -42,6 +43,7 @@ __all__ = [
     "UniverseSourceTable",
     "build_market_cap_universe_plan",
     "create_asset_universe_configuration",
+    "create_market_cap_asset_universe",
     "create_universe_source",
     "delete_asset_universe",
     "delete_universe_source",

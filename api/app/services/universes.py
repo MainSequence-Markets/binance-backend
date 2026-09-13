@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from src.universes import (
-    create_asset_universe_configuration,
+    create_market_cap_asset_universe,
     delete_asset_universe,
     get_asset_universe_view,
     list_asset_universe_assets,
@@ -31,7 +31,7 @@ def list_universes(
 
 
 def create_universe(request: UniverseCreateRequest):
-    return create_asset_universe_configuration(**request.model_dump())
+    return create_market_cap_asset_universe(**request.model_dump())
 
 
 def get_universe(universe_uid: str):

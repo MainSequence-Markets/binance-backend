@@ -322,6 +322,57 @@ def create_asset_universe_configuration(
         raise
 
 
+def create_market_cap_asset_universe(
+    *,
+    name: str,
+    top_n: int,
+    source_kind: str = "market_cap",
+    provider: str = "coinlore",
+    denomination: str = "USD",
+    exclude_stablecoins: bool = True,
+    excluded_currency_symbols: list[str] | None = None,
+) -> dict[str, Any]:
+    """Create one user-facing Universe while keeping its source record internal."""
+    from msm.base import new_markets_uid
+
+    from src.universes.sources import (
+        create_universe_source,
+        delete_universe_source,
+        update_universe_source,
+    )
+
+    candidate_source_uid = new_markets_uid()
+    source = create_universe_source(
+        uid=candidate_source_uid,
+        name=name,
+        source_kind=source_kind,
+        provider=provider,
+        top_n=top_n,
+        denomination=denomination,
+        exclude_stablecoins=exclude_stablecoins,
+        excluded_currency_symbols=excluded_currency_symbols,
+        enabled=True,
+    )
+    created_source = source.uid == candidate_source_uid
+    was_enabled = source.enabled
+    if get_asset_universe_by_source_uid(source.uid) is not None:
+        raise ValueError("A Universe with the same market-cap configuration already exists.")
+    if not was_enabled:
+        source = update_universe_source(source.uid, enabled=True)
+
+    try:
+        return create_asset_universe_configuration(
+            source_uid=source.uid,
+            display_name=name,
+        )
+    except Exception:
+        if created_source:
+            delete_universe_source(source.uid)
+        elif not was_enabled:
+            update_universe_source(source.uid, enabled=False)
+        raise
+
+
 def update_asset_universe(
     universe_uid: uuid.UUID | str,
     *,
@@ -382,6 +433,7 @@ __all__ = [
     "INTERNAL_UNIVERSE_PREFIX",
     "category_identifier_for_universe",
     "create_asset_universe_configuration",
+    "create_market_cap_asset_universe",
     "delete_asset_universe",
     "get_asset_universe_view",
     "list_asset_universe_assets",

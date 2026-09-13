@@ -284,8 +284,18 @@ class UniverseSourcePreviewResponse(BaseModel):
 class UniverseCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    source_uid: str = Field(min_length=1)
-    display_name: str | None = Field(default=None, min_length=1, max_length=255)
+    name: str = Field(min_length=1, max_length=255)
+    source_kind: Literal["market_cap"] = "market_cap"
+    provider: Literal["coinlore"] = "coinlore"
+    top_n: int = Field(gt=0, le=2000)
+    denomination: Literal["USD"] = "USD"
+    exclude_stablecoins: bool = True
+    excluded_currency_symbols: list[str] = Field(default_factory=list, max_length=2000)
+
+    @field_validator("excluded_currency_symbols")
+    @classmethod
+    def normalize_currency_exclusions(cls, value: list[str]) -> list[str]:
+        return list(normalize_excluded_currency_symbols(value))
 
 
 class UniverseUpdateRequest(BaseModel):

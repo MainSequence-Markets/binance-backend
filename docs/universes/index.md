@@ -1,13 +1,16 @@
 # Market-Cap Universes
 
 ADR 0012 adds durable, connector-owned Universe resources without changing `ms-markets` itself.
-A `UniverseSource` stores a CoinLore market-cap selection recipe. An `AssetUniverse` links that
-source to one owned `AssetCategory`, whose members are Binance base-currency assets such as
-`BTC__BINANCE` with `asset_type=currency`.
+A user creates and manages one `AssetUniverse`. Its CoinLore market-cap selection recipe is stored
+internally as a `UniverseSource`, and the Universe links that record to one owned `AssetCategory`
+whose members are Binance base-currency assets such as `BTC__BINANCE` with
+`asset_type=currency`. `UniverseSource` is a persistence boundary, not a separate operator
+workflow.
 
-Universe creation is deterministic and performs no provider call. It creates an empty internal
-category named `BINANCE__UNIVERSE__<UNIVERSE_UID>` and the relational link. Preview is read-only.
-Universe Run is dry-run by default; execution must be explicit.
+Universe creation accepts the complete market-cap recipe, creates or resolves the internal source,
+creates an empty internal category named `BINANCE__UNIVERSE__<UNIVERSE_UID>`, and stores the
+relational links without calling the provider. Universe Run is dry-run by default; execution must
+be explicit.
 
 The Command Center Universe list advertises **Populate assets** as a backend-discovered action.
 Its **Execute population** option defaults to enabled. In that mode the action registers missing
@@ -54,7 +57,13 @@ enabled source to be previewed. The lock does not mean the row is immutable: met
 edited, and the Universe can be unlocked or deleted through its explicit lifecycle actions.
 Neither operation is deletion, and changing one flag does not implicitly change the other.
 
-## CLI workflow
+## UI and CLI workflow
+
+The Command Center exposes only **Universes**. Its creation form collects the name, Top-N limit,
+stablecoin policy, and explicit exclusions in one operation. It never asks the user to create or
+select a `UniverseSource` UID.
+
+The lower-level CLI retains source commands for diagnostics and automation:
 
 ```bash
 binance-connectors universe-source create \

@@ -9,6 +9,7 @@ from api.app.schemas import (
     AssetRegistrationRequest,
     ResourceCollection,
     ResourceDiscoveryResponse,
+    UniverseCreateRequest,
     UniverseSourceCreateRequest,
     UniverseUpdateRequest,
 )
@@ -276,6 +277,53 @@ def test_universe_source_normalizes_explicit_currency_exclusions() -> None:
     )
 
     assert request.excluded_currency_symbols == ["DOGE", "XRP"]
+
+
+def test_universe_creation_owns_its_market_cap_recipe() -> None:
+    request = UniverseCreateRequest(
+        name="Top 10 crypto",
+        top_n=10,
+        excluded_currency_symbols=[" xrp ", "DOGE", "xrp"],
+    )
+
+    assert request.model_dump() == {
+        "name": "Top 10 crypto",
+        "source_kind": "market_cap",
+        "provider": "coinlore",
+        "top_n": 10,
+        "denomination": "USD",
+        "exclude_stablecoins": True,
+        "excluded_currency_symbols": ["DOGE", "XRP"],
+    }
+    with pytest.raises(ValidationError):
+        UniverseCreateRequest.model_validate(
+            {"source_uid": "internal-source", "display_name": "Old two-step flow"}
+        )
+
+
+def test_universe_creation_service_forwards_the_complete_recipe(monkeypatch) -> None:
+    from api.app.services import universes
+
+    request = UniverseCreateRequest(
+        name="Top 25 crypto",
+        top_n=25,
+        excluded_currency_symbols=["DOGE", "XRP"],
+    )
+    expected = {"uid": "universe-1"}
+    captured: dict[str, object] = {}
+
+    def create_market_cap_asset_universe(**kwargs):
+        captured.update(kwargs)
+        return expected
+
+    monkeypatch.setattr(
+        universes,
+        "create_market_cap_asset_universe",
+        create_market_cap_asset_universe,
+    )
+
+    assert universes.create_universe(request) is expected
+    assert captured == request.model_dump()
 
 
 def test_universe_source_creation_serializes_domain_row(monkeypatch) -> None:
