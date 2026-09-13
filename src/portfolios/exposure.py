@@ -49,6 +49,14 @@ class BinancePortfolioExposureMapping:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class BinanceExposureMappingEvaluation:
+    """Valid mappings plus per-currency rejection evidence for Universe derivation."""
+
+    mappings: tuple[BinancePortfolioExposureMapping, ...]
+    blockers_by_source: Mapping[str, str]
+
+
 def _uuid(value: Any) -> uuid.UUID:
     return value if isinstance(value, uuid.UUID) else uuid.UUID(str(value))
 
@@ -72,15 +80,15 @@ def _decimal(value: Any) -> Decimal | None:
     return normalized if normalized.is_finite() else None
 
 
-def select_usdm_perpetual_exposure_mappings(
+def evaluate_usdm_perpetual_exposure_mappings(
     source_currency_identifiers: Sequence[str],
     *,
     valuation_quote_asset: Any,
     characteristics_rows: Sequence[BinanceAssetCharacteristics],
     registered_assets: Mapping[str, Any],
     future_details_by_asset_uid: Mapping[uuid.UUID, Mapping[str, Any]],
-) -> tuple[BinancePortfolioExposureMapping, ...]:
-    """Validate one unambiguous active linear USD-M Future per source currency."""
+) -> BinanceExposureMappingEvaluation:
+    """Evaluate every source currency without failing the complete candidate scan."""
 
     sources = tuple(sorted({str(value) for value in source_currency_identifiers}))
     if not sources:
@@ -98,10 +106,10 @@ def select_usdm_perpetual_exposure_mappings(
             rows_by_base[base].append(row)
 
     mappings: list[BinancePortfolioExposureMapping] = []
-    blockers: list[str] = []
+    blockers_by_source: dict[str, str] = {}
     for source in sources:
         if source == quote_identifier:
-            blockers.append(
+            blockers_by_source[source] = (
                 f"{source} is the valuation quote Asset and has no USD-M perpetual exposure"
             )
             continue
@@ -195,9 +203,11 @@ def select_usdm_perpetual_exposure_mappings(
         if len(candidates) != 1:
             if not candidates:
                 detail = "; rejected " + ", ".join(rejected) if rejected else ""
-                blockers.append(f"missing active compatible USD-M perpetual for {source}{detail}")
+                blockers_by_source[source] = (
+                    f"missing active compatible USD-M perpetual for {source}{detail}"
+                )
             else:
-                blockers.append(
+                blockers_by_source[source] = (
                     f"ambiguous USD-M perpetuals for {source}: "
                     + ", ".join(sorted(value.held_asset_identifier for value in candidates))
                 )
@@ -206,22 +216,59 @@ def select_usdm_perpetual_exposure_mappings(
 
     held_identifiers = [mapping.held_asset_identifier for mapping in mappings]
     if len(set(held_identifiers)) != len(held_identifiers):
-        blockers.append("multiple source currencies resolve to the same Future Asset")
-    if blockers:
-        raise ValueError("USD-M portfolio exposure mapping is blocked: " + "; ".join(blockers))
-    return tuple(sorted(mappings, key=lambda value: value.source_currency_identifier))
+        duplicate_targets = {
+            identifier for identifier in held_identifiers if held_identifiers.count(identifier) > 1
+        }
+        for source in sources:
+            if any(
+                mapping.source_currency_identifier == source
+                and mapping.held_asset_identifier in duplicate_targets
+                for mapping in mappings
+            ):
+                blockers_by_source[source] = (
+                    "multiple source currencies resolve to the same Future Asset"
+                )
+        mappings = [
+            mapping
+            for mapping in mappings
+            if mapping.source_currency_identifier not in blockers_by_source
+        ]
+    return BinanceExposureMappingEvaluation(
+        mappings=tuple(sorted(mappings, key=lambda value: value.source_currency_identifier)),
+        blockers_by_source=dict(sorted(blockers_by_source.items())),
+    )
 
 
-def resolve_usdm_perpetual_exposure_mappings(
+def select_usdm_perpetual_exposure_mappings(
     source_currency_identifiers: Sequence[str],
     *,
     valuation_quote_asset: Any,
+    characteristics_rows: Sequence[BinanceAssetCharacteristics],
+    registered_assets: Mapping[str, Any],
+    future_details_by_asset_uid: Mapping[uuid.UUID, Mapping[str, Any]],
 ) -> tuple[BinancePortfolioExposureMapping, ...]:
-    """Resolve mappings through the attached project and ms-markets tables."""
+    """Require one unambiguous active linear USD-M Future per source currency."""
 
-    sources = tuple(sorted({str(value) for value in source_currency_identifiers}))
-    if not sources:
-        raise ValueError("USD-M exposure mapping requires at least one source currency.")
+    evaluation = evaluate_usdm_perpetual_exposure_mappings(
+        source_currency_identifiers,
+        valuation_quote_asset=valuation_quote_asset,
+        characteristics_rows=characteristics_rows,
+        registered_assets=registered_assets,
+        future_details_by_asset_uid=future_details_by_asset_uid,
+    )
+    if evaluation.blockers_by_source:
+        raise ValueError(
+            "USD-M portfolio exposure mapping is blocked: "
+            + "; ".join(evaluation.blockers_by_source.values())
+        )
+    return evaluation.mappings
+
+
+def _load_usdm_perpetual_exposure_evidence(
+    sources: tuple[str, ...],
+    *,
+    valuation_quote_asset: Any,
+) -> BinanceExposureMappingEvaluation:
     quote_identifier = str(getattr(valuation_quote_asset, "unique_identifier", ""))
     context = ensure_binance_asset_characteristics_context()
     from msm.api.base import operation_result_rows
@@ -247,7 +294,7 @@ def resolve_usdm_perpetual_exposure_mappings(
     identifiers = sorted({row.asset_unique_identifier for row in rows})
     assets = query_msm_assets_by_unique_identifier(identifiers)
     details = query_future_details_by_asset_uid([asset.uid for asset in assets.values()])
-    return select_usdm_perpetual_exposure_mappings(
+    return evaluate_usdm_perpetual_exposure_mappings(
         sources,
         valuation_quote_asset=valuation_quote_asset,
         characteristics_rows=rows,
@@ -256,8 +303,49 @@ def resolve_usdm_perpetual_exposure_mappings(
     )
 
 
+def resolve_eligible_usdm_perpetual_exposure_mappings(
+    source_currency_identifiers: Sequence[str],
+    *,
+    valuation_quote_asset: Any,
+) -> BinanceExposureMappingEvaluation:
+    """Resolve eligible mappings and rejection evidence for a Derived Universe scan."""
+
+    sources = tuple(sorted({str(value) for value in source_currency_identifiers}))
+    if not sources:
+        raise ValueError("USD-M exposure mapping requires at least one source currency.")
+    return _load_usdm_perpetual_exposure_evidence(
+        sources,
+        valuation_quote_asset=valuation_quote_asset,
+    )
+
+
+def resolve_usdm_perpetual_exposure_mappings(
+    source_currency_identifiers: Sequence[str],
+    *,
+    valuation_quote_asset: Any,
+) -> tuple[BinancePortfolioExposureMapping, ...]:
+    """Resolve mappings through the attached project and ms-markets tables."""
+
+    sources = tuple(sorted({str(value) for value in source_currency_identifiers}))
+    if not sources:
+        raise ValueError("USD-M exposure mapping requires at least one source currency.")
+    evaluation = _load_usdm_perpetual_exposure_evidence(
+        sources,
+        valuation_quote_asset=valuation_quote_asset,
+    )
+    if evaluation.blockers_by_source:
+        raise ValueError(
+            "USD-M portfolio exposure mapping is blocked: "
+            + "; ".join(evaluation.blockers_by_source.values())
+        )
+    return evaluation.mappings
+
+
 __all__ = [
     "BinancePortfolioExposureMapping",
+    "BinanceExposureMappingEvaluation",
+    "evaluate_usdm_perpetual_exposure_mappings",
+    "resolve_eligible_usdm_perpetual_exposure_mappings",
     "resolve_usdm_perpetual_exposure_mappings",
     "select_usdm_perpetual_exposure_mappings",
 ]
