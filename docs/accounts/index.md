@@ -37,12 +37,14 @@ append-only timestamped history).
 
 ## Prerequisite: migrate the MetaTables first
 
-Per [ADR 0006](../adr/0006-adopt-sdk-managed-metatable-migration-provider.md), the project MetaTables —
-including the two account detail tables — are registered by the **SDK migration engine**, not at
-runtime. Runtime only *attaches*. Before any `account register` run, migrate:
+Per [ADR 0006](../adr/0006-adopt-sdk-managed-metatable-migration-provider.md) and
+[ADR 0015](../adr/0015-mainsequence-9-and-metatables-client.md), the project MetaTables — including
+the two account detail tables — are registered by the project migration provider through the
+**`metatables` migration engine**, not at runtime. Runtime only *attaches*. Before any
+`account register` run, migrate:
 
 ```bash
-mainsequence migrations upgrade --provider src.migrations:migration head
+metatables migrations upgrade --provider src.migrations:migration head
 ```
 
 If the tables are not migrated, registration fails with `CatalogBootstrapError` and the same guidance.

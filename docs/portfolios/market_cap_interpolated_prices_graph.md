@@ -56,9 +56,9 @@ upsample frequency, and interpolation rule. Prepare it before the first graph ru
 ./.venv/bin/binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d
 ```
 
-The preparation path creates or applies the SDK-managed dynamic migration and fails if the configured
-storage is still absent. Spot and futures rows share the table when those storage-defining inputs are
-the same; market family is row identity, not a table boundary.
+The preparation path creates or applies the dynamic migration (through `metatables migrations`) and
+fails if the configured storage is still absent. Spot and futures rows share the table when those
+storage-defining inputs are the same; market family is row identity, not a table boundary.
 
 ## Verification
 

@@ -44,9 +44,12 @@ Project documentation lives under `docs/`:
 cp .env.example .env
 mainsequence code-repository build-local-venv --path .
 uv sync
+mainsequence login
 ```
 
-The repository now tracks a commit-safe `.env.example` with placeholders for MainSequence auth, optional raw-file mirror settings, and Binance bar runtime controls. Keep real tokens and credentials only in the local `.env`.
+The repository now tracks a commit-safe `.env.example` with optional raw-file mirror settings and Binance bar runtime controls. MainSequence credentials are not kept in `.env`: `mainsequence login` stores the session in the operating system credential store and `mainsequence refresh-token` renews it. Keep any other real credentials (for example S3 mirror keys) only in the local `.env`.
+
+The project runs on `mainsequence` 9, the `mainsequence-metatable` client (imported as `metatables`), and `ms-markets` 2 ([ADR 0015](docs/adr/0015-mainsequence-9-and-metatables-client.md)). Project MetaTables are migrated with `metatables migrations upgrade --provider src.migrations:migration head`; scoped revisions use `binance-connectors migrations revision` (see `docs/operations/cli.md`).
 
 ## Code Areas
 
@@ -77,6 +80,8 @@ The repository now tracks a commit-safe `.env.example` with placeholders for Mai
 - Raw-file sync script: `scripts/sync_binance_raw_files.py`
 - Shared settings: `src/settings.py`
 - Repo-local MainSequence skill: `.agents/skills/mainsequence-project/SKILL.md`
+- Version-matched MetaTables client skills: `.agents/skills/metatables/` (refresh with `metatables copy-metatables-skills --path .`)
+- Version-matched ms-markets skills: `.agents/skills/ms_markets/` (refresh with `msm copy-msm-skills --path .`)
 
 The canonical top-N asset registration entrypoint is `./.venv/bin/binance-connectors register-top-market-cap-assets`, and the market-cap universe is read from the persisted MainSequence Artifact by default unless the refresh flag is used. The shared top-N workflows maintain quote-specific current-state categories such as `BINANCE__TOP_<N>_MCAP_SPOT__USDT` and `BINANCE__TOP_<N>_MCAP_USDM_FUTURE__USDT`.
 

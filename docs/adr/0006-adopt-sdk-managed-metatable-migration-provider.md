@@ -1,6 +1,8 @@
 # ADR 0006: Adopt The SDK-Managed MetaTable Migration Provider
 
-Status: Accepted (Option 1; live migration apply pending auth)
+Status: Accepted (Option 1; live migration apply pending auth); amended by
+[ADR 0015](0015-mainsequence-9-and-metatables-client.md) (the migration engine and CLI moved to the
+`metatables` client: `metatables migrations ...` replaces `mainsequence migrations ...`)
 
 Date: 2026-06-02
 

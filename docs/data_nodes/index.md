@@ -268,12 +268,14 @@ authenticated, migrated project context. Offline unit and contract tests run wit
 
 Before the first real validation run:
 
-1. Refresh the project token with `mainsequence code-repository refresh-token --path .`.
-2. Ensure the Python process that imports `src.data_nodes` has the required MainSequence auth
-   environment. The selected branch supplies the default data source; export
+1. Renew the saved MainSequence session with `mainsequence refresh-token` (run `mainsequence login`
+   first if there is no session).
+2. Run the Python process that imports `src.data_nodes` with that session (credentials are not
+   read from `.env`). The selected branch supplies the default data source; export
    `BINANCE_MARKETS_DATA_SOURCE_UID` only to override it explicitly.
-3. Apply the provider's Alembic migrations before the first run. The CLI runner then attaches the
-   migrated model through `msm.start_engine(models=[...])` before building the node; it does not
-   create or register tables at runtime.
+3. Apply the provider's Alembic migrations before the first run
+   (`metatables migrations upgrade --provider src.migrations:migration head`). The CLI runner then
+   attaches the migrated model through `msm.start_engine(models=[...])` before building the node; it
+   does not create or register tables at runtime.
 4. Start with a small asset set and a narrow date range, then re-run to confirm idempotency (no
    duplicate table; only new rows append).

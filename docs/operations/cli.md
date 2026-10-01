@@ -5,7 +5,7 @@ console scripts in `pyproject.toml`. Run any command with `--help` for full opti
 
 **Prerequisites for commands that hit the platform** (everything except `--help` and offline parsing):
 authenticate with `mainsequence login`, and ensure the project MetaTables are migrated
-(`mainsequence migrations upgrade head --provider src.migrations:migration`; see *Migrations* below).
+(`metatables migrations upgrade head --provider src.migrations:migration`; see *Migrations* below).
 Commands run in the active namespace (`MSM_AUTO_REGISTER_NAMESPACE`).
 
 ## Console scripts (`pyproject.toml`)
@@ -157,11 +157,15 @@ binance-connectors migrations revision --scope universes,market-cap --name "ADR 
 binance-connectors migrations revision --scope portfolio-configurations --name "ADR 0013 portfolio configurations"
 ```
 
-Inspect / apply (SDK commands, full provider):
+Inspect / apply (`metatables` client commands from `mainsequence-metatable`, full provider):
 ```
-mainsequence migrations current  --provider src.migrations:migration
-mainsequence migrations upgrade head --provider src.migrations:migration
+metatables migrations current --provider src.migrations:migration
+metatables migrations upgrade head --provider src.migrations:migration
 ```
+
+The scoped `binance-connectors migrations revision` wrapper calls the same `metatables migrations
+revision` command in-process. `python -m metatables.cli.app` is the module form of the `metatables`
+console script. The `mainsequence` 9 CLI no longer has a `migrations` command group.
 
 ## Physical table names
 

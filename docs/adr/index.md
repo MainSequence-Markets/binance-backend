@@ -14,3 +14,4 @@
 - [ADR 0012: Universe-Configured Base-Currency Market-Cap Observations](0012-universe-configured-base-currency-market-cap.md)
 - [ADR 0013: Universe-Backed Market-Cap Portfolios](0013-universe-backed-market-cap-portfolios.md)
 - [ADR 0014: Binance Perpetual Funding In Portfolio Accounting](0014-binance-perpetual-funding-portfolio-accounting.md)
+- [ADR 0015: Adopt mainsequence 9, The metatables Client, And ms-markets 2](0015-mainsequence-9-and-metatables-client.md)

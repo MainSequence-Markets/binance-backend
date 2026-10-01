@@ -12,7 +12,12 @@ mainsequence code-repository build-local-venv --path .
 uv sync
 ```
 
-The repository root now includes a commit-safe `.env.example`. Fill the local `.env` with your MainSequence tokens and any optional raw-file mirror or runtime overrides needed for your environment. Native MinIO/S3 raw-file mirror support is part of the core package, so the standard `uv sync` install is sufficient.
+The repository root now includes a commit-safe `.env.example`. Fill the local `.env` only with the optional raw-file mirror or runtime overrides needed for your environment. MainSequence credentials are not kept in `.env`: `mainsequence login` stores the session in the operating system credential store, `mainsequence refresh-token` renews it, and `mainsequence refresh-token` also removes credential entries (such as `MAINSEQUENCE_ACCESS_TOKEN`) that an older setup left in `.env`. Native MinIO/S3 raw-file mirror support is part of the core package, so the standard `uv sync` install is sufficient.
+
+MetaTables come from the `mainsequence-metatable` client (imported as `metatables`; see
+[ADR 0015](../adr/0015-mainsequence-9-and-metatables-client.md)). Apply project migrations with
+`metatables migrations upgrade --provider src.migrations:migration head`; see the
+[CLI reference](cli.md#migrations).
 
 ## Before Any Live Validation
 
@@ -20,16 +25,16 @@ Run:
 
 ```bash
 mainsequence code-repository current --debug --json
-mainsequence code-repository refresh-token --path .
+mainsequence refresh-token
 ```
 
-Those checks confirm the selected project context and refresh the local token before backend operations.
+Those checks confirm the selected project context and renew the saved MainSequence session before backend operations.
 
 As of 2026-09-09, the repository migration chain is live at revision `0005 (head)` in the resolved
 CodeRepository environment. Revision `0005` is the dynamic interpolation storage bound to the active
 daily bars MetaTable UID, and the complete API runtime model union attaches successfully.
 
-For any Python process that imports `src.data_nodes`, make sure the MainSequence auth environment is present as well. The current SDK bootstraps project and auth context during import, so a plain import without the required token variables fails before a DataNode can be instantiated.
+Importing `src.data_nodes` does not need credentials (the offline test suite imports it with none), but any live DataNode run needs an authenticated MainSequence session: `mainsequence login` once, then `mainsequence refresh-token` before validations. Token variables in `.env` are no longer used for this.
 
 ## Managed Bars Job
 
@@ -102,7 +107,7 @@ To refresh the market-cap state artifact from Binance before registration:
 - `binance-connectors register-asset` queries existing MainSequence assets by `unique_identifier`, compares the full planned payload fields against the persisted asset snapshot, and only creates payloads that are truly missing.
 - If an asset exists under the same `unique_identifier` but with different stored characteristics, `binance-connectors register-asset` raises a conflict instead of silently treating it as equivalent.
 - If an equivalent asset already exists under a different `unique_identifier` for the same queryable characteristics, `binance-connectors register-asset` raises a conflict instead of creating a duplicate.
-- `scripts/validate_binance_futures_migration.py` is the ADR 0004 authenticated validation helper. It registers and verifies USD-M `BTC/USDT`, validates one secondary futures family contract by default through COIN-M `BTCUSD_PERP`, and verifies the UUID-backed top-N USD-M category. Run it only after `mainsequence code-repository refresh-token --path .` succeeds. The selected branch supplies the default data source; `BINANCE_MARKETS_DATA_SOURCE_UID` is an optional explicit override.
+- `scripts/validate_binance_futures_migration.py` is the ADR 0004 authenticated validation helper. It registers and verifies USD-M `BTC/USDT`, validates one secondary futures family contract by default through COIN-M `BTCUSD_PERP`, and verifies the UUID-backed top-N USD-M category. Run it only after `mainsequence refresh-token` succeeds. The selected branch supplies the default data source; `BINANCE_MARKETS_DATA_SOURCE_UID` is an optional explicit override.
 - `binance-connectors run-bars-datanode` replaces the old `scripts/run_daily_trade_bars.py` helper.
 - `binance-connectors run-bars-datanode ohlc` now separates DataNode hash configuration from runtime scope.
 - `--frequency-id` is hashed configuration for the OHLC DataNode.

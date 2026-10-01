@@ -70,10 +70,16 @@ identity is read from `request.state.user_uid`, as injected by the Main Sequence
 After authentication and migrations:
 
 ```bash
-mainsequence code-repository refresh-token --path .
-mainsequence migrations upgrade --provider src.migrations:migration head
+mainsequence refresh-token
+metatables migrations upgrade --provider src.migrations:migration head
 uv run uvicorn api.app.main:app --host 127.0.0.1 --port 8321 --reload
 ```
+
+Run `uvicorn` from the repository root. `mainsequence-metatable` 0.1.5 also installs a top-level
+`api` package (the MetaTables API, also served as `api.app.main:app`) into site-packages; this
+repository's `api` package only wins when the repository root comes first on `sys.path`, which
+`uvicorn`'s default `--app-dir` (the current directory) and the VS Code launch configuration
+provide.
 
 From VS Code, select **Local: Binance API + monitor** to start this API and the sibling Binance
 monitor Vite site together. The compound launch uses `http://127.0.0.1:8321` for the API,
