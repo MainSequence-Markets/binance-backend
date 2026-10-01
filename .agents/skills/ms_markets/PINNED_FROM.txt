@@ -1,7 +1,7 @@
 schema=1
 library_name=ms-markets
 namespace=ms_markets
-pinned_version=1.0.16
-skills_path=/Users/jose/mainsequence-dev/main-sequence-workbench/projects/binance-connectors-3591d967-c64b-479b-8d03-68ac1c212c90/.venv/lib/python3.13/site-packages/.agents/skills/ms_markets
-copied_at_utc=2026-09-12T17:11:21Z
+pinned_version=2.0.0
+skills_path=/Users/jose/mainsequence-dev/main-sequence-workbench/worktrees-ms9/binance-connectors-3591d967-c64b-479b-8d03-68ac1c212c90/.venv/lib/python3.13/site-packages/.agents/skills/ms_markets
+copied_at_utc=2026-10-01T12:59:29Z
 command=msm copy-msm-skills
