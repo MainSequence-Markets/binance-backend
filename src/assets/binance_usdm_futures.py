@@ -100,34 +100,6 @@ class BinanceUsdmCurrencyAssetDefinition(BaseModel):
     auto_asset_exchange: str | None = None
     pricing_configuration: BinanceUsdmPricingConfiguration
 
-    def to_mainsequence_payload(self) -> dict[str, Any]:
-        constants = _load_markets_constants()
-        return {
-            "unique_identifier": self.unique_identifier,
-            "is_tradable": False,
-            "security_type": constants.FIGI_SECURITY_TYPE_CRYPTO,
-            "security_type_2": constants.FIGI_SECURITY_TYPE_2_CRYPTO,
-            "security_market_sector": constants.FIGI_MARKET_SECTOR_CURNCY,
-            "snapshot": {
-                "name": f"Binance Futures Currency {self.asset_symbol}",
-                "ticker": self.asset_symbol,
-                "exchange_code": constants.BINANCE_FUTURES_EV_SYMBOL,
-                "asset_ticker_group_id": self.asset_symbol[:12],
-                "venue_specific_properties": {
-                    "venue": BINANCE_FUTURES_VENUE,
-                    "market_type": BINANCE_FUTURES_MARKET_TYPE,
-                    "asset_kind": BinanceUsdmAssetKind.CURRENCY.value,
-                    "is_margin_asset": self.is_margin_asset,
-                    "margin_available": self.margin_available,
-                    "auto_asset_exchange": self.auto_asset_exchange,
-                    "pricing_configuration": self.pricing_configuration.model_dump(
-                        mode="json",
-                        exclude_none=True,
-                    ),
-                },
-            },
-        }
-
 
 class BinanceUsdmPerpetualAssetDefinition(BaseModel):
     symbol: str
@@ -150,50 +122,6 @@ class BinanceUsdmPerpetualAssetDefinition(BaseModel):
     underlying_sub_type: list[str] = Field(default_factory=list)
     spot_reference_unique_identifier: str | None = None
     pricing_configuration: BinanceUsdmPricingConfiguration
-
-    def to_mainsequence_payload(self) -> dict[str, Any]:
-        constants = _load_markets_constants()
-        ticker = f"{self.base_asset_symbol}/{self.quote_asset_symbol}"
-        return {
-            "unique_identifier": self.unique_identifier,
-            "is_tradable": self.status == "TRADING",
-            "security_type": constants.FIGI_SECURITY_TYPE_GENERIC_CURRENCY_FUTURE,
-            "security_type_2": constants.FIGI_SECURITY_TYPE_2_PERPETUAL,
-            "security_market_sector": constants.FIGI_MARKET_SECTOR_CURNCY,
-            "snapshot": {
-                "name": f"{ticker} PERPETUAL",
-                "ticker": ticker,
-                "exchange_code": constants.BINANCE_FUTURES_EV_SYMBOL,
-                "asset_ticker_group_id": self.base_asset_symbol[:12],
-                "venue_specific_properties": {
-                    "venue": BINANCE_FUTURES_VENUE,
-                    "market_type": BINANCE_FUTURES_MARKET_TYPE,
-                    "futures_type": BINANCE_FUTURES_TYPE,
-                    "asset_kind": BinanceUsdmAssetKind.USDM_FUTURE.value,
-                    "binance_symbol": self.symbol,
-                    "pair": self.pair,
-                    "status": self.status,
-                    "contract_type": self.contract_type,
-                    "contract_size": str(self.contract_size),
-                    "quantity_step": str(self.quantity_step),
-                    "execution_terms_revision": self.execution_terms_revision,
-                    "base_asset": self.base_asset_unique_identifier,
-                    "quote_asset": self.quote_asset_unique_identifier,
-                    "margin_asset": self.margin_asset_unique_identifier,
-                    "underlying_type": self.underlying_type,
-                    "underlying_sub_type": self.underlying_sub_type,
-                    "delivery_date": (
-                        self.delivery_date.isoformat() if self.delivery_date else None
-                    ),
-                    "onboard_date": self.onboard_date.isoformat() if self.onboard_date else None,
-                    "spot_reference_unique_identifier": self.spot_reference_unique_identifier,
-                    "pricing_configuration": self.pricing_configuration.model_dump(
-                        mode="json",
-                        exclude_none=True,
-                    ),
-                },
-            },
-        }
 
 
 class BinanceUsdmFuturesRegistrationPlan(BaseModel):
@@ -244,24 +172,6 @@ def build_futures_currency_unique_identifier(asset_symbol: str) -> str:
 
 def build_usdm_perpetual_unique_identifier(base_asset_symbol: str, quote_asset_symbol: str) -> str:
     return f"{base_asset_symbol.upper()}/{quote_asset_symbol.upper()}{BINANCE_FUTURES_UID_SUFFIX}"
-
-
-def _load_markets_constants() -> Any:
-    # MARKETS_CONSTANTS was removed from mainsequence.client; the current backend-backed
-    # constants object is META_TABLES_CONSTANTS (a LazyConstants that fetches keys on first
-    # access). The BINANCE_FUTURES_EV_SYMBOL key is resolved from the backend, so this probe
-    # still requires valid auth and cannot be verified offline.
-    from mainsequence.client.utils import META_TABLES_CONSTANTS
-
-    try:
-        _ = META_TABLES_CONSTANTS.BINANCE_FUTURES_EV_SYMBOL
-        return META_TABLES_CONSTANTS
-    except Exception as exc:  # pragma: no cover - depends on external auth state.
-        raise RuntimeError(
-            "Unable to load MainSequence META_TABLES_CONSTANTS. Refresh the token and load "
-            "the project MAINSEQUENCE_* environment variables before building Binance "
-            "USDM futures payloads."
-        ) from exc
 
 
 def _build_currency_definition(

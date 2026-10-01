@@ -8,7 +8,8 @@ The repository now has a split market-asset model:
   sidecar table.
 - Binance futures use ms-markets `Index` and `Future` rows plus the same Binance-specific sidecar
   table.
-- Options still use legacy custom Main Sequence assets.
+- Binance options use generic ms-markets `AssetTable` rows without a typed contract table or
+  the Binance-specific sidecar.
 
 For the full registration workflow, see [Asset Registration](registration.md).
 
@@ -48,11 +49,11 @@ The persisted futures model is:
 USD-M top-N futures universes are stored through UUID-backed ms-markets category memberships, not
 legacy integer asset-id memberships.
 
-## Remaining Asset Families
+## Options Assets
 
-This asset family is still registered through legacy custom Main Sequence assets:
-
-- options in `src/assets/binance_options.py`
+Options support lives in `src/assets/binance_options.py`. Options-venue currencies and option
+contracts are generic `AssetTable` rows with `asset_type="currency"` and
+`asset_type="option"`; there is no typed option contract table.
 
 Options identities remain separate from the spot and futures ms-markets migrations.
 

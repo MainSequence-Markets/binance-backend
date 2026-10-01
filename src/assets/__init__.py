@@ -29,7 +29,6 @@ from .binance_coinm_futures import (
     build_coinm_delivery_future_unique_identifier,
     build_coinm_perpetual_unique_identifier,
     build_single_coinm_registration_plan,
-    register_binance_coinm_futures_assets,
 )
 from .binance_coinm_futures_source import (
     BINANCE_COINM_FUTURES_EXCHANGE_INFO_URL,
@@ -98,7 +97,6 @@ from .binance_usdm_delivery_futures import (
     build_binance_usdm_delivery_registration_plan,
     build_single_usdm_delivery_registration_plan,
     build_usdm_delivery_future_unique_identifier,
-    register_binance_usdm_delivery_assets,
 )
 from .binance_usdm_futures import (
     BinanceUsdmAssetKind,
@@ -241,11 +239,9 @@ __all__ = [
     "load_binance_usdm_perpetual_symbols",
     "find_binance_spot_symbol",
     "normalize_spot_pair_symbol",
-    "register_binance_coinm_futures_assets",
     "register_binance_futures_assets",
     "register_binance_options_assets",
     "register_binance_spot_assets",
-    "register_binance_usdm_delivery_assets",
     "register_binance_usdm_futures_assets",
     "publish_asset_current_snapshots",
     "publish_msm_asset_registration_snapshots",

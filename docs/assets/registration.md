@@ -145,12 +145,16 @@ migration:
 - `source_retrieved_at`
 - `last_seen_at`
 
-## Remaining Legacy Families
+## Options Registration
 
-These asset families still register through custom Main Sequence `Asset` payloads and legacy
-snapshot metadata:
-
-- options
+Options support lives in `src/assets/binance_options.py`.
+`register_binance_options_assets(...)` registers the options-venue currencies
+(`<SYMBOL>__BINANCE_OPTIONS`) and the option contracts as generic ms-markets `AssetTable` rows
+with `asset_type="currency"` and `asset_type="option"` through `ensure_msm_assets(...)`, and
+publishes their current snapshots. Options have no typed contract table and no
+`BinanceAssetCharacteristics` rows. The legacy custom-asset payload builders
+(`to_mainsequence_payload()`) and the single-contract preview scripts that used them were
+removed with the `mainsequence` 9 upgrade ([ADR 0015](../adr/0015-mainsequence-9-and-metatables-client.md)).
 
 Options are intentionally out of scope for ADR 0002 and ADR 0004.
 
@@ -161,9 +165,9 @@ Spot `--attach-pricing-details` is intentionally blocked on the migrated path fo
 The current pricing-details writer still depends on the legacy custom-asset metadata path and
 integer Main Sequence asset ids. That compatibility bridge is a separate follow-up.
 
-Options still use their existing pricing-details flow. Futures pricing-details attachment is
-blocked on the migrated path until the legacy pricing-details bridge is redesigned for
-ms-markets `Future` rows.
+Options and futures pricing-details attachment is blocked as well: `--attach-pricing-details`
+raises `NotImplementedError` on their ms-markets registration paths until the legacy
+pricing-details bridge is redesigned for ms-markets rows.
 
 ## Entry Points
 
@@ -183,7 +187,7 @@ Single spot-pair registration:
 ./.venv/bin/binance-connectors register-asset --asset-class spot --symbol BTC/USDT
 ```
 
-Futures and remaining legacy examples:
+Futures and options examples:
 
 ```bash
 ./.venv/bin/binance-connectors register-asset --asset-class usdm-future --symbol BTC/USDT

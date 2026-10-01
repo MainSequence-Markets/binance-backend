@@ -70,10 +70,14 @@ adopting 9.0.1 and 0.1.5:
   explicit `data_source_uid` that differs from the runtime is rejected.
 - No installed distribution provides a top-level `api` or `examples` package any more, so
   `examples/` is a namespace package again and starting `uvicorn` needs no `sys.path` ordering.
-- SDK 9 has no replacement for `mainsequence.client.utils.META_TABLES_CONSTANTS`, so the legacy
-  `to_mainsequence_payload()` preview builders used by `scripts/register_single_option.py`,
-  `scripts/register_single_coinm_future.py`, and `scripts/register_single_usdm_delivery_future.py`
-  fail until a replacement is chosen.
+- SDK 9 has no replacement for `mainsequence.client.utils.META_TABLES_CONSTANTS`, and none of the
+  installed packages provides the FIGI security types or Binance exchange codes it served. The
+  preview scripts `register_single_option.py`, `register_single_coinm_future.py`, and
+  `register_single_usdm_delivery_future.py` built legacy custom-asset payloads from it
+  (`to_mainsequence_payload()`) before any other step, so they failed in every mode. They and
+  their payload builders are removed. `binance-connectors register-asset --asset-class
+  option|usdm-delivery-future|coinm-future` and `POST /v1/assets/registration/plan` and
+  `/execute` cover the same contracts through the `ms-markets` registration path.
 - `.agents/skills/mainsequence/` follows the installed SDK (9.0.2): the retired SDK MetaTable
   skills are gone, `metatables_transition` is added, and the managed `AGENTS.md` section routes
   MetaTables work to `.agents/skills/metatables/`. Platform-owned skills need the authenticated

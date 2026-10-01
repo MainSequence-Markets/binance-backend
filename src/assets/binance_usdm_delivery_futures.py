@@ -15,7 +15,6 @@ from .binance_spot_source import fetch_binance_spot_exchange_info
 from .binance_usdm_futures import (
     BinanceUsdmCurrencyAssetDefinition,
     _build_currency_definition,
-    _load_markets_constants,
     _spot_pair_lookup,
 )
 from .binance_usdm_futures_source import (
@@ -111,46 +110,6 @@ class BinanceUsdmDeliveryFutureAssetDefinition(BaseModel):
     underlying_sub_type: list[str] = Field(default_factory=list)
     spot_reference_unique_identifier: str | None = None
     pricing_configuration: BinanceUsdmDeliveryPricingConfiguration
-
-    def to_mainsequence_payload(self) -> dict[str, Any]:
-        constants = _load_markets_constants()
-        ticker = f"{self.base_asset_symbol}/{self.quote_asset_symbol}"
-        return {
-            "unique_identifier": self.unique_identifier,
-            "is_tradable": self.status == "TRADING",
-            "security_type": constants.FIGI_SECURITY_TYPE_GENERIC_CURRENCY_FUTURE,
-            "security_type_2": self.contract_type,
-            "security_market_sector": constants.FIGI_MARKET_SECTOR_CURNCY,
-            "snapshot": {
-                "name": f"{ticker} {self.delivery_date:%Y-%m-%d}",
-                "ticker": ticker,
-                "exchange_code": constants.BINANCE_FUTURES_EV_SYMBOL,
-                "asset_ticker_group_id": self.base_asset_symbol[:12],
-                "venue_specific_properties": {
-                    "venue": BINANCE_FUTURES_VENUE,
-                    "market_type": BINANCE_FUTURES_MARKET_TYPE,
-                    "futures_type": BINANCE_FUTURES_TYPE,
-                    "asset_kind": BinanceUsdmDeliveryAssetKind.USDM_DELIVERY_FUTURE.value,
-                    "binance_symbol": self.symbol,
-                    "pair": self.pair,
-                    "status": self.status,
-                    "contract_type": self.contract_type,
-                    "maturity_code": self.maturity_code,
-                    "base_asset": self.base_asset_unique_identifier,
-                    "quote_asset": self.quote_asset_unique_identifier,
-                    "margin_asset": self.margin_asset_unique_identifier,
-                    "underlying_type": self.underlying_type,
-                    "underlying_sub_type": self.underlying_sub_type,
-                    "delivery_date": self.delivery_date.isoformat(),
-                    "onboard_date": self.onboard_date.isoformat(),
-                    "spot_reference_unique_identifier": self.spot_reference_unique_identifier,
-                    "pricing_configuration": self.pricing_configuration.model_dump(
-                        mode="json",
-                        exclude_none=True,
-                    ),
-                },
-            },
-        }
 
 
 class BinanceUsdmDeliveryRegistrationPlan(BaseModel):
@@ -346,49 +305,3 @@ def apply_binance_usdm_delivery_pricing_configurations(
             ),
             timeout=timeout,
         )
-
-
-def register_binance_usdm_delivery_assets(
-    plan: BinanceUsdmDeliveryRegistrationPlan | None = None,
-    *,
-    timeout: float | None = None,
-    attach_pricing_details: bool = False,
-    pricing_details_date: dt.datetime | None = None,
-) -> dict[str, dict[str, Any]]:
-    plan = plan or build_binance_usdm_delivery_registration_plan()
-    from .binance_futures_msm import register_binance_futures_assets
-
-    results = register_binance_futures_assets(
-        plan,
-        timeout=timeout,
-        attach_pricing_details=attach_pricing_details,
-        pricing_details_date=pricing_details_date,
-    )
-    delivery_unique_identifiers = {
-        delivery.unique_identifier for delivery in plan.delivery_futures
-    }
-
-    return {
-        "currencies": results["currency_references"],
-        "currency_references": results["currency_references"],
-        "underlying_indexes": results["underlying_indexes"],
-        "delivery_futures": {
-            unique_identifier: asset
-            for unique_identifier, asset in results["futures"].items()
-            if unique_identifier in delivery_unique_identifiers
-        },
-        "existing_currency_references": results["existing_currency_references"],
-        "created_currency_references": results["created_currency_references"],
-        "existing_underlying_indexes": results["existing_underlying_indexes"],
-        "created_underlying_indexes": results["created_underlying_indexes"],
-        "existing_delivery_futures": {
-            unique_identifier: asset
-            for unique_identifier, asset in results["existing_futures"].items()
-            if unique_identifier in delivery_unique_identifiers
-        },
-        "created_delivery_futures": {
-            unique_identifier: asset
-            for unique_identifier, asset in results["created_futures"].items()
-            if unique_identifier in delivery_unique_identifiers
-        },
-    }

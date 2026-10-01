@@ -78,9 +78,6 @@ The canonical top-N asset registration entrypoint is:
 ./.venv/bin/binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d
 ./.venv/bin/python scripts/sync_binance_raw_files.py --data-kind trades --destination-root s3://your-raw-mirror
 ./.venv/bin/python scripts/sync_binance_raw_files.py --asset-class spot --data-kind trades --symbols BTCUSDT ETHUSDT --start-date 2024-01-01 --end-date 2024-03-31
-./.venv/bin/python scripts/register_single_option.py --symbol BTC-260327-100000-C
-./.venv/bin/python scripts/register_single_usdm_delivery_future.py --contract BTCUSDT_260626
-./.venv/bin/python scripts/register_single_coinm_future.py --contract BTCUSD_PERP
 ./.venv/bin/python scripts/validate_binance_futures_migration.py --top-n 10 --quote-asset USDT
 ```
 

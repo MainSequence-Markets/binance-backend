@@ -13,14 +13,12 @@ from ..settings import (
     BINANCE_OPTIONS_MARKET_TYPE,
     BINANCE_OPTIONS_UID_SUFFIX,
     BINANCE_OPTIONS_VENUE,
-    DEFAULT_OPTION_SECURITY_TYPE,
 )
 from .binance_spot import build_spot_pair_unique_identifier
 from .binance_spot_source import (
     fetch_binance_spot_exchange_info,
     load_binance_spot_symbols,
 )
-from .binance_usdm_futures import _load_markets_constants
 from .binance_usdm_futures_source import _timestamp_ms_to_utc
 from .msm_asset_registry import (
     MsmAssetRegistrationDefinition,
@@ -187,32 +185,6 @@ class BinanceOptionsCurrencyAssetDefinition(BaseModel):
     is_option_asset: bool
     pricing_configuration: BinanceOptionsPricingConfiguration
 
-    def to_mainsequence_payload(self) -> dict[str, Any]:
-        constants = _load_markets_constants()
-        return {
-            "unique_identifier": self.unique_identifier,
-            "is_tradable": False,
-            "security_type": constants.FIGI_SECURITY_TYPE_CRYPTO,
-            "security_type_2": constants.FIGI_SECURITY_TYPE_2_CRYPTO,
-            "security_market_sector": constants.FIGI_MARKET_SECTOR_CURNCY,
-            "snapshot": {
-                "name": f"Binance Options Currency {self.asset_symbol}",
-                "ticker": self.asset_symbol,
-                "exchange_code": constants.BINANCE_EV_SYMBOL,
-                "asset_ticker_group_id": self.asset_symbol[:12],
-                "venue_specific_properties": {
-                    "venue": BINANCE_OPTIONS_VENUE,
-                    "market_type": BINANCE_OPTIONS_MARKET_TYPE,
-                    "asset_kind": BinanceOptionsAssetKind.CURRENCY.value,
-                    "is_option_asset": self.is_option_asset,
-                    "pricing_configuration": self.pricing_configuration.model_dump(
-                        mode="json",
-                        exclude_none=True,
-                    ),
-                },
-            },
-        }
-
 
 class BinanceOptionAssetDefinition(BaseModel):
     symbol: str
@@ -241,60 +213,6 @@ class BinanceOptionAssetDefinition(BaseModel):
     liquidation_fee_rate: str
     underlying_spot_reference_unique_identifier: str | None = None
     pricing_configuration: BinanceOptionsPricingConfiguration
-
-    @property
-    def security_type_2(self) -> str:
-        return self.option_side.upper()
-
-    def to_mainsequence_payload(self) -> dict[str, Any]:
-        constants = _load_markets_constants()
-        ticker = (
-            f"{self.base_asset_symbol}/{self.quote_asset_symbol} "
-            f"{self.expiry_date:%Y-%m-%d} {self.strike_price} {self.option_side}"
-        )
-        return {
-            "unique_identifier": self.unique_identifier,
-            "is_tradable": self.status == "TRADING",
-            "security_type": DEFAULT_OPTION_SECURITY_TYPE,
-            "security_type_2": self.security_type_2,
-            "security_market_sector": constants.FIGI_MARKET_SECTOR_CURNCY,
-            "snapshot": {
-                "name": ticker,
-                "ticker": ticker,
-                "exchange_code": constants.BINANCE_EV_SYMBOL,
-                "asset_ticker_group_id": self.base_asset_symbol[:12],
-                "venue_specific_properties": {
-                    "venue": BINANCE_OPTIONS_VENUE,
-                    "market_type": BINANCE_OPTIONS_MARKET_TYPE,
-                    "asset_kind": BinanceOptionsAssetKind.OPTION.value,
-                    "binance_symbol": self.symbol,
-                    "status": self.status,
-                    "option_side": self.option_side,
-                    "strike_price": self.strike_price,
-                    "expiry_date": self.expiry_date.isoformat(),
-                    "underlying_symbol": self.underlying_symbol,
-                    "underlying_spot_reference_unique_identifier": self.underlying_spot_reference_unique_identifier,
-                    "base_asset": self.base_asset_unique_identifier,
-                    "quote_asset": self.quote_asset_unique_identifier,
-                    "settle_asset": self.settle_asset_unique_identifier,
-                    "naked_sell_allowed": self.naked_sell_allowed,
-                    "contract_unit": self.contract_unit,
-                    "price_scale": self.price_scale,
-                    "quantity_scale": self.quantity_scale,
-                    "min_qty": self.min_qty,
-                    "max_qty": self.max_qty,
-                    "initial_margin": self.initial_margin,
-                    "maintenance_margin": self.maintenance_margin,
-                    "min_initial_margin": self.min_initial_margin,
-                    "min_maintenance_margin": self.min_maintenance_margin,
-                    "liquidation_fee_rate": self.liquidation_fee_rate,
-                    "pricing_configuration": self.pricing_configuration.model_dump(
-                        mode="json",
-                        exclude_none=True,
-                    ),
-                },
-            },
-        }
 
 
 class BinanceOptionsRegistrationPlan(BaseModel):

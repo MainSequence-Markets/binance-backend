@@ -9,7 +9,8 @@ The current storage model is split by asset family:
   `BinanceAssetCharacteristics` sidecar.
 - Binance futures are migrated to ms-markets `Index` and `Future` rows, UUID-backed futures
   categories, and the same project-owned `BinanceAssetCharacteristics` sidecar.
-- Binance options still use legacy custom MainSequence asset registration.
+- Binance options register as generic ms-markets `AssetTable` rows (`option` and `currency`
+  asset types) with current snapshots, without a typed contract table or the Binance sidecar.
 
 The repository also includes a Binance website-data extractor that persists the latest top-N
 market-cap state as a MainSequence Artifact in the `BinanceConnectors` bucket, shared top-N
@@ -25,8 +26,8 @@ Project documentation lives under `docs/`:
 - `docs/index.md`: project overview and current scope
 - `docs/project/structure.md`: repository layout and major code paths
 - `docs/project/settings.md`: shared settings and constant conventions
-- `docs/assets/registration.md`: migrated spot/futures registration, remaining legacy paths, and persisted asset metadata
-- `docs/assets/markets.md`: Binance asset identity rules and the current split between migrated ms-markets paths and legacy options
+- `docs/assets/registration.md`: spot, futures, and options registration, and persisted asset metadata
+- `docs/assets/markets.md`: Binance asset identity rules and the ms-markets storage model of each asset family
 - `docs/assets/instruments.md`: pricing configuration details
 - `docs/accounts/index.md`: Binance account registration and holdings snapshots
 - `docs/api.md`: Alpaca-compatible capability API, credential boundary, and local serving
@@ -98,7 +99,7 @@ The selected CodeRepository branch supplies the default dynamic-table data sourc
 `BINANCE_MARKETS_DATA_SOURCE_UID=<dynamic-table-data-source-uid>` only when intentionally overriding
 that branch context for a controlled validation environment.
 
-Single-asset registration is also exposed through the packaged CLI, for example `./.venv/bin/binance-connectors register-asset --asset-class spot --symbol BTC/USDT`. For spot and futures, that path now compares against existing ms-markets rows, detects registration conflicts before writes, and emits resolved, existing, and created UUIDs while preserving the Binance `unique_identifier` wording. Options still use the legacy custom-asset workflow.
+Single-asset registration is also exposed through the packaged CLI, for example `./.venv/bin/binance-connectors register-asset --asset-class spot --symbol BTC/USDT`. For spot and futures, that path now compares against existing ms-markets rows, detects registration conflicts before writes, and emits resolved, existing, and created UUIDs while preserving the Binance `unique_identifier` wording. Options register generic ms-markets `AssetTable` rows through the same CLI; existing rows are matched by `unique_identifier`, and only an `asset_type` mismatch is reported as a conflict.
 
 The packaged CLI also exposes a category-only path for futures market-cap universes, for example `./.venv/bin/binance-connectors create-asset-category market-cap --asset-class usdm-future --top-n 10 --quote-asset USDT`. That path never registers assets. It resolves the Binance trading futures universe, verifies every target ms-markets `Future` asset already exists, and then replaces the category membership with the exact resolved UUID set.
 
