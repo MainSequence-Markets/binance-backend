@@ -439,7 +439,8 @@ class AccountRegistrationServiceTests(unittest.TestCase):
 
         from src.account import services
 
-        context = MarketsRepositoryContext(data_source_uid="00000000-0000-0000-0000-000000000001")
+        # As built by msm.start_engine: no explicit DataSource; the MetaTables runtime supplies it.
+        context = MarketsRepositoryContext()
 
         self.assertIs(services._markets_operation_context(context), context)
         with self.assertRaises(TypeError):
