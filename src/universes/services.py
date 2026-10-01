@@ -7,7 +7,6 @@ import uuid
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from types import MappingProxyType
 from typing import Any, Protocol
 
 from src.assets.binance_spot import build_currency_unique_identifier
@@ -43,33 +42,6 @@ class MarketCapUniversePlan:
     rejected_records: tuple[dict[str, Any], ...]
     collisions: Mapping[str, tuple[str, ...]]
     blockers: tuple[str, ...]
-
-    def __post_init__(self) -> None:
-        object.__setattr__(
-            self,
-            "asset_identifiers_by_symbol",
-            MappingProxyType(dict(self.asset_identifiers_by_symbol)),
-        )
-        object.__setattr__(
-            self,
-            "asset_uids_by_symbol",
-            MappingProxyType(dict(self.asset_uids_by_symbol)),
-        )
-        object.__setattr__(
-            self,
-            "exclusions",
-            tuple(MappingProxyType(dict(item)) for item in self.exclusions),
-        )
-        object.__setattr__(
-            self,
-            "rejected_records",
-            tuple(MappingProxyType(dict(item)) for item in self.rejected_records),
-        )
-        object.__setattr__(
-            self,
-            "collisions",
-            MappingProxyType({key: tuple(value) for key, value in self.collisions.items()}),
-        )
 
     @property
     def selected_symbols(self) -> tuple[str, ...]:
@@ -133,6 +105,7 @@ def build_market_cap_universe_plan(
     binance_currency_symbols: set[str] | None = None,
     existing_assets_by_identifier: Mapping[str, Any] | None = None,
     observed_at: dt.datetime | None = None,
+    catalog_exclusion_reason: str = "not_in_binance_catalog",
 ) -> MarketCapUniversePlan:
     """Build an immutable, read-only plan without registering or publishing anything."""
     if not source.enabled:
@@ -177,7 +150,7 @@ def build_market_cap_universe_plan(
             exclusions.append({"symbol": record.symbol, "reason": "stablecoin"})
             continue
         if record.symbol not in catalog:
-            exclusions.append({"symbol": record.symbol, "reason": "not_in_binance_catalog"})
+            exclusions.append({"symbol": record.symbol, "reason": catalog_exclusion_reason})
             continue
         eligible.append(record)
     eligible.sort(key=lambda item: (item.rank, item.provider_id))
@@ -271,7 +244,11 @@ def plan_asset_universe(universe_uid: uuid.UUID | str) -> MarketCapUniversePlan:
     )
 
 
-def _register_missing_currencies(plan: MarketCapUniversePlan) -> MarketCapUniversePlan:
+def register_currency_assets(
+    symbols: Sequence[str],
+) -> dict[str, Any]:
+    """Idempotently register normalized Binance currency identities by symbol."""
+
     from src.assets.msm_asset_registry import (
         MsmAssetRegistrationDefinition,
         MsmAssetTypeDefinition,
@@ -279,9 +256,16 @@ def _register_missing_currencies(plan: MarketCapUniversePlan) -> MarketCapUniver
     )
     from src.assets.msm_runtime import create_universe_markets_runtime
     from src.settings import BINANCE_EXCHANGE_CODE
+    from src.universes.sources import normalize_currency_symbols
 
+    normalized_symbols = normalize_currency_symbols(symbols)
+    if not normalized_symbols:
+        raise ValueError("At least one stablecoin symbol is required.")
+    identifiers = {
+        symbol: build_currency_unique_identifier(symbol) for symbol in normalized_symbols
+    }
     create_universe_markets_runtime()
-    existing = _existing_assets(list(plan.asset_identifiers_by_symbol.values()))
+    existing = _existing_assets(list(identifiers.values()))
     result = ensure_msm_assets(
         [
             MsmAssetRegistrationDefinition(
@@ -293,7 +277,7 @@ def _register_missing_currencies(plan: MarketCapUniversePlan) -> MarketCapUniver
                     "asset_ticker_group_id": symbol[:12],
                 },
             )
-            for symbol, identifier in plan.asset_identifiers_by_symbol.items()
+            for symbol, identifier in identifiers.items()
         ],
         asset_types=[
             MsmAssetTypeDefinition(
@@ -304,9 +288,16 @@ def _register_missing_currencies(plan: MarketCapUniversePlan) -> MarketCapUniver
         ],
         existing_assets_by_unique_identifier=existing,
     )
+    return {
+        symbol: result.assets_by_unique_identifier[identifier]
+        for symbol, identifier in identifiers.items()
+    }
+
+
+def register_missing_currencies(plan: MarketCapUniversePlan) -> MarketCapUniversePlan:
+    assets_by_symbol = register_currency_assets(plan.asset_identifiers_by_symbol)
     asset_uids = {
-        symbol: str(result.assets_by_unique_identifier[identifier].uid)
-        for symbol, identifier in plan.asset_identifiers_by_symbol.items()
+        symbol: str(assets_by_symbol[symbol].uid) for symbol in plan.asset_identifiers_by_symbol
     }
     return replace(plan, asset_uids_by_symbol=asset_uids, missing_asset_identifiers=())
 
@@ -324,7 +315,7 @@ def execute_asset_universe_plan(plan: MarketCapUniversePlan) -> dict[str, Any]:
         raise ValueError("Universe execution requires a registered Asset Universe plan.")
     if plan.blockers:
         raise ValueError("Universe plan is blocked: " + " ".join(plan.blockers))
-    executable = _register_missing_currencies(plan)
+    executable = register_missing_currencies(plan)
     asset_uids = [
         uuid.UUID(executable.asset_uids_by_symbol[record.symbol])
         for record in executable.selected_records
@@ -370,5 +361,7 @@ __all__ = [
     "execute_asset_universe_plan",
     "plan_asset_universe",
     "preview_universe_source",
+    "register_currency_assets",
+    "register_missing_currencies",
     "run_asset_universe",
 ]

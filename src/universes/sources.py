@@ -21,11 +21,13 @@ from src.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 
 UTC = dt.timezone.utc
 SOURCE_KIND_MARKET_CAP = "market_cap"
+SOURCE_KIND_STABLECOINS = "stablecoins"
 PROVIDER_COINLORE = "coinlore"
+PROVIDER_MANUAL = "manual"
 DENOMINATION_USD = "USD"
 MAX_TOP_N = 2000
 MAX_EXCLUDED_CURRENCY_SYMBOLS = 2000
-_CURRENCY_SYMBOL_PATTERN = re.compile(r"^[A-Z0-9]{1,20}$")
+_CURRENCY_SYMBOL_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9+.-]{0,19}$")
 SEMANTIC_FIELDS = (
     "source_kind",
     "provider",
@@ -81,17 +83,29 @@ class UniverseSourceTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin,
     source_kind: Mapped[str] = mapped_column(
         String(32),
         nullable=False,
-        info={"label": "Source Kind", "description": "Selection algorithm; currently market_cap."},
+        info={
+            "label": "Source Kind",
+            "description": "Selection algorithm: market_cap or the internal stablecoins registry.",
+        },
     )
     provider: Mapped[str] = mapped_column(
         String(32),
         nullable=False,
-        info={"label": "Provider", "description": "Observation provider; currently coinlore."},
+        info={
+            "label": "Provider",
+            "description": "Observation provider: coinlore or manual membership.",
+        },
     )
     top_n: Mapped[int] = mapped_column(
         Integer,
         nullable=False,
-        info={"label": "Top N", "description": "Number of ranked base currencies to select."},
+        info={
+            "label": "Top N",
+            "description": (
+                "Number of ranked base currencies to select; internal stablecoin sources use "
+                "the fixed sentinel value 1 because their cardinality is category-derived."
+            ),
+        },
     )
     denomination: Mapped[str] = mapped_column(
         String(16),
@@ -167,27 +181,37 @@ class UniverseSource(MarketsMetaTableRow):
     updated_at: dt.datetime
 
 
-def normalize_excluded_currency_symbols(
+def normalize_currency_symbols(
     symbols: Sequence[str] | None,
+    *,
+    field_name: str = "currency_symbols",
 ) -> tuple[str, ...]:
     if symbols is None:
         return ()
     if isinstance(symbols, (str, bytes)):
-        raise ValueError("excluded_currency_symbols must be a list of currency symbols.")
+        raise ValueError(f"{field_name} must be a list of currency symbols.")
     if len(symbols) > MAX_EXCLUDED_CURRENCY_SYMBOLS:
         raise ValueError(
-            "excluded_currency_symbols may contain at most "
-            f"{MAX_EXCLUDED_CURRENCY_SYMBOLS} symbols."
+            f"{field_name} may contain at most {MAX_EXCLUDED_CURRENCY_SYMBOLS} symbols."
         )
     normalized: set[str] = set()
     for value in symbols:
         if not isinstance(value, str):
-            raise ValueError("Every excluded currency symbol must be a string.")
+            raise ValueError(f"Every {field_name} entry must be a string.")
         symbol = value.strip().upper()
         if not _CURRENCY_SYMBOL_PATTERN.fullmatch(symbol):
-            raise ValueError(f"Invalid excluded currency symbol {value!r}.")
+            raise ValueError(f"Invalid currency symbol {value!r} in {field_name}.")
         normalized.add(symbol)
     return tuple(sorted(normalized))
+
+
+def normalize_excluded_currency_symbols(
+    symbols: Sequence[str] | None,
+) -> tuple[str, ...]:
+    return normalize_currency_symbols(
+        symbols,
+        field_name="excluded_currency_symbols",
+    )
 
 
 def excluded_currency_symbols_hash(symbols: Sequence[str]) -> str:
@@ -211,15 +235,25 @@ def normalize_source_values(
     normalized_denomination = (denomination or "").strip().upper()
     if not normalized_name:
         raise ValueError("Universe source name must not be empty.")
-    if normalized_kind != SOURCE_KIND_MARKET_CAP:
-        raise ValueError("Universe source_kind must be 'market_cap'.")
-    if normalized_provider != PROVIDER_COINLORE:
-        raise ValueError("Universe provider must be 'coinlore'.")
     if isinstance(top_n, bool) or not 1 <= int(top_n) <= MAX_TOP_N:
         raise ValueError(f"Universe top_n must be between 1 and {MAX_TOP_N}.")
     if normalized_denomination != DENOMINATION_USD:
-        raise ValueError("Universe denomination must be 'USD'.")
+        raise ValueError("Universe denomination must be USD.")
     normalized_exclusions = normalize_excluded_currency_symbols(excluded_currency_symbols)
+    if normalized_kind == SOURCE_KIND_MARKET_CAP:
+        if normalized_provider != PROVIDER_COINLORE:
+            raise ValueError("Market-cap Universe provider must be coinlore.")
+    elif normalized_kind == SOURCE_KIND_STABLECOINS:
+        if normalized_provider != PROVIDER_MANUAL:
+            raise ValueError("Stablecoin Universe provider must be manual.")
+        if int(top_n) != 1:
+            raise ValueError("Stablecoin Universe sources use top_n=1 as an internal sentinel.")
+        if exclude_stablecoins:
+            raise ValueError("Stablecoin Universe sources cannot exclude stablecoins.")
+        if normalized_exclusions:
+            raise ValueError("Stablecoin Universe sources do not accept currency exclusions.")
+    else:
+        raise ValueError("Universe source_kind must be market_cap or stablecoins.")
     return {
         "name": normalized_name,
         "source_kind": normalized_kind,
@@ -316,6 +350,20 @@ def create_universe_source(
 def get_universe_source(source_uid: uuid.UUID | str) -> UniverseSource | None:
     _start_runtime()
     return UniverseSource.get_by_uid(source_uid)
+
+
+def get_stablecoin_universe_source() -> UniverseSource | None:
+    """Return the one internal source marker for the user-maintained Stablecoins Universe."""
+
+    _start_runtime()
+    rows = UniverseSource.filter(
+        source_kind=SOURCE_KIND_STABLECOINS,
+        provider=PROVIDER_MANUAL,
+        limit=2,
+    )
+    if len(rows) > 1:
+        raise RuntimeError("Multiple stablecoin Universe sources are registered.")
+    return rows[0] if rows else None
 
 
 def list_universe_sources(
@@ -440,15 +488,19 @@ __all__ = [
     "MAX_EXCLUDED_CURRENCY_SYMBOLS",
     "MAX_TOP_N",
     "PROVIDER_COINLORE",
+    "PROVIDER_MANUAL",
     "SEMANTIC_FIELDS",
     "SOURCE_KIND_MARKET_CAP",
+    "SOURCE_KIND_STABLECOINS",
     "UniverseSource",
     "UniverseSourceTable",
     "create_universe_source",
     "delete_universe_source",
     "excluded_currency_symbols_hash",
+    "get_stablecoin_universe_source",
     "get_universe_source",
     "list_universe_sources",
+    "normalize_currency_symbols",
     "normalize_source_values",
     "normalize_excluded_currency_symbols",
     "update_universe_source",

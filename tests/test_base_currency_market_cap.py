@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import datetime as dt
+import pickle
 import uuid
 from decimal import Decimal
 
@@ -120,4 +121,6 @@ def test_prepared_plan_stays_outside_updater_configuration_hash(monkeypatch) -> 
 
     assert "prepared_plan" not in node.build_configuration
     copy.deepcopy(node.build_configuration)
+    restored = pickle.loads(pickle.dumps(plan))
+    assert restored.summary() == plan.summary()
     assert node._prepared_plan is plan

@@ -173,9 +173,9 @@ Top-N spot registration:
 ./.venv/bin/binance-connectors register-top-market-cap-assets --asset-class spot --top-n 100
 ```
 
-Top-N market-cap registration excludes stablecoin base symbols by default. The static exclusion list
-includes USDT, USDC, USDS, USD1, and USDE. Pass `--include-stablecoins` only when stablecoin bases
-should be part of the category.
+Top-N market-cap registration excludes connector-classified stablecoin base symbols by default. Pass `--include-stablecoins` only when stablecoin bases should be part of the ranked category.
+
+Separately, the canonical `Stablecoins` Universe is the user-maintained registry for selectable Futures and portfolio quote Assets. API startup and every ordinary Universe registration ensure that registry exists and that its initial symbols are registered as canonical currency Assets. `GET /v1/assets/currencies` returns only its current membership.
 
 Single spot-pair registration:
 

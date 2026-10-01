@@ -487,6 +487,8 @@ Record:
 - optional `gpu_request` and `gpu_type`;
 - `spot`;
 - positive `max_runtime_seconds`;
+- optional `scheduled_command_args`, with one exact string per argument for
+  future scheduler-created JobRuns;
 - optional `task_schedule` using the existing interval or crontab schedule
   shape, including start-time or one-off intent when needed;
 - for every crontab, the canonical IANA timezone in which its wall-clock fields
@@ -496,6 +498,13 @@ Do not translate a calendar schedule to the designer's current UTC offset. The
 Job snapshots its chosen timezone and does not follow later Command Center
 preference changes. Treat an omitted legacy timezone as UTC-compatible but not
 as confirmed user intent; new designs should always state the zone.
+
+When scheduled execution needs arguments, record an exact ordered
+`scheduled_command_args` list. Do not collapse it into a shell string or trim,
+deduplicate, split, or otherwise normalize its items. The backend snapshots the
+current Job list into each future scheduler-created JobRun. Manual Job starts
+remain independent: omission still means an empty per-run list and an explicit
+manual `command_args` list is never merged with the scheduled configuration.
 
 The canonical creation flow infers the Job type from `execution_path`. Do not
 declare an independent type or command contract in the Blueprint. A `.ipynb`

@@ -2,6 +2,8 @@
 
 - Status: Accepted and implemented in the repository (live migration verification pending)
 - Date: 2026-09-12
+- Amended: 2026-09-13 — move instrument derivation out of Portfolio Configuration
+  into a first-class Derived Universe resource
 
 ## Context
 
@@ -65,16 +67,18 @@ provider-neutral `ms-markets` portfolio accounting contracts.
 The target graph and current release boundary are:
 
 ```text
-BinanceMarketCapTS
-        |
-        v
-currency SignalWeights
-        |
-        v
-Binance exposure mapping
-        |
-        v
-Future-keyed SignalWeights
+market-cap AssetUniverse (base currencies and ranking policy)
+        +----------------------+
+        |                      |
+        v                      v
+BinanceMarketCapTS       DerivedUniverse
+                          target type + quote
+                          live eligibility intersection
+                          persisted mappings + target category
+        |                      |
+        +----------+-----------+
+                   v
+        target-Asset SignalWeights (currencies or Futures)
         |
         v
 PortfolioBuildConfiguration
@@ -115,27 +119,50 @@ pending upstream. A projection failure or lag does not alter ledger truth, and
 this connector must not invent publisher updaters or a second authoritative
 checkpoint.
 
-The Universe remains connector-owned and contains currencies. It is not moved
-into `ms-markets`. The market-cap signal remains a currency signal. The
-portfolio's exposure adapter determines whether those weights represent held
-currencies or Binance USD-M perpetual contracts.
+The source `AssetUniverse` remains connector-owned and contains currencies. A
+first-class connector-owned `DerivedUniverse` owns any translation from those
+ranked currencies to a target instrument set. A Derived Universe records its
+source Universe, target type, quote when applicable, owned target
+`AssetCategory`, lifecycle, and persisted source-to-target mappings. Signals are
+keyed by the Derived Universe's target Assets. Portfolios consume those signal
+Assets and never choose or dynamically resolve a currency-to-Future mapping.
 
 The user never supplies a market-cap, bars, funding-rate, ledger, state,
 cash-flow, or portfolio-output TimeIndexMetaTable UID. Durable business
 configuration selects semantic resources. The connector resolves its one
 canonical funding storage class internally.
 
-## Portfolio Exposure Contract
+## Derived Universe And Portfolio Contract
 
-Extend the preferred Binance market-cap Portfolio Configuration with:
+The bridge is a user-relevant resource with this semantic identity:
 
 | Field | Contract |
 | --- | --- |
-| `exposure_type` | `spot_currency` or `usdm_perpetual` |
-| `valuation_quote_asset_uid` | Existing required FK to a currency Asset |
-| `initial_nav` | Finite positive initial NAV required for position-aware portfolios |
+| `source_universe_uid` | Market-cap currency Universe supplying ranking policy |
+| `target_type` | `base_currency` or `usdm_perpetual` |
+| `valuation_quote_asset_uid` | Required for USD-M perpetuals; absent for base currencies |
+| `asset_category_uid` | Owned category containing current target membership |
 
-`spot_currency` preserves ADR 0013:
+Target cardinality is derived from the source Universe. For a Top-25 source
+Universe, the connector queries Binance USD-M exchange metadata and keeps each
+source member with exactly one compatible `TRADING` `PERPETUAL` for the selected
+quote and margin Asset. A source member without an eligible Future is recorded as
+a rejection; a lower-ranked currency outside the source Top-25 is not substituted.
+
+Each accepted mapping persists source currency, target Asset, provider rank,
+selection time, and the Binance execution terms required for replay. Former
+mappings remain inactive historical evidence. A source currency cannot be
+silently remapped to another target inside the same Derived Universe; that
+semantic change requires a new Derived Universe.
+
+The preferred Portfolio Configuration retains `valuation_quote_asset_uid` and
+`initial_nav`, but it does not expose `exposure_type` as a creation primitive.
+The implementation infers the accounting path from the signal's Derived
+Universe. Positive `initial_nav` remains required for a USD-M perpetual Derived
+Universe. The stored `exposure_type` column remains a compatibility/execution
+cache for existing rows and is not independently selectable for new rows.
+
+`base_currency` preserves ADR 0013:
 
 ```text
 Universe member and signal Asset  BTC__BINANCE
@@ -144,53 +171,51 @@ valuation route                   BTC/USDT__BINANCE
 valuation Asset                   USDT__BINANCE
 ```
 
-`usdm_perpetual` adds an explicit exposure transformation:
+An `usdm_perpetual` Derived Universe performs the explicit transformation:
 
 ```text
-Universe member and source signal Asset  BTC__BINANCE
-mapped signal and held portfolio Asset   BTC/USDT__BINANCE_FUTURES
+source Universe member                   BTC__BINANCE
+Derived Universe and signal Asset        BTC/USDT__BINANCE_FUTURES
 valuation source Asset                   BTC/USDT__BINANCE_FUTURES
 settlement and valuation Asset           USDT__BINANCE
 ```
 
-For example, two Portfolio Configurations may reuse the same Top-10 Universe
-and market-cap Signal Configuration:
+For example, two Derived Universes may reuse the same Top-10 source Universe:
 
 ```text
 Top-10 market cap, excluding stablecoins and configured symbols
-  -> Portfolio A(exposure_type=spot_currency, quote=USDT)
-  -> Portfolio B(exposure_type=usdm_perpetual, quote=USDT)
+  -> Derived Universe A(target_type=base_currency)
+       -> base-currency signal -> Portfolio A(quote=USDT)
+  -> Derived Universe B(target_type=usdm_perpetual, quote=USDT)
+       -> Future-keyed signal -> Portfolio B(quote=USDT, initial_nav>0)
 ```
 
-The two configurations have different portfolio identities and output
-histories. The Universe and upstream market-cap signal identity are shared.
+The target membership and signal identity are not shared: they belong to each
+Derived Universe. Changing target type or target quote requires a
+new Derived Universe. Changing portfolio valuation quote or initial NAV requires
+a new Portfolio Configuration once outputs exist.
 
-Changing `exposure_type`, valuation quote, or initial NAV changes portfolio
-semantics and requires a new Portfolio Configuration once outputs exist.
+## Derived-Universe Signal
 
-## Exposure-Mapped Signal
-
-Add a connector-owned `BinancePortfolioExposureSignal` adapter for futures
-portfolios. It consumes the already-published market-cap
-`SignalWeightsStorage` rows and publishes canonical signal-weight rows keyed
-by the resolved Future Assets.
+The connector-owned market-cap signal references a materialized Derived
+Universe. It reads the base-currency market-cap observations selected during
+materialization and publishes canonical signal-weight rows keyed directly by
+the persisted target Assets.
 
 Its semantic identity contains:
 
 ```text
-source market-cap signal UID
-exposure_type
-valuation quote Asset UID
+Derived Universe UID
+weighting method
+maximum forward-fill bound
 ```
 
-It does not read market-cap observations directly, rerun a Universe, or copy
-the Universe member list into configuration. At every source signal timestamp
-it must:
+At every signal timestamp it must:
 
 1. preserve the timestamp and weight exactly;
-2. map every currency Asset to exactly one active compatible exposure Asset;
+2. use the Derived Universe's persisted active mapping for every currency;
 3. preserve explicit zero rows, including liquidation rows;
-4. reject missing or ambiguous mappings before publishing anything; and
+4. reject incomplete or inconsistent persisted mappings before publishing; and
 5. upsert canonical Signal metadata for the derived signal identity.
 
 For `usdm_perpetual`, mapping uses registered `Future` and Binance Asset
@@ -203,15 +228,16 @@ characteristics, not string construction alone. A valid target must:
 - have a valid positive contract size; and
 - resolve to the same base currency represented by the source signal Asset.
 
-The mapped signal therefore targets Future Asset identifiers. The
+The signal therefore targets Future Asset identifiers. The
 position-aware path passes that signal and its existing `RebalanceStrategy`
 directly to `PortfolioEngine`; legacy `PortfolioRebalance` or
 `PortfolioWeightsStorage` rows are never accepted as execution inputs.
 Position-aware weights are ledger-derived read models.
 
-The `spot_currency` path continues to use the source currency signal directly,
-does not create a redundant mapped signal, and retains the legacy
-`PortfoliosDataNode` workflow.
+The `base_currency` Derived Universe uses identity mappings and retains the
+legacy `PortfoliosDataNode` accounting workflow. Legacy signal rows without a
+Derived Universe remain readable, but no new preferred workflow performs
+instrument translation inside a Portfolio.
 
 ## Position-Aware Build, Execution, And Valuation Contract
 
@@ -415,8 +441,8 @@ position-aware upstream accounting and the Binance funding cash-flow model.
 There is no user-facing `include_funding` boolean that silently permits a
 mislabelled price-only derivative portfolio.
 
-The preferred Portfolio API exposes this contract through `exposure_type` and
-`initial_nav`. The connector's durable Portfolio Job composes the upstream
+The Derived Universe exposes the instrument contract; the Portfolio API accepts
+`initial_nav` but infers exposure from its signal. The connector's durable Portfolio Job composes the upstream
 `TargetWeightExecutionModel` and `PortfolioEngine` with persisted Binance
 instrument terms, canonical marks, variation margin, funding, and execution
 costs. It never infers quantities from `PortfolioWeightsStorage`. Spot
@@ -428,7 +454,8 @@ Preflight blocks creation or execution when:
   contracts;
 - the rebalance simulation cannot produce canonical execution facts with
   signed quantities and source revisions;
-- any positive-weight currency lacks one compatible active USD-M perpetual;
+- the Derived Universe is incomplete or its persisted mapping does not match
+  the signal's target Assets;
 - required Future contract, settlement, or margin details are missing;
 - the selected bars configuration cannot value every mapped Future Asset;
 - funding history does not cover a period in which a nonzero position is held;
@@ -509,14 +536,16 @@ apply to them.
 The preferred collection, discovery, detail, CRUD, preflight, Run, and Job-run
 envelopes remain aligned with ADR 0013 and the provider-neutral HTTP package.
 
-The implemented public change is semantic:
+The amended public contract is semantic:
 
-- Portfolio Configuration accepts `exposure_type` and `initial_nav`;
-- discovery reports supported exposure types and their prerequisites;
-- preflight reports resolved currency-to-Future mappings, bars coverage,
+- Derived Universe accepts source Universe, target type, and quote;
+- Signal Configuration accepts `derived_universe_uid`;
+- Portfolio Configuration accepts `initial_nav` and infers its exposure path;
+- discovery reports Derived Universes and their materialized target membership;
+- preflight reports persisted currency-to-Future mappings, bars coverage,
   funding coverage, upstream engine availability, connector Job availability,
   and blockers;
-- portfolio detail reports source and mapped signal identities plus the
+- portfolio detail reports the target signal identity plus the
   canonical funding dataset;
 - USD-M Run submits the existing durable Portfolio Job; and
 - `GET /v1/portfolio-configurations/{uid}/accounting` derives current state,
@@ -549,7 +578,8 @@ relationship and receives no business arguments.
 
 This Binance connector owns:
 
-- currency-to-Binance-exposure mapping;
+- first-class Derived Universe identity, target membership, and persisted
+  currency-to-Binance-exposure mapping;
 - USD-M funding-rate ingestion;
 - Binance Future and Asset-characteristic validation;
 - persisted quantity-step and versioned execution-term resolution;
@@ -580,10 +610,11 @@ The implementation is intentionally phased at the upstream ownership boundary:
 6. [x] Consume the released upstream coordinated rebalance simulation that emits
    execution events from targets without reconstructing fills from weights
    ([MainSequenceMarkets issue #11](https://github.com/mainsequence-projects/MainSequenceMarkets/issues/11)).
-7. [x] Add `exposure_type` and `initial_nav` through connector migration
-   `0012` and extend preflight/discovery contracts.
-8. [x] Add the exposure-mapped signal and require verified canonical Future
-   identifiers in its target rows.
+7. [x] Add compatibility `exposure_type` and `initial_nav` storage through
+   connector migration `0012`.
+8. [x] Supersede portfolio-owned mapping with first-class `DerivedUniverse` and
+   `DerivedUniverseMapping` rows through migration `0015`; infer new Portfolio
+   exposure from the signal's Derived Universe.
 9. [x] Persist Binance quantity step and a stable execution-terms revision, then
    build one `InstrumentExecutionSpec` per economically required Future.
 10. [x] Implement the explicit linear USD-M valuation/variation-margin policy
@@ -604,9 +635,9 @@ accounting package while waiting for a release.
 
 ## Implementation Status
 
-Repository implementation is complete through migration `0013`. USD-M
+Repository implementation is complete through migration `0016`. USD-M
 registration persists quantity step and normalized terms revision; the
-Future-mapped signal feeds strategy-owned target-weight execution; canonical
+Derived-Universe Future signal feeds strategy-owned target-weight execution; canonical
 daily marks drive pre-execution variation margin; Binance funding history drives
 a separate pre-execution cash-flow model; and `PortfolioEngine` alone publishes
 the authoritative ledger. The API derives state, cash flows, current executed
@@ -614,7 +645,7 @@ weights, normalized value/return history, and event attribution from that
 ledger. Spot execution remains on the unchanged ADR 0013 path.
 
 Deployment is a separate operational step. Apply this repository's migration
-`0013` and ensure the shared backend contains the ms-markets portfolio-ledger
+`0016` and ensure the shared backend contains the ms-markets portfolio-ledger
 migration (upstream revision `0017`) before starting the API or Portfolio Job.
 This local session could generate and validate the repository revision but
 could not authenticate to verify or apply the live backend migration. The

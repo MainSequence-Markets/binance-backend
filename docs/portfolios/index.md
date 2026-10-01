@@ -28,8 +28,8 @@ based on the Alpaca portfolio lifecycle. It starts from an ADR 0012 `AssetUniver
 market-cap signal from the project's single `BinanceMarketCapTS` table, and builds a durable
 calendar-event portfolio through canonical ms-markets storage and execution stages.
 
-Signals resolve that canonical market-cap table internally and use their Universe
-to select its base-currency rows. Portfolios select a reusable Binance Bars
+Signals resolve that canonical market-cap table internally and use a materialized
+Derived Universe to select and key their target-Asset rows. Portfolios select a reusable Binance Bars
 Configuration, which resolves the shared bars table internally. Operators never
 enter MetaTable UIDs in the API, CLI, or monitor.
 
@@ -38,18 +38,22 @@ only for valuation. For example, a USDT portfolio stores a weight for `BTC__BINA
 price from `BTC/USDT__BINANCE`. The Portfolio Job consumes already-published signal and bar
 data; it does not run CoinLore, refresh the Universe, or publish raw bars as hidden side effects.
 
-For a Top-10 currency portfolio valued in USDT, configure one Top-10 Universe source, create its
-Universe and market-cap signal, then create a portfolio whose `valuation_quote_asset_uid` points to
-`USDT__BINANCE`. The Universe contains `BTC__BINANCE`, `ETH__BINANCE`, and other selected currency
-Assets; the portfolio holds those Assets and uses registered `BTC/USDT__BINANCE`,
+For a Top-10 currency portfolio valued in USDT, create a Top-10 source Universe, materialize a
+`base_currency` Derived Universe, create its market-cap signal, then create a portfolio whose
+`valuation_quote_asset_uid` points to `USDT__BINANCE`. The Derived Universe contains
+`BTC__BINANCE`, `ETH__BINANCE`, and other selected currency Assets; the portfolio holds those Assets and uses registered `BTC/USDT__BINANCE`,
 `ETH/USDT__BINANCE`, and equivalent spot pairs for prices.
 
-A Top-10 USD-M perpetual portfolio selects `exposure_type=usdm_perpetual` and a positive
-`initial_nav`. It reuses the same currency Universe and source market-cap signal, then the
-connector publishes a separate derived signal keyed by registered Futures such as
+A Top-10 USD-M perpetual workflow materializes an `usdm_perpetual` Derived Universe with quote USDT,
+then creates its signal and a Portfolio with positive `initial_nav`. The connector publishes that
+signal directly on registered Futures such as
 `BTC/USDT__BINANCE_FUTURES`. Mapping validates both the generic ms-markets Future detail and the
 Binance sidecar: perpetual kind, linear settlement, matching quote/margin/settlement Asset, positive
 contract size, base currency, and active trading status.
+
+Eligibility is applied before the final Top-N cutoff. If a high-ranked currency has no valid
+USDT perpetual, it is skipped and the ranked scan continues until ten eligible Futures are selected.
+The persisted Derived Universe mapping—not the Portfolio—owns and explains that decision.
 
 The connector resolves the single `BinancePerpetualFundingRateTS` table internally. Futures
 preflight reports exact currency-to-Future mappings, bars coverage, stored funding-event coverage,

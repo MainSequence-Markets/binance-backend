@@ -41,6 +41,10 @@ def _scope_groups() -> dict[str, list[type]]:
     from src.market_data import project_market_data_configuration_models
     from src.portfolios.configurations import project_portfolio_configuration_models
     from src.portfolios.marks import BinancePortfolioMarkStorage
+    from src.universes.derived_registry import (
+        DerivedUniverseMappingTable,
+        DerivedUniverseTable,
+    )
     from src.universes.registry import AssetUniverseTable
     from src.universes.sources import UniverseSourceTable
 
@@ -50,7 +54,12 @@ def _scope_groups() -> dict[str, list[type]]:
         "accounts:spot": [BinanceSpotAccountDetails],
         "accounts:futures": [BinanceFuturesAccountDetail],
         "portfolio": [BaseCurrencyMarketCapStorage],
-        "universes": [UniverseSourceTable, AssetUniverseTable],
+        "universes": [
+            UniverseSourceTable,
+            AssetUniverseTable,
+            DerivedUniverseTable,
+            DerivedUniverseMappingTable,
+        ],
         "market-cap": [BaseCurrencyMarketCapStorage],
         "funding": [BinancePerpetualFundingRateStorage],
         "portfolio-accounting": [
@@ -61,6 +70,8 @@ def _scope_groups() -> dict[str, list[type]]:
         "portfolio-configurations": [
             UniverseSourceTable,
             AssetUniverseTable,
+            DerivedUniverseTable,
+            DerivedUniverseMappingTable,
             *project_market_data_configuration_models(),
             *project_portfolio_configuration_models(),
         ],
@@ -102,6 +113,10 @@ def _explicit_table_models() -> list[type]:
     from src.market_data import project_market_data_configuration_models
     from src.portfolios.configurations import project_portfolio_configuration_models
     from src.portfolios.marks import BinancePortfolioMarkStorage
+    from src.universes.derived_registry import (
+        DerivedUniverseMappingTable,
+        DerivedUniverseTable,
+    )
     from src.universes.registry import AssetUniverseTable
     from src.universes.sources import UniverseSourceTable
 
@@ -112,6 +127,8 @@ def _explicit_table_models() -> list[type]:
         BinanceTradeImbalanceBarsStorage,
         UniverseSourceTable,
         AssetUniverseTable,
+        DerivedUniverseTable,
+        DerivedUniverseMappingTable,
         BaseCurrencyMarketCapStorage,
         BinancePerpetualFundingRateStorage,
         BinancePortfolioMarkStorage,

@@ -59,6 +59,7 @@ class PortfolioPreflight:
     source_signal_uid: str
     portfolio_signal_uid: str
     universe_uid: str
+    derived_universe_uid: str | None
     exposure_type: str
     initial_nav: float | None
     valuation_quote_asset_identifier: str
@@ -85,6 +86,7 @@ class PortfolioPreflight:
             "source_signal_uid": self.source_signal_uid,
             "portfolio_signal_uid": self.portfolio_signal_uid,
             "universe_uid": self.universe_uid,
+            "derived_universe_uid": self.derived_universe_uid,
             "exposure_type": self.exposure_type,
             "initial_nav": self.initial_nav,
             "valuation_quote_asset_identifier": self.valuation_quote_asset_identifier,
@@ -323,6 +325,7 @@ def preflight_portfolio_configuration(configuration_uid: Any) -> PortfolioPrefli
 
     quote_identifier = str(quote_asset.unique_identifier)
     exposure_type = str(configuration.exposure_type)
+    derived_universe_uid = getattr(signal_configuration, "derived_universe_uid", None)
     exposure_mappings: tuple[BinancePortfolioExposureMapping, ...] = ()
     held_assets = current_source_assets
     source_assets: tuple[str, ...] = ()
@@ -350,7 +353,55 @@ def preflight_portfolio_configuration(configuration_uid: Any) -> PortfolioPrefli
         funding_dataset_identifier = str(
             BinancePerpetualFundingRateStorage.__markets_base_identifier__
         )
-        if all_source_assets:
+        if all_source_assets and derived_universe_uid is not None:
+            try:
+                from src.universes.derived_registry import (
+                    exposure_mapping_from_row,
+                    get_derived_universe,
+                    list_derived_universe_mappings,
+                )
+
+                derived = get_derived_universe(derived_universe_uid)
+                if derived is None:
+                    raise LookupError(
+                        f"Derived Universe {derived_universe_uid!s} does not exist."
+                    )
+                if derived.target_type != "usdm_perpetual":
+                    raise ValueError(
+                        "Portfolio Futures exposure does not match its Derived Universe."
+                    )
+                if derived.valuation_quote_asset_uid != configuration.valuation_quote_asset_uid:
+                    raise ValueError(
+                        "Portfolio valuation quote does not match its Derived Universe."
+                    )
+                persisted = list_derived_universe_mappings(
+                    derived_universe_uid,
+                    active_only=False,
+                )
+                exposure_mappings = tuple(
+                    exposure_mapping_from_row(row) for row in persisted
+                )
+                held_assets = tuple(
+                    sorted(mapping.held_asset_identifier for mapping in exposure_mappings)
+                )
+                source_assets = held_assets
+                if set(all_source_assets) - set(held_assets):
+                    raise ValueError(
+                        "Signal history contains target Assets not tracked by its "
+                        "Derived Universe mappings."
+                    )
+                current_targets = {
+                    row.target_asset_identifier for row in persisted if row.is_active
+                }
+                if set(current_source_assets) != current_targets:
+                    raise ValueError(
+                        "Latest signal membership does not match the active Derived Universe."
+                    )
+            except (LookupError, RuntimeError, ValueError) as exc:
+                blockers.append(str(exc))
+                held_assets = ()
+                source_assets = ()
+        elif all_source_assets:
             try:
                 exposure_mappings = resolve_usdm_perpetual_exposure_mappings(
                     all_source_assets,
@@ -454,6 +505,9 @@ def preflight_portfolio_configuration(configuration_uid: Any) -> PortfolioPrefli
         source_signal_uid=source_signal.signal_uid,
         portfolio_signal_uid=portfolio_signal_uid,
         universe_uid=str(signal_configuration.universe_uid),
+        derived_universe_uid=(
+            None if derived_universe_uid is None else str(derived_universe_uid)
+        ),
         exposure_type=exposure_type,
         initial_nav=configuration.initial_nav,
         valuation_quote_asset_identifier=quote_identifier,
@@ -657,16 +711,21 @@ def build_position_aware_portfolio_graph(
         raise ValueError("USD-M perpetual accounting requires initial_nav.")
 
     source_signal = build_universe_market_cap_signal(resolved.signal_configuration)
-    source_signal.set_runtime_asset_list(
-        [mapping.source_currency_identifier for mapping in resolved.exposure_mappings]
-    )
-    portfolio_signal = build_portfolio_exposure_signal(
-        configuration,
-        source_signal_uid=source_signal.signal_uid,
-        source_signal=source_signal,
-        mappings=resolved.exposure_mappings,
-        maximum_forward_fill_seconds=(resolved.signal_configuration.maximum_forward_fill_seconds),
-    )
+    if resolved.signal_configuration.derived_universe_uid is not None:
+        portfolio_signal = source_signal
+    else:
+        source_signal.set_runtime_asset_list(
+            [mapping.source_currency_identifier for mapping in resolved.exposure_mappings]
+        )
+        portfolio_signal = build_portfolio_exposure_signal(
+            configuration,
+            source_signal_uid=source_signal.signal_uid,
+            source_signal=source_signal,
+            mappings=resolved.exposure_mappings,
+            maximum_forward_fill_seconds=(
+                resolved.signal_configuration.maximum_forward_fill_seconds
+            ),
+        )
     if portfolio_signal.signal_uid != resolved.signal_uid:
         raise RuntimeError("Resolved signal identity changed while building the accounting graph.")
 

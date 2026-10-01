@@ -323,7 +323,10 @@ def _portfolio_responses(rows: list[Any]) -> list[dict[str, Any]]:
                     "signal_uid": source_signal_uid,
                     "source_signal_uid": source_signal_uid,
                     "portfolio_signal_uid": (
-                        source_signal_uid if row.exposure_type == "spot_currency" else None
+                        source_signal_uid
+                        if row.exposure_type == "spot_currency"
+                        or signal.derived_universe_uid is not None
+                        else None
                     ),
                     "funding_dataset_identifier": (
                         "BinancePerpetualFundingRateTS"
@@ -385,10 +388,11 @@ def portfolio_capabilities() -> dict[str, Any]:
     upstream_available = coordinated_execution_simulation_available()
     futures_available = upstream_available and binance_position_aware_portfolio_job_available()
     return {
-        "exposure_types": [
+        "portfolio_exposure_is_inferred": True,
+        "derived_universe_target_types": [
             {
-                "value": "spot_currency",
-                "label": "Spot currency",
+                "value": "base_currency",
+                "label": "Base currency",
                 "availability": "available",
                 "requires_initial_nav": False,
                 "held_asset_type": "currency",

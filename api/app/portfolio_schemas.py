@@ -47,7 +47,7 @@ class SignalJobCreateRequest(BaseModel):
 
     name: str = Field(min_length=1, max_length=255)
     description: str | None = None
-    universe_uid: str = Field(min_length=1)
+    derived_universe_uid: str = Field(min_length=1)
     weighting_method: Literal["market_cap"] = "market_cap"
     maximum_forward_fill_seconds: int = Field(default=172_800, gt=0)
     job: JobSettingsRequest
@@ -58,7 +58,7 @@ class SignalJobUpdateRequest(BaseModel):
 
     name: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = None
-    universe_uid: str | None = None
+    derived_universe_uid: str | None = None
     weighting_method: Literal["market_cap"] | None = None
     maximum_forward_fill_seconds: int | None = Field(default=None, gt=0)
     job: JobSettingsRequest | None = None
@@ -113,7 +113,6 @@ class PortfolioCreateRequest(BaseModel):
     bars_configuration_uid: str = Field(min_length=1)
     rebalance_configuration_uid: str = Field(min_length=1)
     valuation_quote_asset_uid: str = Field(min_length=1)
-    exposure_type: Literal["spot_currency", "usdm_perpetual"] = "spot_currency"
     initial_nav: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     upsample_frequency_id: Literal["1d"] = "1d"
     intraday_bar_interpolation_rule: Literal["ffill"] = "ffill"
@@ -122,12 +121,6 @@ class PortfolioCreateRequest(BaseModel):
     fail_on_missing_prices: bool = True
     commission_fee: float = Field(default=0.00018, ge=0)
     job: JobSettingsRequest
-
-    @model_validator(mode="after")
-    def validate_position_accounting(self) -> "PortfolioCreateRequest":
-        if self.exposure_type == "usdm_perpetual" and self.initial_nav is None:
-            raise ValueError("usdm_perpetual portfolios require initial_nav.")
-        return self
 
 
 class PortfolioUpdateRequest(BaseModel):
@@ -139,7 +132,6 @@ class PortfolioUpdateRequest(BaseModel):
     bars_configuration_uid: str | None = None
     rebalance_configuration_uid: str | None = None
     valuation_quote_asset_uid: str | None = None
-    exposure_type: Literal["spot_currency", "usdm_perpetual"] | None = None
     initial_nav: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     upsample_frequency_id: Literal["1d"] | None = None
     intraday_bar_interpolation_rule: Literal["ffill"] | None = None

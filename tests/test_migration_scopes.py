@@ -29,6 +29,10 @@ class MigrationScopeResolutionTests(unittest.TestCase):
     def test_resolve_scope_accepts_resolved_metatable_identifier(self) -> None:
         from src.migrations.scopes import resolve_scope
         from src.portfolios.market_cap_series import BinanceMarketCapStorage
+        from src.universes.derived_registry import (
+            DerivedUniverseMappingTable,
+            DerivedUniverseTable,
+        )
 
         self.assertEqual(
             resolve_scope([BinanceMarketCapStorage.__metatable_identifier__]),
@@ -73,12 +77,21 @@ class MigrationScopeResolutionTests(unittest.TestCase):
     def test_adr_0012_scopes_resolve_in_dependency_order(self) -> None:
         from src.data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
         from src.migrations.scopes import resolve_scope
+        from src.universes.derived_registry import (
+            DerivedUniverseMappingTable,
+            DerivedUniverseTable,
+        )
         from src.universes.registry import AssetUniverseTable
         from src.universes.sources import UniverseSourceTable
 
         self.assertEqual(
             resolve_scope(["universes"]),
-            [UniverseSourceTable, AssetUniverseTable],
+            [
+                UniverseSourceTable,
+                AssetUniverseTable,
+                DerivedUniverseTable,
+                DerivedUniverseMappingTable,
+            ],
         )
         self.assertEqual(resolve_scope(["market-cap"]), [BaseCurrencyMarketCapStorage])
 
@@ -102,6 +115,10 @@ class MigrationScopeResolutionTests(unittest.TestCase):
         from src.market_data import project_market_data_configuration_models
         from src.migrations.scopes import resolve_scope
         from src.portfolios.configurations import project_portfolio_configuration_models
+        from src.universes.derived_registry import (
+            DerivedUniverseMappingTable,
+            DerivedUniverseTable,
+        )
         from src.universes.registry import AssetUniverseTable
         from src.universes.sources import UniverseSourceTable
 
@@ -110,6 +127,8 @@ class MigrationScopeResolutionTests(unittest.TestCase):
             [
                 UniverseSourceTable,
                 AssetUniverseTable,
+                DerivedUniverseTable,
+                DerivedUniverseMappingTable,
                 *project_market_data_configuration_models(),
                 *project_portfolio_configuration_models(),
             ],

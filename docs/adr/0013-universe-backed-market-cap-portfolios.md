@@ -2,6 +2,59 @@
 
 - Status: Accepted (implemented)
 - Date: 2026-09-10
+- Amended: 2026-09-13
+
+## 2026-09-13 Amendment: Derived Universe Boundary
+
+The original decision correctly separated signal, rebalance, Portfolio, and Job
+ownership, but its base-currency-only signal identity was not sufficient for a
+reusable Futures workflow. [ADR 0014](0014-binance-perpetual-funding-portfolio-accounting.md)
+now defines the complete accounting path and this amendment establishes the
+upstream instrument-selection boundary.
+
+The preferred workflow is:
+
+```text
+AssetUniverse (market-cap currency ranking policy)
+        |
+        v
+DerivedUniverse (target type, quote, derived membership, mapping)
+        |
+        v
+Signal Configuration (Derived Universe UID)
+        |
+        v
+target-Asset SignalWeights
+        |
+        v
+Portfolio Configuration (valuation/accounting; no instrument translation)
+```
+
+`DerivedUniverse` is a connector-owned, user-relevant resource. It owns one
+source `AssetUniverse`, `target_type` (`base_currency` or `usdm_perpetual`),
+a required quote for Futures, one target `AssetCategory`, a lock, and persisted
+source-currency-to-target-Asset mapping rows. Target cardinality is derived: the
+connector checks every member selected by the source Universe against live
+Binance USD-M exchange metadata and keeps every compatible active perpetual. It
+does not backfill from currencies outside that source Universe.
+
+New Signal Configurations reference `derived_universe_uid` and publish weights
+directly on that Derived Universe's target Assets. The existing `universe_uid`
+column remains populated with the source Universe only for legacy readability.
+Its former unique constraint is replaced by a non-unique index because multiple
+Derived Universes and signals may share a source ranking policy.
+
+New Portfolio create/update contracts do not accept `exposure_type`. The
+Portfolio infers its accounting path from the signal's Derived Universe and
+validates that the valuation quote matches the Futures bridge. The stored
+`exposure_type` column is retained only as a compatibility/execution cache for
+existing rows. Portfolio preflight consumes persisted bridge mappings and must
+not dynamically choose a Future.
+
+Migration `0015` adds `DerivedUniverse`, `DerivedUniverseMapping`, and the
+Signal Configuration relationship. Where the original ADR below describes one
+signal per source Universe or a future downstream portfolio exposure mapping,
+this amendment supersedes that text. Migration `0016` removes the redundant target-size column and derives cardinality from live eligibility.
 
 ## Context
 

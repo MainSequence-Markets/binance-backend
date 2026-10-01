@@ -66,6 +66,34 @@ def _asset_rows() -> list[dict[str, Any]]:
     ]
 
 
+def _currency_asset_rows() -> list[dict[str, Any]]:
+    """Return only the user-maintained Stablecoins Universe membership."""
+
+    from src.universes import (
+        get_stablecoin_asset_universe,
+        list_asset_universe_assets,
+    )
+
+    universe = get_stablecoin_asset_universe()
+    if universe is None:
+        return []
+    assets = list_asset_universe_assets(universe.uid)
+    rows: list[dict[str, Any]] = []
+    for asset in assets:
+        identifier = str(asset.get("unique_identifier") or "")
+        symbol = identifier.split("__", 1)[0]
+        rows.append(
+            {
+                **asset,
+                "display_symbol": symbol,
+                "binance_symbol": symbol,
+                "asset_family": "currency",
+                "asset_kind": "currency",
+            }
+        )
+    return rows
+
+
 def list_assets(*, limit: int, offset: int, search: str | None, ordering: str):
     rows = _asset_rows()
     normalized_search = (search or "").strip().casefold()
@@ -86,6 +114,25 @@ def list_assets(*, limit: int, offset: int, search: str | None, ordering: str):
         ]
     key = ordering.removeprefix("-")
     rows.sort(key=lambda row: str(row.get(key) or "").casefold(), reverse=ordering.startswith("-"))
+    return collection_response(
+        items=rows[offset : offset + limit],
+        total=len(rows),
+        limit=limit,
+        offset=offset,
+    )
+
+
+def list_currency_assets(*, limit: int, offset: int, search: str | None):
+    rows = _currency_asset_rows()
+    normalized_search = (search or "").strip().casefold()
+    if normalized_search:
+        rows = [
+            row
+            for row in rows
+            if normalized_search in str(row.get("unique_identifier") or "").casefold()
+            or normalized_search in str(row.get("display_symbol") or "").casefold()
+        ]
+    rows.sort(key=lambda row: str(row.get("display_symbol") or "").casefold())
     return collection_response(
         items=rows[offset : offset + limit],
         total=len(rows),

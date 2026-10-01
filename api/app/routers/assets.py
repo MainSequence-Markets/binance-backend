@@ -19,6 +19,7 @@ from ..services.assets import (
     get_asset,
     get_operation,
     list_assets,
+    list_currency_assets,
     plan_assets,
     run_operation,
     start_operation,
@@ -68,6 +69,19 @@ def assets_discovery() -> ResourceDiscoveryResponse:
             {"id": "last_seen_at", "header": "Last Seen", "data_type": "datetime"},
         ],
     )
+
+
+@router.get("/currencies", response_model=ResourceCollection)
+def currency_assets_list(
+    limit: int = Query(default=100, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    search: str | None = None,
+) -> ResourceCollection:
+    validate_page_window(limit=limit, offset=offset)
+    try:
+        return list_currency_assets(limit=limit, offset=offset, search=search)
+    except Exception as exc:
+        raise api_http_error(exc) from exc
 
 
 @router.post("/registration/plan", response_model=AssetRegistrationPlanResponse)

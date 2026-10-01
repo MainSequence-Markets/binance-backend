@@ -16,10 +16,7 @@ from pydantic import Field, field_validator
 
 from mainsequence.meta_tables import TimeIndexTableRef, TimeIndexTableUpdater
 
-from .exposure import (
-    BinancePortfolioExposureMapping,
-    resolve_usdm_perpetual_exposure_mappings,
-)
+from .exposure import BinancePortfolioExposureMapping
 
 
 class BinancePortfolioExposureSignalConfig(PortfolioConfigBaseModel):
@@ -202,32 +199,17 @@ class BinancePortfolioExposureSignal(SignalWeights):
         frame = self.source_signal.get_df_between_dates(**kwargs)
         return pd.DataFrame() if frame is None else frame
 
-    def _quote_asset(self) -> Any:
-        from msm.api.assets import Asset
-
-        quote = Asset.get_by_uid(self.exposure_config.valuation_quote_asset_uid)
-        if quote is None:
-            raise LookupError(
-                "Exposure signal valuation quote Asset does not exist: "
-                f"{self.exposure_config.valuation_quote_asset_uid}"
-            )
-        return quote
-
     def _calculate_signal_weights(self) -> pd.DataFrame:
         last_published_at = self._last_published_at()
         source = self._source_rows(last_published_at)
         if source.empty:
             return pd.DataFrame()
-        source_assets = sorted(
-            set(source.index.get_level_values(ASSET_IDENTIFIER).astype(str))
-        )
         mappings = getattr(self, "_exposure_mappings", None)
         if mappings is None:
-            mappings = resolve_usdm_perpetual_exposure_mappings(
-                source_assets,
-                valuation_quote_asset=self._quote_asset(),
+            raise ValueError(
+                "Exposure signal requires explicit persisted mappings; dynamic instrument "
+                "resolution is not a portfolio responsibility."
             )
-            self._exposure_mappings = mappings
         return build_exposure_mapped_signal_frame(
             source,
             source_signal_uid=self.exposure_config.source_signal_uid,

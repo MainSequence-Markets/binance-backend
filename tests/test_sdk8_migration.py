@@ -14,7 +14,7 @@ from src.portfolios.market_cap_series import BinanceMarketCap, BinanceMarketCapS
 
 
 def test_runtime_dependency_versions_are_sdk8_targets() -> None:
-    assert version("mainsequence") == "8.1.12"
+    assert version("mainsequence") == "8.1.13"
     assert version("ms-markets") == "1.0.16"
 
 
@@ -54,6 +54,8 @@ def test_provider_models_have_sdk8_catalog_metadata() -> None:
         "BinanceMarketCapTS",
         "UniverseSource",
         "AssetUniverse",
+        "DerivedUniverse",
+        "DerivedUniverseMapping",
         "BinanceBarsConfiguration",
         "BinanceMarketCapSignalConfiguration",
         "PortfolioRebalanceConfiguration",
@@ -68,6 +70,30 @@ def test_provider_models_have_sdk8_catalog_metadata() -> None:
             assert column.info.get("description"), (
                 f"{model.__name__}.{column.name} has no description"
             )
+
+
+def test_derived_universe_revision_targets_registered_asset_category_table() -> None:
+    from msm.models import AssetCategoryTable
+
+    revision = Path(__file__).resolve().parents[1].joinpath(
+        "src/migrations/versions/binance_connectors/0015_adr_0014_derived_universe_bridge.py"
+    )
+    source = revision.read_text()
+
+    assert f'["{AssetCategoryTable.__table__.fullname}.uid"]' in source
+    assert '["ms_markets__asset_category.uid"]' not in source
+
+
+def test_derived_cardinality_revision_only_removes_target_size() -> None:
+    revision = Path(__file__).resolve().parents[1].joinpath(
+        "src/migrations/versions/binance_connectors/0016_derive_derived_universe_cardinality.py"
+    )
+    source = revision.read_text()
+
+    assert "down_revision: Union[str, Sequence[str], None] = '0015'" in source
+    assert 'op.drop_column("binance_connectors__derived_universe", "target_size")' in source
+    assert "binance_connectors__market_cap_portfolio_configuration" not in source
+    assert "binance_connectors__universe_source" not in source
 
 
 def test_production_code_does_not_use_removed_updater_run_keywords() -> None:

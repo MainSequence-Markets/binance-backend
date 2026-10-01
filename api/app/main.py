@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from .routers.accounts import router as accounts_router
 from .routers.assets import router as assets_router
 from .routers.bar_configurations import router as bar_configurations_router
+from .routers.derived_universes import router as derived_universes_router
 from .routers.holdings import router as holdings_router
 from .routers.operations import router as operations_router
 from .routers.portfolio_configurations import router as portfolio_configurations_router
@@ -80,10 +81,12 @@ def create_app(*, attach_runtime: bool = True) -> FastAPI:
             response.headers["Cache-Control"] = "no-store"
         return response
 
+    configured_cors_origins = os.getenv(
+        "BINANCE_CONNECTORS_CORS_ORIGINS",
+        "http://localhost:5174,http://127.0.0.1:5174",
+    )
     cors_origins = [
-        origin.strip()
-        for origin in os.getenv("BINANCE_CONNECTORS_CORS_ORIGINS", "").split(",")
-        if origin.strip()
+        origin.strip() for origin in configured_cors_origins.split(",") if origin.strip()
     ]
     if cors_origins:
         exact_origins = [origin for origin in cors_origins if "*" not in origin]
@@ -107,6 +110,7 @@ def create_app(*, attach_runtime: bool = True) -> FastAPI:
     application.include_router(project_state_router)
     application.include_router(assets_router)
     application.include_router(bar_configurations_router)
+    application.include_router(derived_universes_router)
     application.include_router(accounts_router)
     application.include_router(holdings_router)
     application.include_router(operations_router)

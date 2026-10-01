@@ -7,6 +7,7 @@ from api.app.schemas import (
     AssetRegistrationOperationResponse,
     AssetRegistrationPlanResponse,
     AssetRegistrationRequest,
+    DerivedUniverseCreateRequest,
     ResourceCollection,
     ResourceDiscoveryResponse,
     UniverseCreateRequest,
@@ -33,6 +34,7 @@ EXPECTED_CAPABILITY_OPERATIONS = {
     ("GET", "/v1/project-state/capabilities"),
     ("GET", "/v1/project-state/configuration"),
     ("GET", "/v1/assets"),
+    ("GET", "/v1/assets/currencies"),
     ("GET", "/v1/assets/discovery"),
     ("POST", "/v1/assets/registration/plan"),
     ("POST", "/v1/assets/registration/execute"),
@@ -77,6 +79,15 @@ EXPECTED_CAPABILITY_OPERATIONS = {
     ("PATCH", "/v1/universes/{universe_uid}"),
     ("DELETE", "/v1/universes/{universe_uid}"),
     ("GET", "/v1/universes/{universe_uid}/assets"),
+    ("GET", "/v1/derived-universes"),
+    ("POST", "/v1/derived-universes"),
+    ("GET", "/v1/derived-universes/discovery"),
+    ("GET", "/v1/derived-universes/{derived_universe_uid}"),
+    ("PATCH", "/v1/derived-universes/{derived_universe_uid}"),
+    ("DELETE", "/v1/derived-universes/{derived_universe_uid}"),
+    ("POST", "/v1/derived-universes/{derived_universe_uid}/materialize"),
+    ("GET", "/v1/derived-universes/{derived_universe_uid}/assets"),
+    ("GET", "/v1/derived-universes/{derived_universe_uid}/mappings"),
     ("GET", "/v1/market-data/bar-configurations"),
     ("POST", "/v1/market-data/bar-configurations"),
     ("GET", "/v1/market-data/bar-configurations/discovery"),
@@ -127,6 +138,25 @@ def test_api_exposes_alpaca_compatible_core_route_structure() -> None:
     }
 
     assert operations == EXPECTED_CAPABILITY_OPERATIONS
+
+
+def test_derived_universe_size_is_derived_from_live_eligibility() -> None:
+    request = DerivedUniverseCreateRequest(
+        name="Top USDT perpetuals",
+        source_universe_uid="source-uid",
+        target_type="usdm_perpetual",
+        valuation_quote_asset_uid="quote-uid",
+    )
+
+    assert "target_size" not in request.model_dump()
+    with pytest.raises(ValidationError, match="target_size"):
+        DerivedUniverseCreateRequest(
+            name="Top USDT perpetuals",
+            source_universe_uid="source-uid",
+            target_type="usdm_perpetual",
+            target_size=25,
+            valuation_quote_asset_uid="quote-uid",
+        )
 
 
 def test_health_and_discovery_work_without_platform_io() -> None:
@@ -193,6 +223,14 @@ def test_health_and_discovery_work_without_platform_io() -> None:
     ResourceDiscovery.model_validate(universe_discovery.json())
 
 
+def test_local_vite_origins_can_reach_the_local_api() -> None:
+    with TestClient(create_app(attach_runtime=False)) as client:
+        for origin in ("http://localhost:5174", "http://127.0.0.1:5174"):
+            response = client.get("/health", headers={"Origin": origin})
+            assert response.status_code == 200
+            assert response.headers["access-control-allow-origin"] == origin
+
+
 def test_project_configuration_reads_collection_counts(monkeypatch) -> None:
     from api.app.services import project_state
     from api.app.services.common import collection_response
@@ -212,6 +250,41 @@ def test_project_configuration_reads_collection_counts(monkeypatch) -> None:
 
     assert configuration.registered_account_count == 2
     assert configuration.registered_asset_count == 3
+
+
+def test_currency_asset_collection_includes_universe_owned_currency_rows(monkeypatch) -> None:
+    from api.app.services import assets
+
+    monkeypatch.setattr(
+        assets,
+        "_currency_asset_rows",
+        lambda: [
+            {
+                "uid": "quote",
+                "unique_identifier": "USDT__BINANCE",
+                "asset_type": "currency",
+                "display_symbol": "USDT",
+                "binance_symbol": "USDT",
+                "asset_family": "currency",
+                "asset_kind": "currency",
+            }
+        ],
+    )
+
+    result = assets.list_currency_assets(limit=100, offset=0, search="usdt")
+
+    assert result.page_info.total_items == 1
+    assert result.items == [
+        {
+            "uid": "quote",
+            "unique_identifier": "USDT__BINANCE",
+            "asset_type": "currency",
+            "display_symbol": "USDT",
+            "binance_symbol": "USDT",
+            "asset_family": "currency",
+            "asset_kind": "currency",
+        }
+    ]
 
 
 def test_http_contract_machinery_comes_from_ms_markets() -> None:
@@ -416,3 +489,70 @@ def test_registration_operation_is_owner_scoped_and_observable(monkeypatch) -> N
         pass
     else:
         raise AssertionError("Operation polling must be scoped to the request user UID.")
+
+
+def test_universe_update_accepts_normalized_stablecoin_membership() -> None:
+    request = UniverseUpdateRequest(currency_symbols=[" usdt ", "USDC", "usdt"])
+
+    assert request.model_dump(exclude_unset=True) == {"currency_symbols": ["USDC", "USDT"]}
+
+
+def test_currency_picker_reads_only_stablecoin_universe_membership(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from api.app.services import assets
+
+    import src.universes as universes
+
+    monkeypatch.setattr(
+        universes,
+        "get_stablecoin_asset_universe",
+        lambda: SimpleNamespace(uid="stablecoin-universe"),
+    )
+    monkeypatch.setattr(
+        universes,
+        "list_asset_universe_assets",
+        lambda _uid: [
+            {
+                "uid": "quote",
+                "unique_identifier": "USDT__BINANCE",
+                "asset_type": "currency",
+            }
+        ],
+    )
+
+    assert assets._currency_asset_rows() == [
+        {
+            "uid": "quote",
+            "unique_identifier": "USDT__BINANCE",
+            "asset_type": "currency",
+            "display_symbol": "USDT",
+            "binance_symbol": "USDT",
+            "asset_family": "currency",
+            "asset_kind": "currency",
+        }
+    ]
+
+
+def test_api_startup_only_attaches_runtime(monkeypatch) -> None:
+    import src.universes as universes
+    from src.assets import msm_runtime
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        msm_runtime,
+        "create_api_markets_runtime",
+        lambda: calls.append("runtime"),
+    )
+    monkeypatch.setattr(
+        universes,
+        "ensure_stablecoin_asset_universe",
+        lambda: (_ for _ in ()).throw(
+            AssertionError("API startup must not mutate stablecoin resources.")
+        ),
+    )
+
+    with TestClient(create_app()) as client:
+        assert client.get("/health").status_code == 200
+
+    assert calls == ["runtime"]

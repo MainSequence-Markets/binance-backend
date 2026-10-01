@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 import pandas as pd
@@ -30,6 +30,22 @@ class BinanceUniverseMarketCapSignalConfig(PortfolioConfigBaseModel):
     )
 
     @field_validator("universe_uid")
+    @classmethod
+    def _require_uid(cls, value: str) -> str:
+        normalized = str(value).strip()
+        if not normalized:
+            raise ValueError("UID values must not be empty.")
+        return normalized
+
+
+class BinanceDerivedUniverseMarketCapSignalConfig(PortfolioConfigBaseModel):
+    """Semantic identity of a signal already keyed by derived target Assets."""
+
+    derived_universe_uid: str = Field(description="Materialized DerivedUniverse UID.")
+    weighting_method: Literal["market_cap"] = "market_cap"
+    maximum_forward_fill_seconds: int = Field(default=172_800, gt=0)
+
+    @field_validator("derived_universe_uid")
     @classmethod
     def _require_uid(cls, value: str) -> str:
         normalized = str(value).strip()
@@ -124,6 +140,55 @@ def build_market_cap_signal_frame(
             [time_index, list(weights)], names=["time_index", ASSET_IDENTIFIER]
         ),
     ).sort_index()
+
+
+def build_derived_market_cap_signal_frame(
+    market_cap_frame: pd.DataFrame,
+    *,
+    target_identifier_by_source: Mapping[str, str],
+    previous_target_identifiers: Sequence[str] = (),
+    required_observation_at: Any | None = None,
+    last_published_at: Any | None = None,
+) -> pd.DataFrame:
+    """Weight source currencies and emit the same weights on derived target Assets."""
+
+    source_to_target = {
+        str(source): str(target)
+        for source, target in target_identifier_by_source.items()
+    }
+    if not source_to_target:
+        raise ValueError("Derived Universe mappings must not be empty.")
+    if len(set(source_to_target.values())) != len(source_to_target):
+        raise ValueError("Derived Universe mappings collapse onto a duplicate target Asset.")
+    frame = build_market_cap_signal_frame(
+        market_cap_frame,
+        current_asset_identifiers=sorted(source_to_target),
+        required_observation_at=required_observation_at,
+        last_published_at=last_published_at,
+    )
+    if frame.empty:
+        return frame
+    flat = frame.reset_index()
+    flat[ASSET_IDENTIFIER] = flat[ASSET_IDENTIFIER].map(source_to_target)
+    selected_time = flat["time_index"].max()
+    removed = sorted(
+        set(map(str, previous_target_identifiers)) - set(source_to_target.values())
+    )
+    if removed:
+        flat = pd.concat(
+            [
+                flat,
+                pd.DataFrame(
+                    {
+                        "time_index": [selected_time] * len(removed),
+                        ASSET_IDENTIFIER: removed,
+                        "signal_weight": [0.0] * len(removed),
+                    }
+                ),
+            ],
+            ignore_index=True,
+        )
+    return flat.set_index(["time_index", ASSET_IDENTIFIER]).sort_index()
 
 
 class BinanceUniverseMarketCapSignal(SignalWeights):
@@ -273,6 +338,144 @@ class BinanceUniverseMarketCapSignal(SignalWeights):
         )
 
 
+class BinanceDerivedUniverseMarketCapSignal(SignalWeights):
+    """Publish market-cap weights directly on materialized derived target Assets."""
+
+    @property
+    def market_cap_config(self) -> BinanceDerivedUniverseMarketCapSignalConfig:
+        config = self.signal_configuration
+        if not isinstance(config, BinanceDerivedUniverseMarketCapSignalConfig):
+            raise TypeError(
+                "BinanceDerivedUniverseMarketCapSignal requires its Derived Universe config."
+            )
+        return config
+
+    def maximum_forward_fill(self) -> dt.timedelta:
+        return dt.timedelta(seconds=self.market_cap_config.maximum_forward_fill_seconds)
+
+    def set_market_cap_source(
+        self, source: TimeIndexTableUpdater | TimeIndexTableRef
+    ) -> "BinanceDerivedUniverseMarketCapSignal":
+        if not isinstance(source, (TimeIndexTableUpdater, TimeIndexTableRef)):
+            raise TypeError(
+                "market_cap_source must be a TimeIndexTableUpdater or TimeIndexTableRef."
+            )
+        self._market_cap_source = source
+        return self
+
+    @property
+    def market_cap_source(self) -> TimeIndexTableUpdater | TimeIndexTableRef:
+        source = getattr(self, "_market_cap_source", None)
+        if source is None:
+            from src.data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
+
+            source = TimeIndexTableRef.from_uid(
+                str(BaseCurrencyMarketCapStorage.get_time_index_meta_table().uid)
+            )
+            self._market_cap_source = source
+        return source
+
+    def dependencies(self) -> dict[str, TimeIndexTableUpdater | TimeIndexTableRef]:
+        return {"market_cap_source": self.market_cap_source}
+
+    def _active_mappings(self) -> list[Any]:
+        from src.universes.derived_registry import (
+            get_derived_universe,
+            list_derived_universe_mappings,
+        )
+
+        derived = get_derived_universe(self.market_cap_config.derived_universe_uid)
+        if derived is None:
+            raise LookupError(
+                f"Derived Universe {self.market_cap_config.derived_universe_uid} does not exist."
+            )
+        if derived.is_locked:
+            raise ValueError(f"Derived Universe {derived.uid!s} is locked.")
+        mappings = list_derived_universe_mappings(derived.uid, active_only=True)
+        if derived.last_materialized_at is None or not mappings:
+            raise ValueError(
+                f"Derived Universe {derived.uid!s} has not been materialized with target Assets."
+            )
+        return mappings
+
+    def set_runtime_asset_list(
+        self, asset_identifiers: Sequence[str]
+    ) -> "BinanceDerivedUniverseMarketCapSignal":
+        assets = sorted({str(value) for value in asset_identifiers})
+        if not assets:
+            raise ValueError("Runtime signal scope must not be empty.")
+        self._runtime_asset_identifiers = assets
+        return self
+
+    def set_runtime_observation(
+        self,
+        *,
+        observed_at: Any,
+        asset_identifiers: Sequence[str],
+    ) -> "BinanceDerivedUniverseMarketCapSignal":
+        self._runtime_observed_at = _utc_ns(observed_at)
+        return self.set_runtime_asset_list(asset_identifiers)
+
+    def get_asset_list(self) -> list[str] | None:
+        runtime_assets = getattr(self, "_runtime_asset_identifiers", None)
+        if runtime_assets is not None:
+            return list(runtime_assets)
+        targets = sorted(row.target_asset_identifier for row in self._active_mappings())
+        return targets or None
+
+    def _previous_observation(self) -> pd.DataFrame:
+        frame = self.get_last_observation(
+            dimension_filters={SIGNAL_UID: [self.signal_uid]}
+        )
+        return pd.DataFrame() if frame is None else frame
+
+    def _market_cap_observation(self, assets: Sequence[str]) -> pd.DataFrame:
+        observed_at = getattr(self, "_runtime_observed_at", None)
+        if observed_at is not None:
+            return self.market_cap_source.get_df_between_dates(
+                start_date=observed_at,
+                end_date=observed_at,
+                dimension_filters={ASSET_IDENTIFIER: list(assets)},
+            )
+        return self.market_cap_source.get_last_observation(
+            dimension_range_map=[
+                {"coordinate": {ASSET_IDENTIFIER: identifier}} for identifier in assets
+            ]
+        )
+
+    def _calculate_signal_weights(self) -> pd.DataFrame:
+        mappings = self._active_mappings()
+        source_to_target = {
+            row.source_asset_identifier: row.target_asset_identifier for row in mappings
+        }
+        targets = set(source_to_target.values())
+        runtime_assets = getattr(self, "_runtime_asset_identifiers", None)
+        if runtime_assets is not None and set(runtime_assets) != targets:
+            raise ValueError("Runtime signal scope does not match Derived Universe membership.")
+        previous = self._previous_observation()
+        previous_targets: set[str] = set()
+        last_published_at = None
+        if not previous.empty:
+            previous_targets = set(
+                previous.index.get_level_values(ASSET_IDENTIFIER).astype(str)
+            )
+            last_published_at = previous.index.get_level_values("time_index").max()
+        source_assets = sorted(source_to_target)
+        return build_derived_market_cap_signal_frame(
+            self._market_cap_observation(source_assets),
+            target_identifier_by_source=source_to_target,
+            previous_target_identifiers=sorted(previous_targets),
+            required_observation_at=getattr(self, "_runtime_observed_at", None),
+            last_published_at=last_published_at,
+        )
+
+    def get_explanation(self) -> str:
+        return (
+            "Pure market-cap weights projected through Derived Universe "
+            f"{self.market_cap_config.derived_universe_uid}."
+        )
+
+
 def build_universe_market_cap_signal(
     configuration: Any,
     *,
@@ -280,15 +483,25 @@ def build_universe_market_cap_signal(
     observed_at: Any | None = None,
     asset_identifiers: Sequence[str] | None = None,
     namespace: str | None = None,
-) -> BinanceUniverseMarketCapSignal:
-    signal = BinanceUniverseMarketCapSignal.from_signal_configuration(
-        BinanceUniverseMarketCapSignalConfig(
-            universe_uid=str(configuration.universe_uid),
-            weighting_method=configuration.weighting_method,
-            maximum_forward_fill_seconds=configuration.maximum_forward_fill_seconds,
-        ),
-        namespace=namespace,
-    )
+) -> BinanceUniverseMarketCapSignal | BinanceDerivedUniverseMarketCapSignal:
+    if getattr(configuration, "derived_universe_uid", None) is not None:
+        signal = BinanceDerivedUniverseMarketCapSignal.from_signal_configuration(
+            BinanceDerivedUniverseMarketCapSignalConfig(
+                derived_universe_uid=str(configuration.derived_universe_uid),
+                weighting_method=configuration.weighting_method,
+                maximum_forward_fill_seconds=configuration.maximum_forward_fill_seconds,
+            ),
+            namespace=namespace,
+        )
+    else:
+        signal = BinanceUniverseMarketCapSignal.from_signal_configuration(
+            BinanceUniverseMarketCapSignalConfig(
+                universe_uid=str(configuration.universe_uid),
+                weighting_method=configuration.weighting_method,
+                maximum_forward_fill_seconds=configuration.maximum_forward_fill_seconds,
+            ),
+            namespace=namespace,
+        )
     if market_cap_source is not None:
         signal.set_market_cap_source(market_cap_source)
     if observed_at is not None:
@@ -304,6 +517,9 @@ def build_universe_market_cap_signal(
 __all__ = [
     "BinanceUniverseMarketCapSignal",
     "BinanceUniverseMarketCapSignalConfig",
+    "BinanceDerivedUniverseMarketCapSignal",
+    "BinanceDerivedUniverseMarketCapSignalConfig",
+    "build_derived_market_cap_signal_frame",
     "build_market_cap_signal_frame",
     "build_universe_market_cap_signal",
 ]

@@ -229,7 +229,7 @@ def test_signal_matrix_preserves_full_historical_asset_scope(monkeypatch) -> Non
     assert matrix.historical_asset_identifiers == (BTC, "OLD__BINANCE")
 
 
-def test_portfolio_api_requires_positive_initial_nav_for_futures_only() -> None:
+def test_portfolio_api_does_not_expose_instrument_translation() -> None:
     common = {
         "name": "Top crypto",
         "signal_configuration_uid": "signal",
@@ -242,19 +242,15 @@ def test_portfolio_api_requires_positive_initial_nav_for_futures_only() -> None:
             schedule_period="days",
         ),
     }
-    spot = PortfolioCreateRequest(**common)
-    assert spot.exposure_type == "spot_currency"
-    assert spot.initial_nav is None
+    request = PortfolioCreateRequest(**common)
+    assert request.initial_nav is None
+    assert "exposure_type" not in PortfolioCreateRequest.model_fields
 
-    with pytest.raises(ValueError, match="require initial_nav"):
+    with pytest.raises(ValueError, match="Extra inputs"):
         PortfolioCreateRequest(**common, exposure_type="usdm_perpetual")
 
-    futures = PortfolioCreateRequest(
-        **common,
-        exposure_type="usdm_perpetual",
-        initial_nav=1_000_000,
-    )
-    assert futures.initial_nav == 1_000_000
+    with_nav = PortfolioCreateRequest(**common, initial_nav=1_000_000)
+    assert with_nav.initial_nav == 1_000_000
 
 
 def test_portfolio_configuration_schema_is_additive_and_uid_free() -> None:
@@ -295,8 +291,11 @@ def test_post_backfill_funding_coverage_fails_closed(monkeypatch) -> None:
 
 def test_capability_endpoint_distinguishes_upstream_engine_from_job_composition() -> None:
     capabilities = portfolio_capabilities()
+    assert capabilities["portfolio_exposure_is_inferred"] is True
     futures = next(
-        item for item in capabilities["exposure_types"] if item["value"] == "usdm_perpetual"
+        item
+        for item in capabilities["derived_universe_target_types"]
+        if item["value"] == "usdm_perpetual"
     )
 
     assert capabilities["user_supplied_time_index_meta_table_uids"] is False

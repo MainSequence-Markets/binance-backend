@@ -15,6 +15,7 @@ from src.universes.registry import (
 )
 
 INTERNAL_UNIVERSE_PREFIX = "BINANCE__UNIVERSE__"
+STABLECOIN_UNIVERSE_NAME = "Stablecoins"
 
 
 def category_identifier_for_universe(universe_uid: uuid.UUID | str) -> str:
@@ -115,6 +116,11 @@ def get_asset_universe_view(universe_uid: uuid.UUID | str) -> dict[str, Any] | N
         "source_uid": str(row["source_uid"]),
         "asset_category_uid": str(row["asset_category_uid"]),
         "asset_count": int(row.get("asset_count", 0)),
+        "top_n": (
+            int(row.get("asset_count", 0))
+            if row.get("source_kind") == "stablecoins"
+            else int(row["top_n"])
+        ),
         "asset_category": {
             "uid": str(row["asset_category_uid"]),
             "unique_identifier": row["category_unique_identifier"],
@@ -229,6 +235,11 @@ def list_asset_universes(
             "source_uid": str(row["source_uid"]),
             "asset_category_uid": str(row["asset_category_uid"]),
             "asset_count": int(row.get("asset_count", 0)),
+            "top_n": (
+                int(row.get("asset_count", 0))
+                if row.get("source_kind") == "stablecoins"
+                else int(row["top_n"])
+            ),
         }
         for row in rows
     ]
@@ -282,12 +293,15 @@ def create_asset_universe_configuration(
     from msm.api.assets import AssetCategory
     from msm.base import new_markets_uid
 
+    from mainsequence.client.exceptions import ConflictError
     from src.assets.msm_runtime import create_universe_markets_runtime
     from src.universes.sources import get_universe_source
 
     source = get_universe_source(source_uid)
     if source is None:
         raise LookupError(f"Universe source {source_uid!s} does not exist.")
+    if source.source_kind != "stablecoins":
+        ensure_stablecoin_asset_universe()
     if get_asset_universe_by_source_uid(source_uid) is not None:
         raise ValueError(f"Universe source {source_uid!s} already has a registered Asset Universe.")
     universe_uid = new_markets_uid()
@@ -301,7 +315,11 @@ def create_asset_universe_configuration(
         category = AssetCategory.create(
             unique_identifier=category_identifier_for_universe(universe_uid),
             display_name=normalized_display_name,
-            description=f"Materialized base-currency universe for source {source.uid!s}.",
+            description=(
+                "User-maintained stablecoin quote assets for Futures and portfolio valuation."
+                if source.source_kind == "stablecoins"
+                else f"Materialized base-currency universe for source {source.uid!s}."
+            ),
             metadata_json=None,
         )
         universe = create_asset_universe_row(
@@ -314,12 +332,117 @@ def create_asset_universe_configuration(
         if created is None:
             raise RuntimeError("Created Asset Universe could not be read back.")
         return created
+    except ConflictError:
+        if universe is not None:
+            AssetUniverse.delete(universe.uid)
+        if category is not None:
+            AssetCategory.delete(category.uid)
+        existing = get_asset_universe_by_source_uid(source.uid)
+        if existing is None:
+            raise
+        created = get_asset_universe_view(existing.uid)
+        if created is None:
+            raise RuntimeError("Concurrently created Asset Universe could not be read back.")
+        return created
     except Exception:
         if universe is not None:
             AssetUniverse.delete(universe.uid)
         if category is not None:
             AssetCategory.delete(category.uid)
         raise
+
+
+def replace_stablecoin_universe_symbols(
+    universe_uid: uuid.UUID | str,
+    *,
+    currency_symbols: list[str] | tuple[str, ...],
+) -> dict[str, Any]:
+    """Register and atomically replace the user-maintained stablecoin membership."""
+
+    from msm.api.assets import AssetCategory
+
+    from src.universes.services import register_currency_assets
+    from src.universes.sources import (
+        SOURCE_KIND_STABLECOINS,
+        normalize_currency_symbols,
+    )
+
+    universe, source, _category = require_asset_universe_links(universe_uid)
+    if source.source_kind != SOURCE_KIND_STABLECOINS:
+        raise ValueError("currency_symbols can only update the Stablecoins Universe.")
+    if universe.is_locked:
+        raise ValueError(f"Asset Universe {universe_uid!s} is locked.")
+    normalized_symbols = normalize_currency_symbols(currency_symbols)
+    if not normalized_symbols:
+        raise ValueError("The Stablecoins Universe must contain at least one symbol.")
+    assets_by_symbol = register_currency_assets(normalized_symbols)
+    memberships = AssetCategory.replace_memberships(
+        category_uid=universe.asset_category_uid,
+        asset_uids=[assets_by_symbol[symbol].uid for symbol in normalized_symbols],
+    )
+    updated = get_asset_universe_view(universe.uid)
+    if updated is None:
+        raise RuntimeError("Updated Stablecoins Universe could not be read back.")
+    if len(memberships) != len(normalized_symbols):
+        raise RuntimeError("Stablecoins Universe membership replacement was incomplete.")
+    return updated
+
+
+def get_stablecoin_asset_universe() -> AssetUniverse | None:
+    """Return the registered Stablecoins Universe without mutating platform state."""
+
+    from src.universes.sources import get_stablecoin_universe_source
+
+    source = get_stablecoin_universe_source()
+    if source is None:
+        return None
+    return get_asset_universe_by_source_uid(source.uid)
+
+
+def ensure_stablecoin_asset_universe() -> dict[str, Any]:
+    """Ensure the one user-visible Stablecoins Universe and its registered Assets exist."""
+
+    from src.stablecoins import STABLE_COINS_SYMBOLS
+    from src.universes.sources import (
+        PROVIDER_MANUAL,
+        SOURCE_KIND_STABLECOINS,
+        create_universe_source,
+        get_stablecoin_universe_source,
+        update_universe_source,
+    )
+
+    source = get_stablecoin_universe_source()
+    if source is None:
+        source = create_universe_source(
+            name=STABLECOIN_UNIVERSE_NAME,
+            source_kind=SOURCE_KIND_STABLECOINS,
+            provider=PROVIDER_MANUAL,
+            top_n=1,
+            denomination="USD",
+            exclude_stablecoins=False,
+            excluded_currency_symbols=[],
+            enabled=True,
+        )
+    if not source.enabled:
+        source = update_universe_source(source.uid, enabled=True)
+
+    universe = get_asset_universe_by_source_uid(source.uid)
+    if universe is None:
+        created = create_asset_universe_configuration(
+            source_uid=source.uid,
+            display_name=STABLECOIN_UNIVERSE_NAME,
+        )
+    else:
+        created = get_asset_universe_view(universe.uid)
+        if created is None:
+            raise RuntimeError("Stablecoins Universe could not be read back.")
+
+    if int(created["asset_count"]) == 0:
+        created = replace_stablecoin_universe_symbols(
+            created["uid"],
+            currency_symbols=sorted(STABLE_COINS_SYMBOLS),
+        )
+    return created
 
 
 def create_market_cap_asset_universe(
@@ -379,12 +502,18 @@ def update_asset_universe(
     display_name: str | None = None,
     description: str | None = None,
     is_locked: bool | None = None,
+    currency_symbols: list[str] | None = None,
 ) -> dict[str, Any]:
     from msm.api.assets import AssetCategory
 
     current = get_asset_universe_view(universe_uid)
     if current is None:
         raise LookupError(f"Asset Universe {universe_uid!s} does not exist.")
+    if currency_symbols is not None:
+        current = replace_stablecoin_universe_symbols(
+            universe_uid,
+            currency_symbols=currency_symbols,
+        )
     category_values = {
         key: value
         for key, value in {"display_name": display_name, "description": description}.items()
@@ -412,6 +541,10 @@ def delete_asset_universe(universe_uid: uuid.UUID | str) -> dict[str, Any]:
     current = get_asset_universe_view(universe_uid)
     if current is None:
         raise LookupError(f"Asset Universe {universe_uid!s} does not exist.")
+    if current["source_kind"] == "stablecoins":
+        raise ValueError(
+            "The required Stablecoins Universe cannot be removed; edit its membership instead."
+        )
     runtime = create_universe_markets_runtime()
     operation = build_delete_asset_category_memberships_for_category_operation(
         runtime.context,
@@ -431,13 +564,17 @@ def delete_asset_universe(universe_uid: uuid.UUID | str) -> dict[str, Any]:
 
 __all__ = [
     "INTERNAL_UNIVERSE_PREFIX",
+    "STABLECOIN_UNIVERSE_NAME",
     "category_identifier_for_universe",
     "create_asset_universe_configuration",
     "create_market_cap_asset_universe",
+    "ensure_stablecoin_asset_universe",
     "delete_asset_universe",
     "get_asset_universe_view",
+    "get_stablecoin_asset_universe",
     "list_asset_universe_assets",
     "list_asset_universes",
+    "replace_stablecoin_universe_symbols",
     "require_asset_universe_links",
     "update_asset_universe",
 ]

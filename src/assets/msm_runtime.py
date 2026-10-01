@@ -140,6 +140,10 @@ def create_api_markets_runtime(**schema_kwargs: Any) -> Any:
     from ..market_data import project_market_data_configuration_models
     from ..portfolios.configurations import project_portfolio_configuration_models
     from ..portfolios.marks import BinancePortfolioMarkStorage
+    from ..universes.derived_registry import (
+        DerivedUniverseMappingTable,
+        DerivedUniverseTable,
+    )
     from ..universes.registry import AssetUniverseTable
     from ..universes.sources import UniverseSourceTable
 
@@ -153,6 +157,8 @@ def create_api_markets_runtime(**schema_kwargs: Any) -> Any:
         BinanceFuturesAccountDetail,
         UniverseSourceTable,
         AssetUniverseTable,
+        DerivedUniverseTable,
+        DerivedUniverseMappingTable,
         BaseCurrencyMarketCapStorage,
         trade_time_bars_storage("1d"),
         BinancePerpetualFundingRateStorage,
@@ -180,6 +186,10 @@ def create_portfolio_markets_runtime(
     from ..market_data import project_market_data_configuration_models
     from ..portfolios.configurations import project_portfolio_configuration_models
     from ..portfolios.marks import BinancePortfolioMarkStorage
+    from ..universes.derived_registry import (
+        DerivedUniverseMappingTable,
+        DerivedUniverseTable,
+    )
     from ..universes.registry import AssetUniverseTable
     from ..universes.sources import UniverseSourceTable
 
@@ -187,6 +197,8 @@ def create_portfolio_markets_runtime(
         *_spot_markets_models(include_categories=True),
         UniverseSourceTable,
         AssetUniverseTable,
+        DerivedUniverseTable,
+        DerivedUniverseMappingTable,
         BaseCurrencyMarketCapStorage,
         trade_time_bars_storage("1d"),
         BinancePerpetualFundingRateStorage,
@@ -209,6 +221,10 @@ def create_universe_markets_runtime(
     from msm.api.assets import AssetCategoryMembership
 
     from ..data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
+    from ..universes.derived_registry import (
+        DerivedUniverseMappingTable,
+        DerivedUniverseTable,
+    )
     from ..universes.registry import AssetUniverseTable
     from ..universes.sources import UniverseSourceTable
 
@@ -217,6 +233,8 @@ def create_universe_markets_runtime(
         *AssetCategoryMembership.__required_tables__,
         UniverseSourceTable,
         AssetUniverseTable,
+        DerivedUniverseTable,
+        DerivedUniverseMappingTable,
         BaseCurrencyMarketCapStorage,
         *(models or ()),
     ]

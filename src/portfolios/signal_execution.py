@@ -16,6 +16,7 @@ from src.portfolios.universe_market_cap_signal import build_universe_market_cap_
 class SignalExecutionResult:
     configuration_uid: str
     universe_uid: str
+    derived_universe_uid: str | None
     asset_category_uid: str
     market_cap_dataset_identifier: str
     signal_uid: str
@@ -39,9 +40,13 @@ def _run_rows(result: Any) -> int:
 
 
 def execute_signal_configuration(configuration_uid: Any) -> SignalExecutionResult:
-    """Observe CoinLore once, refresh the Universe, then publish canonical weights."""
+    """Refresh the configured Universe boundary, then publish canonical weights."""
     from src.assets.msm_runtime import create_portfolio_markets_runtime
     from src.data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
+    from src.universes.derived import (
+        execute_derived_universe_plan,
+        plan_derived_universe,
+    )
     from src.universes.services import execute_asset_universe_plan, plan_asset_universe
 
     create_portfolio_markets_runtime()
@@ -49,13 +54,26 @@ def execute_signal_configuration(configuration_uid: Any) -> SignalExecutionResul
     if configuration is None:
         raise LookupError(f"Signal configuration {configuration_uid!s} does not exist.")
     ensure_signal_metadata(configuration)
-    plan = plan_asset_universe(configuration.universe_uid)
-    if plan.blockers:
-        raise ValueError("Universe plan is blocked: " + " ".join(plan.blockers))
-    universe_result = execute_asset_universe_plan(plan)
-    asset_identifiers = [
-        plan.asset_identifiers_by_symbol[record.symbol] for record in plan.selected_records
-    ]
+    if configuration.derived_universe_uid is not None:
+        derived_plan = plan_derived_universe(configuration.derived_universe_uid)
+        if derived_plan.blockers:
+            raise ValueError(
+                "Derived Universe plan is blocked: " + " ".join(derived_plan.blockers)
+            )
+        universe_result = execute_derived_universe_plan(derived_plan)
+        plan = derived_plan.market_cap_plan
+        asset_identifiers = list(derived_plan.target_asset_identifiers)
+        asset_category_uid = derived_plan.asset_category_uid
+    else:
+        plan = plan_asset_universe(configuration.universe_uid)
+        if plan.blockers:
+            raise ValueError("Universe plan is blocked: " + " ".join(plan.blockers))
+        universe_result = execute_asset_universe_plan(plan)
+        asset_identifiers = [
+            plan.asset_identifiers_by_symbol[record.symbol]
+            for record in plan.selected_records
+        ]
+        asset_category_uid = str(plan.asset_category_uid)
     signal = build_universe_market_cap_signal(
         configuration,
         observed_at=plan.observed_at,
@@ -65,7 +83,12 @@ def execute_signal_configuration(configuration_uid: Any) -> SignalExecutionResul
     return SignalExecutionResult(
         configuration_uid=str(configuration.uid),
         universe_uid=str(configuration.universe_uid),
-        asset_category_uid=str(plan.asset_category_uid),
+        derived_universe_uid=(
+            None
+            if configuration.derived_universe_uid is None
+            else str(configuration.derived_universe_uid)
+        ),
+        asset_category_uid=asset_category_uid,
         market_cap_dataset_identifier=str(BaseCurrencyMarketCapStorage.__metatable_identifier__),
         signal_uid=signal.signal_uid,
         observation_at=plan.observed_at.isoformat(),

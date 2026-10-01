@@ -37,6 +37,7 @@ from sqlalchemy.types import Uuid
 
 from src.market_data.configurations import BinanceBarsConfigurationTable
 from src.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
+from src.universes.derived_registry import DerivedUniverseTable
 from src.universes.registry import AssetUniverseTable
 
 WeightingMethod = Literal["market_cap"]
@@ -89,13 +90,13 @@ class BinanceMarketCapSignalConfigurationTable(
     BinanceMarketsMetaTableMixin,
     MarketsBase,
 ):
-    """One durable definition of a Universe-backed market-cap signal."""
+    """One durable definition of a Derived-Universe market-cap signal."""
 
     __project_storage_concept__ = "market_cap_signal_configuration"
     __markets_base_identifier__ = "BinanceMarketCapSignalConfiguration"
     __metatable_description__ = (
-        "Durable Binance market-cap signal definitions linking one unlocked Asset Universe "
-        "to the project's canonical BinanceMarketCapTS dataset. Operational Job "
+        "Durable Binance market-cap signal definitions linking one materialized Derived "
+        "Universe to the project's canonical BinanceMarketCapTS dataset. Operational Job "
         "settings remain on the linked Main Sequence Job."
     )
     __table_args__ = markets_table_args(
@@ -106,7 +107,8 @@ class BinanceMarketCapSignalConfigurationTable(
             name="positive_maximum_forward_fill",
         ),
         Index(None, "name"),
-        Index(None, "universe_uid", unique=True),
+        Index(None, "universe_uid"),
+        Index(None, "derived_universe_uid", unique=True),
         Index(None, "job_uid", unique=True),
     )
 
@@ -130,7 +132,19 @@ class BinanceMarketCapSignalConfigurationTable(
         Uuid(as_uuid=True),
         ForeignKey(f"{AssetUniverseTable.__table__.fullname}.uid", ondelete="RESTRICT"),
         nullable=False,
-        info=_info("Universe UID", "Active AssetUniverse whose currency membership is signaled."),
+        info=_info(
+            "Source Universe UID",
+            "Legacy-readable source AssetUniverse of the selected Derived Universe.",
+        ),
+    )
+    derived_universe_uid: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey(f"{DerivedUniverseTable.__table__.fullname}.uid", ondelete="RESTRICT"),
+        nullable=True,
+        info=_info(
+            "Derived Universe UID",
+            "Materialized target-instrument Universe signaled by this configuration.",
+        ),
     )
     weighting_method: Mapped[str] = mapped_column(
         String(32),
@@ -471,12 +485,14 @@ class BinanceMarketCapSignalConfiguration(MarketsMetaTableRow):
     )
     __required_tables__: ClassVar[list[type[MarketsBase]]] = [
         AssetUniverseTable,
+        DerivedUniverseTable,
         BinanceMarketCapSignalConfigurationTable,
     ]
 
     name: str
     description: str | None
     universe_uid: uuid.UUID
+    derived_universe_uid: uuid.UUID | None = None
     weighting_method: WeightingMethod
     maximum_forward_fill_seconds: int
     job_uid: uuid.UUID | None
@@ -644,6 +660,30 @@ def validate_signal_references(*, universe_uid: uuid.UUID) -> None:
         raise ValueError(f"Asset Universe {universe_uid!s} has no enabled source.")
 
 
+def validate_derived_signal_reference(
+    *, derived_universe_uid: uuid.UUID
+) -> tuple[Any, tuple[Any, ...]]:
+    from src.universes.derived_registry import (
+        get_derived_universe,
+        list_derived_universe_mappings,
+    )
+
+    derived = get_derived_universe(derived_universe_uid)
+    if derived is None:
+        raise LookupError(f"Derived Universe {derived_universe_uid!s} does not exist.")
+    if derived.is_locked:
+        raise ValueError(f"Derived Universe {derived_universe_uid!s} is locked.")
+    validate_signal_references(universe_uid=derived.source_universe_uid)
+    mappings = tuple(
+        list_derived_universe_mappings(derived.uid, active_only=True)
+    )
+    if derived.last_materialized_at is None or not mappings:
+        raise ValueError(
+            f"Derived Universe {derived.uid!s} has not been materialized with target Assets."
+        )
+    return derived, mappings
+
+
 def _create_row(model: type, values: dict[str, Any], row_type: type):
     from msm.bootstrap import resolve_runtime
     from msm.repositories.crud import create_model
@@ -659,17 +699,43 @@ def _create_row(model: type, values: dict[str, Any], row_type: type):
 def create_signal_configuration(
     *,
     name: str,
-    universe_uid: uuid.UUID | str,
+    universe_uid: uuid.UUID | str | None = None,
+    derived_universe_uid: uuid.UUID | str | None = None,
     description: str | None = None,
     weighting_method: str = "market_cap",
     maximum_forward_fill_seconds: int = DEFAULT_MAXIMUM_FORWARD_FILL_SECONDS,
     uid: uuid.UUID | str | None = None,
 ) -> BinanceMarketCapSignalConfiguration:
-    universe_id = uuid.UUID(str(universe_uid))
     _start_runtime()
-    validate_signal_references(universe_uid=universe_id)
-    if BinanceMarketCapSignalConfiguration.filter(universe_uid=str(universe_id), limit=2):
-        raise ValueError(f"Asset Universe {universe_id!s} already has a signal configuration.")
+    derived_id = (
+        None
+        if derived_universe_uid is None
+        else uuid.UUID(str(derived_universe_uid))
+    )
+    if derived_id is not None:
+        derived, _mappings = validate_derived_signal_reference(
+            derived_universe_uid=derived_id
+        )
+        universe_id = derived.source_universe_uid
+        if universe_uid is not None and uuid.UUID(str(universe_uid)) != universe_id:
+            raise ValueError("universe_uid does not match the Derived Universe source.")
+        if BinanceMarketCapSignalConfiguration.filter(
+            derived_universe_uid=str(derived_id), limit=2
+        ):
+            raise ValueError(
+                f"Derived Universe {derived_id!s} already has a signal configuration."
+            )
+    else:
+        if universe_uid is None:
+            raise ValueError("derived_universe_uid is required for new signal configurations.")
+        universe_id = uuid.UUID(str(universe_uid))
+        validate_signal_references(universe_uid=universe_id)
+        if BinanceMarketCapSignalConfiguration.filter(
+            universe_uid=str(universe_id), derived_universe_uid=None, limit=2
+        ):
+            raise ValueError(
+                f"Asset Universe {universe_id!s} already has a legacy signal configuration."
+            )
     now = utc_now()
     row = _create_row(
         BinanceMarketCapSignalConfigurationTable,
@@ -678,6 +744,7 @@ def create_signal_configuration(
             "name": _name(name, label="Signal configuration name"),
             "description": _description(description),
             "universe_uid": universe_id,
+            "derived_universe_uid": derived_id,
             "weighting_method": normalize_weighting_method(weighting_method),
             "maximum_forward_fill_seconds": _positive_seconds(
                 maximum_forward_fill_seconds, label="maximum_forward_fill_seconds"
@@ -733,6 +800,7 @@ def update_signal_configuration(
     description: str | None | object = _UNSET,
     job_uid: uuid.UUID | str | None | object = _UNSET,
     universe_uid: uuid.UUID | str | None = None,
+    derived_universe_uid: uuid.UUID | str | None = None,
     weighting_method: str | None = None,
     maximum_forward_fill_seconds: int | None = None,
 ) -> BinanceMarketCapSignalConfiguration:
@@ -743,6 +811,7 @@ def update_signal_configuration(
         value is not None
         for value in (
             universe_uid,
+            derived_universe_uid,
             weighting_method,
             maximum_forward_fill_seconds,
         )
@@ -752,15 +821,31 @@ def update_signal_configuration(
             "Signal semantic fields are immutable after observations exist or a portfolio "
             "references the configuration; create a new signal configuration."
         )
+    next_derived_uid = (
+        current.derived_universe_uid
+        if derived_universe_uid is None
+        else uuid.UUID(str(derived_universe_uid))
+    )
     next_universe_uid = uuid.UUID(str(universe_uid or current.universe_uid))
     if semantic_change:
-        validate_signal_references(universe_uid=next_universe_uid)
+        if next_derived_uid is not None:
+            derived, _mappings = validate_derived_signal_reference(
+                derived_universe_uid=next_derived_uid
+            )
+            if universe_uid is not None and next_universe_uid != derived.source_universe_uid:
+                raise ValueError("universe_uid does not match the Derived Universe source.")
+            next_universe_uid = derived.source_universe_uid
+        else:
+            validate_signal_references(universe_uid=next_universe_uid)
     values: dict[str, Any] = {"updated_at": utc_now()}
     if name is not None:
         values["name"] = _name(name, label="Signal configuration name")
     if description is not _UNSET:
         values["description"] = _description(description if isinstance(description, str) else None)
     if universe_uid is not None:
+        values["universe_uid"] = next_universe_uid
+    if derived_universe_uid is not None:
+        values["derived_universe_uid"] = next_derived_uid
         values["universe_uid"] = next_universe_uid
     if weighting_method is not None:
         values["weighting_method"] = normalize_weighting_method(weighting_method)
@@ -817,7 +902,12 @@ def ensure_signal_metadata(configuration: BinanceMarketCapSignalConfiguration) -
     emit_signal_metadata(
         signal_uid=signal.signal_uid,
         signal_description=configuration.description
-        or f"Market-cap weights for Asset Universe {configuration.universe_uid!s}.",
+        or (
+            f"Market-cap weights for Derived Universe "
+            f"{configuration.derived_universe_uid!s}."
+            if configuration.derived_universe_uid is not None
+            else f"Market-cap weights for Asset Universe {configuration.universe_uid!s}."
+        ),
     )
     return signal.signal_uid
 
@@ -965,6 +1055,34 @@ def validate_portfolio_references(
     return signal, bars, rebalance, quote_asset
 
 
+def infer_signal_exposure_type(
+    signal: BinanceMarketCapSignalConfiguration,
+    *,
+    valuation_quote_asset_uid: uuid.UUID | None = None,
+) -> PortfolioExposureType:
+    """Infer held-instrument semantics from the signal's Derived Universe."""
+
+    if signal.derived_universe_uid is None:
+        return "spot_currency"
+    derived, _mappings = validate_derived_signal_reference(
+        derived_universe_uid=signal.derived_universe_uid
+    )
+    exposure: PortfolioExposureType = (
+        "usdm_perpetual"
+        if derived.target_type == "usdm_perpetual"
+        else "spot_currency"
+    )
+    if (
+        exposure == "usdm_perpetual"
+        and valuation_quote_asset_uid is not None
+        and derived.valuation_quote_asset_uid != valuation_quote_asset_uid
+    ):
+        raise ValueError(
+            "Portfolio valuation quote must match the Derived Universe Futures quote Asset."
+        )
+    return exposure
+
+
 def create_portfolio_configuration(
     *,
     name: str,
@@ -973,7 +1091,7 @@ def create_portfolio_configuration(
     rebalance_configuration_uid: uuid.UUID | str,
     valuation_quote_asset_uid: uuid.UUID | str,
     description: str | None = None,
-    exposure_type: str = "spot_currency",
+    exposure_type: str | None = None,
     initial_nav: float | None = None,
     upsample_frequency_id: str = "1d",
     intraday_bar_interpolation_rule: str = "ffill",
@@ -987,19 +1105,33 @@ def create_portfolio_configuration(
     bars_uid = uuid.UUID(str(bars_configuration_uid))
     rebalance_uid = uuid.UUID(str(rebalance_configuration_uid))
     quote_uid = uuid.UUID(str(valuation_quote_asset_uid))
-    normalized_exposure_type = normalize_portfolio_exposure_type(exposure_type)
-    normalized_initial_nav = normalize_initial_nav(
-        initial_nav,
-        exposure_type=normalized_exposure_type,
-    )
     if float(commission_fee) < 0:
         raise ValueError("commission_fee must be non-negative.")
     _start_runtime()
-    validate_portfolio_references(
+    signal, _bars, _rebalance, _quote = validate_portfolio_references(
         signal_configuration_uid=signal_uid,
         bars_configuration_uid=bars_uid,
         rebalance_configuration_uid=rebalance_uid,
         valuation_quote_asset_uid=quote_uid,
+    )
+    inferred_exposure_type = infer_signal_exposure_type(
+        signal,
+        valuation_quote_asset_uid=quote_uid,
+    )
+    if exposure_type is not None:
+        requested_exposure_type = normalize_portfolio_exposure_type(exposure_type)
+        if (
+            signal.derived_universe_uid is not None
+            and requested_exposure_type != inferred_exposure_type
+        ):
+            raise ValueError(
+                "Portfolio exposure_type is owned by the Derived Universe and cannot be overridden."
+            )
+        if signal.derived_universe_uid is None:
+            inferred_exposure_type = requested_exposure_type
+    normalized_initial_nav = normalize_initial_nav(
+        initial_nav,
+        exposure_type=inferred_exposure_type,
     )
     now = utc_now()
     return _create_row(
@@ -1012,7 +1144,7 @@ def create_portfolio_configuration(
             "bars_configuration_uid": bars_uid,
             "rebalance_configuration_uid": rebalance_uid,
             "valuation_quote_asset_uid": quote_uid,
-            "exposure_type": normalized_exposure_type,
+            "exposure_type": inferred_exposure_type,
             "initial_nav": normalized_initial_nav,
             "upsample_frequency_id": _phase_one(
                 upsample_frequency_id, label="upsample_frequency_id", expected="1d", maximum=16
@@ -1100,13 +1232,26 @@ def update_portfolio_configuration(
         "rebalance_configuration_uid": uuid.UUID(str(merged["rebalance_configuration_uid"])),
         "valuation_quote_asset_uid": uuid.UUID(str(merged["valuation_quote_asset_uid"])),
     }
-    exposure_type = normalize_portfolio_exposure_type(merged["exposure_type"])
+    _start_runtime()
+    signal, _bars, _rebalance, _quote = validate_portfolio_references(**references)
+    exposure_type = infer_signal_exposure_type(
+        signal,
+        valuation_quote_asset_uid=references["valuation_quote_asset_uid"],
+    )
+    if signal.derived_universe_uid is None:
+        exposure_type = normalize_portfolio_exposure_type(merged["exposure_type"])
+    elif (
+        "exposure_type" in changes
+        and changes["exposure_type"] is not None
+        and changes["exposure_type"] != exposure_type
+    ):
+        raise ValueError(
+            "Portfolio exposure_type is owned by the Derived Universe and cannot be overridden."
+        )
     initial_nav = normalize_initial_nav(
         merged.get("initial_nav"),
         exposure_type=exposure_type,
     )
-    _start_runtime()
-    validate_portfolio_references(**references)
     values: dict[str, Any] = {"updated_at": utc_now()}
     for key, value in changes.items():
         if key == "name" and value is not None:
@@ -1135,6 +1280,8 @@ def update_portfolio_configuration(
             values[key] = bool(value)
         elif key in {"portfolio_uid", "job_uid"}:
             values[key] = None if value is None else uuid.UUID(str(value))
+    if signal.derived_universe_uid is not None:
+        values["exposure_type"] = exposure_type
     return BinanceMarketCapPortfolioConfiguration.update(configuration_uid, values)
 
 

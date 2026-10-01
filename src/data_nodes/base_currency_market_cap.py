@@ -30,9 +30,8 @@ class CoinLoreBaseCurrencyMarketCap(AssetTimestampedDataNode):
         *,
         hash_namespace: str | None = None,
     ) -> None:
-        # Prepared plans are transient execution input, not updater configuration. In
-        # particular, MarketCapUniversePlan contains read-only MappingProxyType values
-        # that must never cross the SDK deterministic constructor-hashing boundary.
+        # Prepared plans are transient execution input, not updater configuration.
+        # Keep them pickle-safe because the runner serializes DataNode state.
         self._prepared_plan = None
         self._resolved_plan_cache = None
         super().__init__(

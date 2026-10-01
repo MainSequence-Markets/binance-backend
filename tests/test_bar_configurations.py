@@ -51,7 +51,7 @@ def test_signal_and_portfolio_requests_reject_raw_metatable_uids() -> None:
         SignalJobCreateRequest.model_validate(
             {
                 "name": "Signal",
-                "universe_uid": "universe",
+                "derived_universe_uid": "derived-universe",
                 "market_cap_time_index_meta_table_uid": "table",
                 "job": job,
             }

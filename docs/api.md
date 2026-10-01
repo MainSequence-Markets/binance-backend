@@ -21,6 +21,10 @@ credential validation, registration, and snapshots remain under `src/`.
 - `/v1/operations/job-runs/{job_run_uid}`, owned JobRun status, logs, image, commit, and failure details
 - `/v1/universe-sources`, discovery, CRUD, and read-only CoinLore preview
 - `/v1/universes`, discovery, CRUD, assets, dry-run/execute Run, lock, unlock, and removal
+- `/v1/derived-universes`, discovery, CRUD, assets, persisted mappings, and dry-run/execute
+  materialization
+
+The canonical `Stablecoins` Universe is ensured before every ordinary Universe registration, not during API startup. Its initial membership registers all connector-maintained stablecoin symbols as currency Assets. Users can replace that membership through `PATCH /v1/universes/{universe_uid}` with `currency_symbols`; `/v1/assets/currencies` then exposes exactly those members to Futures and portfolio quote-asset pickers. Repeated registration checks preserve every non-empty user-maintained membership.
 
 The Universe lock is a soft lifecycle gate, not deletion and not a global Job control. New
 Universes are unlocked. Locking blocks Universe Run, creation of a new signal configuration, and the
@@ -31,11 +35,11 @@ already-published signal and bars data because they do not rerun the Universe or
 The API field is `is_locked`; bulk lifecycle routes are `POST /v1/universes/lock` and
 `POST /v1/universes/unlock`.
 
-Signal creation accepts an `universe_uid` and resolves the project's single
+Signal creation accepts a `derived_universe_uid` and resolves the project's single
 `BinanceMarketCapTS` table internally. Portfolio creation accepts a
-`bars_configuration_uid`, `exposure_type`, and optional `initial_nav`; USD-M perpetual
-exposure requires a positive initial NAV. The capability endpoint reports exposure prerequisites,
-and preflight resolves the derived Future signal plus the one canonical
+`bars_configuration_uid` and optional `initial_nav`; its exposure path is inferred from the
+Derived Universe, and USD-M perpetual exposure requires a positive initial NAV. Preflight consumes
+the persisted Future mappings plus the one canonical
 `BinancePerpetualFundingRateTS` dataset. Neither workflow accepts a TimeIndexMetaTable UID.
 
 Collection responses use `items` plus `pageInfo`. Discovery responses use
@@ -73,8 +77,9 @@ uv run uvicorn api.app.main:app --host 127.0.0.1 --port 8321 --reload
 
 From VS Code, select **Local: Binance API + monitor** to start this API and the sibling Binance
 monitor Vite site together. The compound launch uses `http://127.0.0.1:8321` for the API,
-`http://127.0.0.1:5174` for the site, enables the matching local CORS origin, and stops both
-processes when the debug session ends.
+`http://127.0.0.1:5174` for the site, and stops both processes when the debug session ends. The API
+allows both `http://localhost:5174` and `http://127.0.0.1:5174` by default for local development;
+set `BINANCE_CONNECTORS_CORS_ORIGINS` to override that comma-separated allowlist.
 
 For offline contract tests, `create_app(attach_runtime=False)` skips platform attachment.
 

@@ -1,4 +1,4 @@
-# Market-Cap Universes
+# Asset Universes
 
 ADR 0012 adds durable, connector-owned Universe resources without changing `ms-markets` itself.
 A user creates and manages one `AssetUniverse`. Its CoinLore market-cap selection recipe is stored
@@ -17,8 +17,18 @@ Its **Execute population** option defaults to enabled. In that mode the action r
 base-currency Assets, atomically replaces membership in the Universe's linked `AssetCategory`, and
 publishes the same current observations to `BinanceMarketCapTS`. Turning the option off performs the
 same provider and catalog planning without changing Assets, category membership, or market-cap
-storage. A newly created Universe therefore correctly reports zero assets until its first executing
+storage. A newly created market-cap Universe therefore correctly reports zero assets until its first executing
 Run completes.
+
+## Stablecoins Universe
+
+The API owns one canonical, user-visible `Stablecoins` Universe. Creation of every ordinary Universe ensures it first through an idempotent registration check. API startup remains attach-only, matching the Alpaca connector boundary, so unavailable data operations cannot prevent the health server from starting. Concurrent registration attempts recover the winner instead of failing.
+
+When the Stablecoins Universe does not exist, the backend creates its internal source marker and owned Asset Category, registers every symbol from `src/stablecoins.py` as a canonical currency Asset, and materializes those Assets as category membership. Once membership is non-empty, the registration check preserves it exactly so user changes are not overwritten.
+
+Users maintain this registry from the Stablecoins Universe detail screen. `PATCH /v1/universes/{universe_uid}` accepts `currency_symbols`, normalizes and deduplicates the symbols, registers missing currency Assets first, and then atomically replaces membership. The Universe must retain at least one member. Locking it blocks membership edits. It cannot be removed, populated from CoinLore, or selected as a ranked source for a Derived Universe.
+
+`GET /v1/assets/currencies` reads only this Universe membership. Therefore Futures and portfolio quote-asset pickers expose exactly the stablecoins maintained by the user, not every currency that happened to be registered by another workflow.
 
 ## Lock lifecycle
 
@@ -103,6 +113,21 @@ The maintained stablecoin symbols are connector-owned in `src/stablecoins.py`. T
 supplement for any other currencies. Stablecoin exclusion is enabled by default; pass
 `--include-stablecoins` when creating a source to disable it.
 
+## Derived Universes
+
+A `DerivedUniverse` is the explicit bridge from a ranked base-currency Universe to a target
+instrument Universe. It owns `target_type`, the Futures quote when applicable, an `AssetCategory`
+containing current target membership, and persisted source-to-target mapping rows. Supported targets
+are `base_currency` (identity mapping) and `usdm_perpetual`. Its cardinality is derived from the
+source Universe; there is no separate target-size policy.
+
+For Futures, planning queries Binance USD-M `/fapi/v1/exchangeInfo` and intersects the source
+Universe members with contracts whose `contractType` is `PERPETUAL`, `status` is `TRADING`, and
+whose quote and margin assets both match the selected quote Asset. Unsupported source members are
+recorded as mapping rejections and are not replaced with lower-ranked currencies outside the source
+Universe. Execution registers the verified Futures before materializing their membership. Signals
+reference the Derived Universe and are keyed by its target Assets; Portfolios do not translate them.
+
 ## Storage contract
 
 `BinanceMarketCapTS` is the project's single daily, provider-neutral market-cap
@@ -118,13 +143,15 @@ publisher leaves them null. No second market-cap TimeIndexMetaTable is registere
 
 ## API resources
 
-The capability API exposes Alpaca-shaped `/v1/universe-sources` and `/v1/universes` resources,
+The capability API exposes Alpaca-shaped `/v1/universe-sources`, `/v1/universes`, and user-facing
+`/v1/derived-universes` resources,
 including discovery, source preview, Universe assets, run, lock, unlock, and removal.
 Bulk Universe Run accepts `options.execute=true` to mutate; omission is a dry-run.
 
 ## Migrations
 
-The `universes` scope owns `UniverseSource` and `AssetUniverse`; `market-cap` resolves the existing
+The `universes` scope owns `UniverseSource`, `AssetUniverse`, `DerivedUniverse`, and
+`DerivedUniverseMapping`; `market-cap` resolves the existing
 canonical `BinanceMarketCapTS` model.
 
 ```bash

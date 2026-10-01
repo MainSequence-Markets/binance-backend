@@ -25,7 +25,10 @@ from src.registration.single_asset import (
     USDM_DELIVERY_FUTURE_ASSET_CLASS,
     USDM_FUTURE_ASSET_CLASS,
 )
-from src.universes.sources import normalize_excluded_currency_symbols
+from src.universes.sources import (
+    normalize_currency_symbols,
+    normalize_excluded_currency_symbols,
+)
 
 AssetClass = Literal[
     "spot",
@@ -304,6 +307,14 @@ class UniverseUpdateRequest(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=255)
     description: str | None = Field(default=None, max_length=2000)
     is_locked: bool | None = None
+    currency_symbols: list[str] | None = Field(default=None, min_length=1, max_length=2000)
+
+    @field_validator("currency_symbols")
+    @classmethod
+    def normalize_stablecoin_symbols(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        return list(normalize_currency_symbols(value))
 
     @model_validator(mode="after")
     def require_change(self) -> UniverseUpdateRequest:
@@ -329,6 +340,55 @@ class UniverseResponse(BaseModel):
     is_locked: bool
     asset_count: int
     asset_category: dict[str, Any]
+    created_at: dt.datetime
+    updated_at: dt.datetime
+
+
+class DerivedUniverseCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=255)
+    source_universe_uid: str = Field(min_length=1)
+    target_type: Literal["base_currency", "usdm_perpetual"]
+    valuation_quote_asset_uid: str | None = None
+
+    @model_validator(mode="after")
+    def validate_target(self) -> DerivedUniverseCreateRequest:
+        if self.target_type == "usdm_perpetual" and not self.valuation_quote_asset_uid:
+            raise ValueError("usdm_perpetual requires valuation_quote_asset_uid.")
+        if self.target_type == "base_currency" and self.valuation_quote_asset_uid is not None:
+            raise ValueError("base_currency does not accept valuation_quote_asset_uid.")
+        return self
+
+
+class DerivedUniverseUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=255)
+    is_locked: bool | None = None
+
+    @model_validator(mode="after")
+    def require_change(self) -> DerivedUniverseUpdateRequest:
+        if not self.model_fields_set:
+            raise ValueError("At least one Derived Universe field must be provided.")
+        return self
+
+
+class DerivedUniverseResponse(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    uid: str
+    name: str
+    display_name: str
+    source_universe_uid: str
+    target_type: Literal["base_currency", "usdm_perpetual"]
+    valuation_quote_asset_uid: str | None
+    asset_category_uid: str
+    asset_count: int
+    mapping_count: int
+    asset_category: dict[str, Any]
+    is_locked: bool
+    last_materialized_at: dt.datetime | None
     created_at: dt.datetime
     updated_at: dt.datetime
 
