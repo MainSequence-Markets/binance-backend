@@ -3,7 +3,8 @@
 Status: Accepted (dependency lock pending the `ms-markets` 2.x PyPI release); amends
 [ADR 0006](0006-adopt-sdk-managed-metatable-migration-provider.md)
 
-Date: 2026-10-01
+Date: 2026-10-01 (floors raised to `mainsequence` 9.0.2 and `mainsequence-metatable` 0.1.6 the
+same day)
 
 ## Context
 
@@ -14,17 +15,35 @@ removed the SQL operation scope: `compile_markets_statement(...)` no longer acce
 `scope_table(...)` and `reserved_policy`. The SDK also retired `mainsequence migrations`, moved
 `refresh-token` to the top level, and no longer keeps credentials in the CodeRepository `.env`.
 
+`mainsequence` 9.0.2 and `mainsequence-metatable` 0.1.6 fixed the upstream issues found while
+adopting 9.0.1 and 0.1.5:
+
+- With `data_source_uid` `None`, the 0.1.6 compiler takes the DataSource and the SQL dialect
+  together from the runtime of the MetaTables API selected by the caller's Organization
+  Environment; missing or malformed runtime metadata raises
+  `metatables.DataSourceResolutionError` (MetaTables#9). 0.1.5 failed with
+  `'dict' object has no attribute 'uid'`.
+- The 0.1.6 wheel ships only `metatables` packages. 0.1.5 also installed top-level `api` and
+  `examples` packages that competed with this repository's packages (MetaTables#10).
+- Hosted discovery selects the single `metatables` deployment of the caller's Organization
+  Environment; `METATABLES_API_URL` is only for a loopback local API (MetaTables#11).
+- `mainsequence code-repository update-agent-skills` mirrors the SDK-owned skills offline and
+  fully replaces `.agents/skills/mainsequence/`; platform-owned skills moved to the authenticated
+  `update-platform-skills` command and `.agents/skills/mainsequence_platform/`
+  (mainsequence-sdk#181).
+
 ## Decision
 
-1. Require `mainsequence>=9.0.1,<10`, `mainsequence-metatable>=0.1.5,<0.2` (declared directly
-   because the project imports `metatables`), and `ms-markets[portfolios]>=2,<3`.
+1. Require `mainsequence>=9.0.2,<10`, `mainsequence-metatable>=0.1.6,<0.2` (declared directly
+   because the project imports `metatables`), and `ms-markets[portfolios]>=2,<3`. The floors are
+   the releases with the fixes listed above.
 2. Import MetaTables names (`TimeIndexTableRef`, `TimeIndexTableUpdater`, `BaseConfiguration`,
    `TimeIndexMetaTable`, `MetaTable`, `UpdateStatistics`, `schema_table_name`,
    `bounded_identifier`, ...) from `metatables` and the migration builders from
    `metatables.migrations`. Identity, login, CodeRepository, jobs, artifacts, and secrets stay in
    `mainsequence`.
 3. Drop `models=` and `access=` from every `compile_markets_statement(...)` call and keep the
-   operation, limits, DataSource, and timeouts. Runtime attachment keeps `models=`
+   operation, limits, and timeouts. Runtime attachment keeps `models=`
    (`resolve_runtime`, `msm.start_engine`). Account registration accepts a
    `MarketsRepositoryContext` or `MarketsMetaTableHandle` by type instead of probing `scope_table`.
 4. Keep the migration provider unchanged: package `src`, namespace `binance-connectors`, version
@@ -34,36 +53,47 @@ removed the SQL operation scope: `compile_markets_statement(...)` no longer acce
    in-process, and subprocesses run `python -m metatables.cli.app`.
 5. Subprocess `PYTHONPATH` contains only the repository root, because `src/metatables.py` would
    otherwise shadow the installed `metatables` package.
-6. Keep the version-matched client skills in `.agents/skills/metatables/` and refresh
-   `.agents/skills/ms_markets/` from `ms-markets` 2.0.0.
+6. Keep the version-matched client skills in `.agents/skills/metatables/`, refresh
+   `.agents/skills/ms_markets/` from `ms-markets` 2.0.0, and refresh the SDK-owned
+   `.agents/skills/mainsequence/` and the managed `AGENTS.md` section offline from the installed
+   SDK. Platform-owned skills are not vendored by this change.
+7. Leave `data_source_uid` `None` in every repository context, as `msm.start_engine` builds it:
+   the MetaTables API runtime supplies the DataSource and the dialect, so the project configures
+   neither a DataSource nor an API URL.
 
 ## Consequences
 
 - `uv.lock` and `requirements.txt` keep the SDK 8 resolution until `ms-markets` 2.x is published;
   the release step regenerates them. Until then `pyproject.toml` does not resolve from PyPI alone.
-- `mainsequence-metatable` 0.1.5 fails to compile when the context has no `data_source_uid`
-  (`'dict' object has no attribute 'uid'`, fixed upstream in 0.1.6). This project relies on the
-  runtime-selected DataSource unless `BINANCE_MARKETS_DATA_SOURCE_UID` is set, so live repository
-  queries need 0.1.6 or that explicit override.
-- `mainsequence-metatable` 0.1.5 also installs top-level `api` and `examples` packages. This
-  repository's `api` package wins only when the repository root is first on `sys.path` (pytest
-  `pythonpath`, `uvicorn` run from the root). `examples/` is now a regular package so the
-  repository copy wins from the root as well.
+- Repository statements compile for the DataSource and dialect of the MetaTables API runtime. A
+  runtime without a usable DataSource fails with `metatables.DataSourceResolutionError`, and an
+  explicit `data_source_uid` that differs from the runtime is rejected.
+- No installed distribution provides a top-level `api` or `examples` package any more, so
+  `examples/` is a namespace package again and starting `uvicorn` needs no `sys.path` ordering.
 - SDK 9 has no replacement for `mainsequence.client.utils.META_TABLES_CONSTANTS`, so the legacy
   `to_mainsequence_payload()` preview builders used by `scripts/register_single_option.py`,
   `scripts/register_single_coinm_future.py`, and `scripts/register_single_usdm_delivery_future.py`
   fail until a replacement is chosen.
-- The vendored SDK skills in `.agents/skills/mainsequence/` (pinned to 8.1.13) and the managed
-  `AGENTS.md` section still need a refresh from a signed-in session.
+- `.agents/skills/mainsequence/` follows the installed SDK (9.0.2): the retired SDK MetaTable
+  skills are gone, `metatables_transition` is added, and the managed `AGENTS.md` section routes
+  MetaTables work to `.agents/skills/metatables/`. Platform-owned skills need the authenticated
+  `mainsequence code-repository update-platform-skills`, which installs them under
+  `.agents/skills/mainsequence_platform/`.
 
 ## Verification
 
-- `python -m metatables.sdk_compat` reports compatible `mainsequence` 9.0.1 interfaces.
+- `python -m metatables.sdk_compat` reports compatible `mainsequence` 9.0.2 interfaces.
 - Offline, all three migration providers load with an unchanged Alembic history (16 revisions,
   head `0016`). Logical identifiers, physical table names, columns, foreign keys, and index names
-  of every provider and scope model match the SDK 8 build.
-- Offline, all 14 migrated statements compile through the real `metatables` compiler against a
-  stubbed PostgreSQL runtime, with a top-level `data_source_uid`, no `scope`, `select` mode, and
-  the context limits.
-- The offline test suite passes (334 tests, as before the upgrade).
+  of every provider and scope model match the SDK 8 build, and are identical under
+  `mainsequence-metatable` 0.1.5 and 0.1.6.
+- Offline, all 14 migrated statements compiled through the real 0.1.5 compiler against a stubbed
+  PostgreSQL runtime, with a top-level `data_source_uid`, no `scope`, `select` mode, and the
+  context limits. With 0.1.6, project listings compile with `data_source_uid` `None` for the
+  DataSource and dialect of a served runtime, and unusable runtime metadata raises
+  `DataSourceResolutionError` (`tests/test_metatables_runtime_data_source.py`).
+- From outside the repository, `import api` resolves to this repository's package; the 0.1.6
+  distribution installs only `metatables`.
+- The offline test suite passes (340 tests: the 335 of the 9.0.1 build plus the runtime
+  DataSource tests).
 - Not verified here: hosted migration apply, live API or DataNode runs.

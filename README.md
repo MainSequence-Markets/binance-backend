@@ -80,6 +80,7 @@ The project runs on `mainsequence` 9, the `mainsequence-metatable` client (impor
 - Raw-file sync script: `scripts/sync_binance_raw_files.py`
 - Shared settings: `src/settings.py`
 - Repo-local MainSequence skill: `.agents/skills/mainsequence-project/SKILL.md`
+- SDK-owned Main Sequence skills: `.agents/skills/mainsequence/` (refreshed offline from the installed SDK with `mainsequence code-repository update-agent-skills --path .`; the managed `AGENTS.md` section with `mainsequence code-repository update AGENTS.md --path .`)
 - Version-matched MetaTables client skills: `.agents/skills/metatables/` (refresh with `metatables copy-metatables-skills --path .`)
 - Version-matched ms-markets skills: `.agents/skills/ms_markets/` (refresh with `msm copy-msm-skills --path .`)
 
