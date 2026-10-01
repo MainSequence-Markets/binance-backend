@@ -20,7 +20,7 @@ from msm_portfolios.asset_scope import (
 from msm_portfolios.contrib.signals.market_cap import AssetMistMatch, MarketCap
 from msm_portfolios.data_nodes import ASSET_IDENTIFIER
 
-from mainsequence.client.metatables import UpdateStatistics
+from metatables import UpdateStatistics
 
 
 def _min_nested_timestamp(value: Any) -> Any:

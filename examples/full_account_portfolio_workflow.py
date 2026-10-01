@@ -31,7 +31,7 @@ Prerequisites (all real, all required — the script will fail fast with guidanc
                  --table BinanceSpotAccountDetails --table BinanceAssetCharacteristics \
                  --table BinanceMarketCapTS --table binance_1d_trade_bars \
                  --name "full account portfolio example (acct_spot, asset_char, mktcap, barstrd)"`
-            `mainsequence migrations upgrade head --provider src.migrations:migration`
+            `metatables migrations upgrade head --provider src.migrations:migration`
       - DYNAMIC interpolation table — the project-owned `InterpolatedPrices` storage derived from
         the runtime-bound trade-time bars MetaTable UID. Default setup applies this provider after
         the project tables are migrated and the runtime has attached the bars storage. The same
@@ -115,7 +115,9 @@ def _print_kv(label: str, value: Any) -> None:
 
 def _command_env() -> dict[str, str]:
     env = os.environ.copy()
-    paths = [str(_PROJECT_ROOT), str(_PROJECT_ROOT / "src")]
+    # Only the project root: provider references are ``src.``-qualified, and putting ``src/`` itself
+    # on the path would let ``src/metatables.py`` shadow the installed ``metatables`` package.
+    paths = [str(_PROJECT_ROOT)]
     existing_pythonpath = env.get("PYTHONPATH")
     if existing_pythonpath:
         paths.append(existing_pythonpath)
@@ -191,7 +193,7 @@ def _model_table_name(model: type[Any]) -> str:
 
 
 def _project_versions_dir() -> Path:
-    from mainsequence.meta_tables.migrations import namespace_version_slug
+    from metatables.migrations import namespace_version_slug
     from src.migrations import PROJECT_METATABLE_NAMESPACE
 
     return (
@@ -232,7 +234,7 @@ def _registered_physical_tables(
     *,
     lookup_label: str,
 ) -> set[str]:
-    from mainsequence.client import MetaTable
+    from metatables import MetaTable
 
     registered: set[str] = set()
     for table_name in table_names:
@@ -306,7 +308,7 @@ def _ensure_local_project_alembic_revision_chain(models: list[type[Any]]) -> Non
 
     current_args = [
         "-m",
-        "mainsequence",
+        "metatables.cli.app",
         "migrations",
         "current",
         "--provider",
@@ -433,7 +435,7 @@ def setup_example_schema(
     _ensure_local_project_alembic_revision_chain(models)
     upgrade_args = [
         "-m",
-        "mainsequence",
+        "metatables.cli.app",
         "migrations",
         "upgrade",
         "--provider",

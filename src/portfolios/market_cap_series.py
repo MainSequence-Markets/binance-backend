@@ -24,7 +24,7 @@ import pandas as pd
 from msm.data_nodes import AssetIndexedDataNode, AssetIndexedDataNodeConfiguration
 from msm.settings import ASSET_IDENTIFIER_DIMENSION
 
-from mainsequence.meta_tables import TimeIndexTableRef, TimeIndexTableUpdater
+from metatables import TimeIndexTableRef, TimeIndexTableUpdater
 
 from ..assets.binance_spot import build_currency_unique_identifier
 from ..market_cap_storage import BaseCurrencyMarketCapStorage

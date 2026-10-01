@@ -19,7 +19,7 @@ from msm_portfolios.accounting import (
 )
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from mainsequence.meta_tables import TimeIndexTableRef, TimeIndexTableUpdater
+from metatables import TimeIndexTableRef, TimeIndexTableUpdater
 from src.settings import BINANCE_FUTURES_TYPE, PERPETUAL_CONTRACT_TYPE
 
 from .storage import BinancePerpetualFundingRateStorage

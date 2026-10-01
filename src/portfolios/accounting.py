@@ -26,7 +26,7 @@ from msm_portfolios.accounting import (
 from msm_portfolios.rebalance_strategy import InstrumentExecutionSpec
 from pydantic import Field
 
-from mainsequence.meta_tables import TimeIndexTableRef, TimeIndexTableUpdater
+from metatables import TimeIndexTableRef, TimeIndexTableUpdater
 
 from .exposure import BinancePortfolioExposureMapping
 

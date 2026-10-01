@@ -439,8 +439,6 @@ def _category_assets(category_uid: uuid.UUID | str) -> list[dict[str, Any]]:
         statement,
         context=runtime.context,
         operation="select",
-        models=models,
-        access="read",
     )
     return [
         {**row, "uid": str(row["uid"])}

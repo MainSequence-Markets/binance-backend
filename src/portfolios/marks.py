@@ -17,7 +17,7 @@ from pydantic import ConfigDict, Field, WithJsonSchema, field_validator
 from sqlalchemy import DateTime, Float, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from mainsequence.meta_tables import TimeIndexTableRef, TimeIndexTableUpdater
+from metatables import TimeIndexTableRef, TimeIndexTableUpdater
 from src.metatables import BinanceMarketsTimeIndexMetaTableMixin, ProjectStorageNameMixin
 
 

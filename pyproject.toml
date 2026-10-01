@@ -10,8 +10,9 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "boto3>=1.42.78",
     "fastapi>=0.135.3",
-    "mainsequence>=8.1.11",
-    "ms-markets[portfolios]>=1.0.16",
+    "mainsequence>=9.0.1,<10",
+    "mainsequence-metatable>=0.1.5,<0.2",
+    "ms-markets[portfolios]>=2,<3",
     "pip>=26.0.1",
     "setuptools>=82.0.1",
     "uvicorn==0.52.4",
@@ -39,7 +40,8 @@ line-length = 100                 # Max line length for Ruff/Black.
 target-version = "py313"          # Match the supported project runtime.
 src = ["src", "api", "agents"]
 extend-exclude = [                # Extra paths to ignore.
-  "build", "dist", ".venv", ".tox", ".mypy_cache", ".ruff_cache"
+  "build", "dist", ".venv", ".tox", ".mypy_cache", ".ruff_cache",
+  ".agents",                      # Vendored, tool-copied agent skills (refreshed, never hand-edited).
 ]
 fix = true                        # Apply fixes on `ruff check` without --fix.
 
@@ -84,7 +86,7 @@ ignore = ["E203", "E501"]
 
 [tool.ruff.lint.isort]
 # Treat these as your own packages so they sort as "first-party".
-known-first-party = ["mainsequence","src","agents"]
+known-first-party = ["mainsequence","metatables","src","agents"]
 
 [dependency-groups]
 dev = [

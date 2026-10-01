@@ -10,7 +10,7 @@ ms-markets extension-table idiom:
   ``__metatable_identifier__`` from the project mixin namespace.
 - ``account_uid`` is the **primary key and the foreign key** to ``AccountTable.uid`` via a plain,
   auto-named ``sqlalchemy.ForeignKey(f"{AccountTable.__table__.fullname}.uid", ondelete="CASCADE")``
-  (no ``MetaTableForeignKey`` — it is no longer exported from ``mainsequence.meta_tables``).
+  (no ``MetaTableForeignKey`` — the ``metatables`` client does not export one).
 - indexes via ``markets_table_args(...)`` + auto-named ``Index(None, ...)``.
 
 Point-in-time balances/positions are NOT stored here; they are timestamped holdings written to

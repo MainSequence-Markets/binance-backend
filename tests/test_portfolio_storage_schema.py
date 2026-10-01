@@ -72,7 +72,7 @@ class PortfolioStorageSchemaTests(unittest.TestCase):
     def test_physical_name_lookup_fails_on_ambiguous_metatable_matches(self) -> None:
         with (
             patch(
-                "mainsequence.client.metatables.TimeIndexMetaTable.filter_by_body",
+                "metatables.TimeIndexMetaTable.filter_by_body",
                 return_value=[object(), object()],
             ),
             self.assertRaisesRegex(RuntimeError, "Ambiguous TimeIndexMetaTable"),

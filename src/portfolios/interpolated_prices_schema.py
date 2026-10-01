@@ -153,7 +153,7 @@ def dynamic_storage_from_env() -> type[Any]:
 def find_time_index_meta_table_by_physical_name(table_name: str) -> Any | None:
     """Return a registered ``TimeIndexMetaTable`` matching ``table_name``."""
 
-    from mainsequence.client.metatables import TimeIndexMetaTable
+    from metatables import TimeIndexMetaTable
 
     matches = TimeIndexMetaTable.filter_by_body(
         physical_table_name__in=[str(table_name)],

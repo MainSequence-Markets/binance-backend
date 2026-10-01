@@ -13,7 +13,7 @@ from msm_portfolios.data_nodes import SignalWeights
 from msm_portfolios.data_nodes.constants import ASSET_IDENTIFIER, SIGNAL_UID
 from pydantic import Field, field_validator
 
-from mainsequence.meta_tables import TimeIndexTableRef, TimeIndexTableUpdater
+from metatables import TimeIndexTableRef, TimeIndexTableUpdater
 
 
 class BinanceUniverseMarketCapSignalConfig(PortfolioConfigBaseModel):

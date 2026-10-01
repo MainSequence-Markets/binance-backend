@@ -681,14 +681,14 @@ def _run_migrations_revision(args: argparse.Namespace) -> int:
     except ValueError as exc:
         raise CliError(str(exc), exit_code=2) from exc
 
-    # The SDK resolves a provider reference to an object (not a factory), so stash the scoped provider
-    # in this same process and point --provider at it.
+    # `metatables migrations revision` resolves a provider reference to an object (not a factory),
+    # so stash the scoped provider in this same process and point --provider at it.
     scopes.active_scoped_provider = scopes.build_scoped_provider(models)
     name = args.name or "_".join(selection)
 
-    from mainsequence.cli.migrations import revision as sdk_revision
+    from metatables.cli.migrations import revision as metatables_revision
 
-    sdk_revision(
+    metatables_revision(
         message=name,
         autogenerate=not args.no_autogenerate,
         provider="src.migrations.scopes:active_scoped_provider",

@@ -1328,15 +1328,11 @@ def _list_rows(
         statement.order_by(order, table.uid.asc()).limit(limit).offset(offset),
         context=runtime.context,
         operation="select",
-        models=[table],
-        access="read",
     )
     count_operation = compile_markets_statement(
         count_statement,
         context=runtime.context,
         operation="select",
-        models=[table],
-        access="read",
     )
     rows = [
         row_type.model_validate(row)
@@ -1385,8 +1381,6 @@ def _rows_by_uids(
         select(table).where(table.uid.in_(normalized)),
         context=runtime.context,
         operation="select",
-        models=[table],
-        access="read",
     )
     rows = [
         row_type.model_validate(row)

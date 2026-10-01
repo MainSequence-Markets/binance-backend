@@ -38,7 +38,7 @@ def _model_table_name(model: type[Any]) -> str:
 
 
 def _project_versions_dir() -> Path:
-    from mainsequence.meta_tables.migrations import namespace_version_slug
+    from metatables.migrations import namespace_version_slug
 
     from ..migrations import PROJECT_METATABLE_NAMESPACE
 
@@ -69,7 +69,9 @@ def _revision_contains_table(table_name: str) -> bool:
 
 def _command_env(overrides: dict[str, str]) -> dict[str, str]:
     env = os.environ.copy()
-    paths = [str(_PROJECT_ROOT), str(_PROJECT_ROOT / "src")]
+    # Only the project root: provider references are ``src.``-qualified, and putting ``src/`` itself
+    # on the path would let ``src/metatables.py`` shadow the installed ``metatables`` package.
+    paths = [str(_PROJECT_ROOT)]
     existing_pythonpath = env.get("PYTHONPATH")
     if existing_pythonpath:
         paths.append(existing_pythonpath)
@@ -78,13 +80,14 @@ def _command_env(overrides: dict[str, str]) -> dict[str, str]:
     return env
 
 
-def _run_mainsequence_command(
+def _run_metatables_command(
     args: list[str],
     *,
     env: dict[str, str],
     emit: EmitFn | None,
 ) -> subprocess.CompletedProcess[str]:
-    command = [sys.executable, "-m", "mainsequence", *args]
+    # ``metatables.cli.app`` is the module behind the ``metatables`` console script.
+    command = [sys.executable, "-m", "metatables.cli.app", *args]
     if emit is not None:
         emit(f"Running: {' '.join(command)}")
     result = subprocess.run(
@@ -131,7 +134,7 @@ def prepare_interpolated_prices_schema(
 ) -> InterpolatedPricesPreparationResult:
     """Attach the bars source, optionally migrate dynamic storage, and verify registration."""
 
-    from mainsequence.client.metatables import TimeIndexMetaTable
+    from metatables import TimeIndexMetaTable
 
     from ..assets.msm_runtime import attach_bars_runtime
     from ..data_nodes.binance_bars_storage import trade_time_bars_storage
@@ -204,7 +207,7 @@ def prepare_interpolated_prices_schema(
         )
     revision_created = False
     if existing is None and not _revision_contains_table(storage_table_name):
-        _run_mainsequence_command(
+        _run_metatables_command(
             [
                 "migrations",
                 "revision",
@@ -222,7 +225,7 @@ def prepare_interpolated_prices_schema(
         )
         revision_created = True
 
-    _run_mainsequence_command(
+    _run_metatables_command(
         [
             "migrations",
             "upgrade",

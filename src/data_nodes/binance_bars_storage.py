@@ -246,7 +246,8 @@ def trade_time_bars_storage(frequency_id: str) -> type[_BinanceTradeTimeBarsColu
 
 # Pinned set of supported bar frequencies (normalized form). Per ADR 0006 (Option 1), the project
 # registers one StorageTable per frequency, so the migration provider needs a fixed, enumerable
-# model list. Adding a frequency here requires a new SDK migration before that frequency can run.
+# model list. Adding a frequency here requires a new project migration revision before that
+# frequency can run.
 SUPPORTED_BAR_FREQUENCIES: tuple[str, ...] = ("1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w")
 
 

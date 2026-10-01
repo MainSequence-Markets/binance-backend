@@ -278,15 +278,11 @@ def list_bar_configurations(
         .offset(offset),
         context=runtime.context,
         operation="select",
-        models=[BinanceBarsConfigurationTable],
-        access="read",
     )
     count = compile_markets_statement(
         count_statement,
         context=runtime.context,
         operation="select",
-        models=[BinanceBarsConfigurationTable],
-        access="read",
     )
     rows = [
         BinanceBarsConfiguration.model_validate(row)

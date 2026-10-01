@@ -11,7 +11,7 @@ from msm.data_nodes.assets import AssetTimestampedDataNode
 from msm.settings import ASSET_IDENTIFIER_DIMENSION
 from pydantic import Field
 
-from mainsequence.meta_tables import BaseConfiguration
+from metatables import BaseConfiguration
 from src.market_cap_storage import BaseCurrencyMarketCapStorage
 
 

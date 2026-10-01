@@ -74,7 +74,7 @@ def test_api_nests_job_settings_and_never_accepts_environment() -> None:
 def _bind_signal_storage(monkeypatch) -> None:
     from msm_portfolios.data_nodes.signals.storage import SignalWeightsStorage
 
-    from mainsequence.client.metatables import TimeIndexMetaTable
+    from metatables import TimeIndexMetaTable
 
     metadata = TimeIndexMetaTable(
         uid="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
@@ -136,7 +136,7 @@ def test_signal_identity_excludes_human_and_job_fields_but_includes_semantics(
 
 
 def test_signal_resolves_the_single_market_cap_table_internally(monkeypatch) -> None:
-    from mainsequence.meta_tables import TimeIndexTableRef
+    from metatables import TimeIndexTableRef
     from src.data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
     from src.portfolios.universe_market_cap_signal import build_universe_market_cap_signal
 

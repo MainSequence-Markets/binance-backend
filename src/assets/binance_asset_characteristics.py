@@ -370,7 +370,7 @@ def ensure_binance_asset_characteristics_context(
             "tables first, e.g.\n"
             "  binance-connectors migrations revision --table BinanceAssetCharacteristics "
             '--name "asset characteristics"\n'
-            "  mainsequence migrations upgrade head --provider src.migrations:migration"
+            "  metatables migrations upgrade head --provider src.migrations:migration"
         )
     return context
 

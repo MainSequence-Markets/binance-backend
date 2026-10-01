@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pandas as pd
 
-from mainsequence.client.metatables import UpdateStatistics
+from metatables import UpdateStatistics
 from src.portfolios import market_cap_series
 from src.portfolios.market_cap_series import (
     BinanceMarketCap,

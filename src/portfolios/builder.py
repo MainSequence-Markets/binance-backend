@@ -500,7 +500,7 @@ def build_market_cap_portfolio(
         f"{len(price_asset_scope):,} source price assets, "
         f"{len(market_cap_asset_identifiers):,} market-cap assets",
     )
-    from mainsequence.client.metatables import TimeIndexMetaTable
+    from metatables import TimeIndexMetaTable
 
     source_meta_table = TimeIndexMetaTable.get(uid=bars_table_uid)
     source_cadence = source_cadence_from_meta_table(source_meta_table)

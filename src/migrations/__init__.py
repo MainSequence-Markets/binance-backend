@@ -1,11 +1,13 @@
-"""Project-local SDK MetaTable migration provider for binance-connectors.
+"""Project-local MetaTable migration provider for binance-connectors.
 
-Built on the SDK 8 migration builders (``mainsequence`` 8.1.8 / ``ms-markets`` 1.0.14):
-``build_alembic_version_metatable`` + ``build_metatable_migration_provider`` replace the previously
-hand-written ``AlembicVersionMetaTable`` subclass, ``AlembicMetaTableMigration`` construction, and the
-per-namespace version-location logic (the SDK now derives the per-namespace version directory from
+Built on the ``metatables.migrations`` builders of the ``mainsequence-metatable`` client (with
+``mainsequence`` 9 / ``ms-markets`` 2): ``build_alembic_version_metatable`` +
+``build_metatable_migration_provider`` replace the previously hand-written
+``AlembicVersionMetaTable`` subclass, ``AlembicMetaTableMigration`` construction, and the
+per-namespace version-location logic (the client derives the per-namespace version directory from
 ``migration_namespace``). The project only supplies its own parameters: the ``binance_connectors``
-table app (``PROJECT_TABLE_APP``), the ``src.``-prefixed script/version locations, and its model scope.
+table app (``PROJECT_TABLE_APP``), the ``src.``-prefixed script/version locations, and its model
+scope. Run it with ``metatables migrations <command> --provider src.migrations:migration``.
 """
 
 from __future__ import annotations
@@ -21,8 +23,8 @@ from msm.settings import (
     markets_configured_namespace,
 )
 
-from mainsequence.meta_tables import POSTGRES_IDENTIFIER_MAX_LENGTH, bounded_identifier
-from mainsequence.meta_tables.migrations import (
+from metatables import POSTGRES_IDENTIFIER_MAX_LENGTH, bounded_identifier
+from metatables.migrations import (
     build_alembic_version_metatable,
     build_metatable_migration_provider,
     metadata_for_models,

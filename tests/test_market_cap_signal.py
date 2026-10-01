@@ -9,7 +9,7 @@ import pandas as pd
 from msm_portfolios.configuration import MarketsTimeSeries
 from msm_portfolios.contrib.signals.market_cap import MarketCapConfig
 
-from mainsequence.client.metatables import UpdateStatistics
+from metatables import UpdateStatistics
 from src.portfolios.market_cap_signal import (
     BinanceMarketCapSignal,
     signal_asset_start_date,

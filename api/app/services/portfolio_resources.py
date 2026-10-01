@@ -477,7 +477,7 @@ def portfolio_accounting_results(
         PortfolioEventLedgerStorage,
     )
 
-    from mainsequence.meta_tables import TimeIndexTableRef
+    from metatables import TimeIndexTableRef
     from src.portfolios.execution import portfolio_unique_identifier
 
     configuration = get_portfolio_configuration(configuration_uid)

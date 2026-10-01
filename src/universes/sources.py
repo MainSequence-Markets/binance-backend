@@ -291,8 +291,6 @@ def _find_source_by_semantic_values(
         statement.limit(1),
         context=context,
         operation="select",
-        models=[UniverseSourceTable],
-        access="read",
     )
     rows = operation_result_rows(execute_markets_operation(operation, context=context))
     return UniverseSource.model_validate(rows[0]) if rows else None
@@ -405,20 +403,15 @@ def list_universe_sources(
     if key not in columns:
         raise ValueError(f"Unsupported universe-source ordering {ordering!r}.")
     order = columns[key].desc() if descending else columns[key].asc()
-    models = [UniverseSourceTable]
     page_operation = compile_markets_statement(
         statement.order_by(order, UniverseSourceTable.uid.asc()).limit(limit).offset(offset),
         context=runtime.context,
         operation="select",
-        models=models,
-        access="read",
     )
     count_operation = compile_markets_statement(
         count_statement,
         context=runtime.context,
         operation="select",
-        models=models,
-        access="read",
     )
     items = [
         UniverseSource.model_validate(row)

@@ -157,7 +157,7 @@ class UpdateStatisticsWatermarkContractTests(unittest.TestCase):
     """
 
     def test_update_statistics_exposes_get_last_update_for_identity(self) -> None:
-        from mainsequence.client import UpdateStatistics
+        from metatables import UpdateStatistics
 
         stats = UpdateStatistics.return_empty()
         self.assertTrue(hasattr(stats, "get_last_update_for_identity"))
@@ -167,7 +167,7 @@ class UpdateStatisticsWatermarkContractTests(unittest.TestCase):
         )
 
     def test_get_last_update_for_identity_returns_none_for_unknown_asset(self) -> None:
-        from mainsequence.client import UpdateStatistics
+        from metatables import UpdateStatistics
 
         stats = UpdateStatistics.return_empty()
         # None is the signal that _last_update_for_asset() must coerce to get_offset_start().

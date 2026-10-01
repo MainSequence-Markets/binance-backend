@@ -134,8 +134,6 @@ def _aggregate_calendar_coverage(
         statement,
         context=context,
         operation="select",
-        models=[model],
-        access="read",
     )
     row = _operation_first_row(execute_markets_operation(operation, context=context))
     min_date = row.get("min_date")

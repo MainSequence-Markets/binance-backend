@@ -11,10 +11,11 @@ environment variables. The API secret is never a function argument that gets log
 MetaTable, and never placed in ``raw_account_payload``. The public API key is only fingerprinted
 (``sha256[:16]``) for identity.
 
-Runtime: per ADR 0006 the project MetaTables are registered by the SDK migration engine; this module
-only *attaches* the runtime (``msm.start_engine`` via the existing runtime helpers). If the account
-detail tables / Account tables are not migrated yet, attachment raises ``CatalogBootstrapError`` and
-the caller is told to run ``mainsequence migrations upgrade --provider src.migrations:migration head``.
+Runtime: per ADR 0006 the project MetaTables are registered by the ``metatables`` migration engine;
+this module only *attaches* the runtime (``msm.start_engine`` via the existing runtime helpers). If
+the account detail tables / Account tables are not migrated yet, attachment raises
+``CatalogBootstrapError`` and the caller is told to run
+``metatables migrations upgrade --provider src.migrations:migration head``.
 """
 
 from __future__ import annotations
@@ -269,7 +270,9 @@ def _markets_operation_context(runtime: Any) -> Any:
     context = getattr(runtime, "context", None)
     if context is not None:
         return context
-    if callable(getattr(runtime, "scope_table", None)):
+    from msm.repositories.base import MarketsMetaTableHandle, MarketsRepositoryContext
+
+    if isinstance(runtime, (MarketsRepositoryContext, MarketsMetaTableHandle)):
         return runtime
     raise TypeError(
         f"Expected an ms-markets runtime with a repository context, got {type(runtime).__name__}."
@@ -384,7 +387,7 @@ def register_binance_account(
 
     Always: (1) get-or-create the ``Account`` (upsert on ``unique_identifier``) and upsert the
     project detail row; (2) write one timestamped holdings snapshot. Requires the project MetaTables
-    to have been migrated (``mainsequence migrations upgrade --provider src.migrations:migration``).
+    to have been migrated (``metatables migrations upgrade --provider src.migrations:migration``).
     """
 
     # Imports are deferred so this module is importable offline; these touch the SDK/runtime.

@@ -220,7 +220,7 @@ def _read_funding_coverage(
     *,
     start: dt.datetime | None,
 ) -> tuple[tuple[FundingCoverage, ...], tuple[str, ...]]:
-    from mainsequence.meta_tables import TimeIndexTableRef
+    from metatables import TimeIndexTableRef
     from src.funding.storage import BinancePerpetualFundingRateStorage
 
     if not asset_identifiers:
@@ -476,7 +476,7 @@ def preflight_portfolio_configuration(configuration_uid: Any) -> PortfolioPrefli
     except (RuntimeError, ValueError) as exc:
         blockers.append(str(exc))
     if source_assets:
-        from mainsequence.meta_tables import TimeIndexTableRef
+        from metatables import TimeIndexTableRef
 
         bars_ref = TimeIndexTableRef.from_uid(str(bars_meta_table.uid))
         latest_prices = bars_ref.get_last_observation(
@@ -683,7 +683,7 @@ def build_position_aware_portfolio_graph(
         TargetWeightExecutionModel,
     )
 
-    from mainsequence.meta_tables import TimeIndexTableRef
+    from metatables import TimeIndexTableRef
     from src.funding.accounting import (
         build_binance_usdm_funding_cash_flow_model,
         resolve_usdm_perpetual_funding_terms,
@@ -894,7 +894,7 @@ def build_portfolio_graph(
     )
     from msm_portfolios.rebalance_strategy import CalendarEventSignal
 
-    from mainsequence.meta_tables import TimeIndexTableRef
+    from metatables import TimeIndexTableRef
     from src.portfolios.calendar import ensure_crypto_24_7_calendar
 
     configuration = resolved.configuration

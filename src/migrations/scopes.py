@@ -1,6 +1,6 @@
 """Scoped migration providers — generate a revision for a chosen subset of project tables.
 
-`mainsequence migrations revision --provider src.migrations:migration` autogenerates **all** project
+`metatables migrations revision --provider src.migrations:migration` autogenerates **all** project
 tables. This module builds providers scoped to a named subset so a revision creates only the tables we
 want (avoiding DB clutter). Scoped providers reuse the **same** version table + locations as the full
 ``migration`` (``SHARED_PROVIDER_KWARGS``) — only ``metatable_models`` differs — so scoped revisions
@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from mainsequence.meta_tables.migrations import build_metatable_migration_provider
+from metatables.migrations import build_metatable_migration_provider
 
 from .registry import metatable_provider_models
 
@@ -214,9 +214,10 @@ def build_scoped_provider(models: list[type]) -> Any:
     )
 
 
-# Set in-process by the wrapper CLI before invoking the SDK revision: the SDK resolves a provider
-# reference to an AlembicMetaTableMigration **object** (not a factory), so we stash the scoped object
-# here and point ``--provider src.migrations.scopes:active_scoped_provider`` at it.
+# Set in-process by the wrapper CLI before invoking the ``metatables`` revision command: the
+# client resolves a provider reference to an AlembicMetaTableMigration **object** (not a
+# factory), so we stash the scoped object here and point
+# ``--provider src.migrations.scopes:active_scoped_provider`` at it.
 active_scoped_provider: Any = None
 
 

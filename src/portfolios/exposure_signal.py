@@ -14,7 +14,7 @@ from msm_portfolios.data_nodes.constants import ASSET_IDENTIFIER, SIGNAL_UID
 from msm_portfolios.data_nodes.signals.storage import SignalWeightsStorage
 from pydantic import Field, field_validator
 
-from mainsequence.meta_tables import TimeIndexTableRef, TimeIndexTableUpdater
+from metatables import TimeIndexTableRef, TimeIndexTableUpdater
 
 from .exposure import BinancePortfolioExposureMapping
 

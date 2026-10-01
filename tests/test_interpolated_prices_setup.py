@@ -38,7 +38,7 @@ class InterpolatedPricesSetupTests(unittest.TestCase):
                 return_value="source-uid",
             ),
             patch(
-                "mainsequence.client.metatables.TimeIndexMetaTable.get_by_uid",
+                "metatables.TimeIndexMetaTable.get_by_uid",
                 return_value=self.source_meta_table,
             ),
             patch(
@@ -80,7 +80,7 @@ class InterpolatedPricesSetupTests(unittest.TestCase):
             revision_contains_table = stack.enter_context(
                 patch.object(setup, "_revision_contains_table")
             )
-            run_command = stack.enter_context(patch.object(setup, "_run_mainsequence_command"))
+            run_command = stack.enter_context(patch.object(setup, "_run_metatables_command"))
             result = setup.prepare_interpolated_prices_schema(frequency_id="1d")
 
         revision_contains_table.assert_not_called()
@@ -100,7 +100,7 @@ class InterpolatedPricesSetupTests(unittest.TestCase):
             for patcher in patches:
                 stack.enter_context(patcher)
             stack.enter_context(patch.object(setup, "_revision_contains_table", return_value=False))
-            run_command = stack.enter_context(patch.object(setup, "_run_mainsequence_command"))
+            run_command = stack.enter_context(patch.object(setup, "_run_metatables_command"))
             result = setup.prepare_interpolated_prices_schema(
                 frequency_id="1d",
                 revision_message="dynamic prices",
@@ -117,7 +117,7 @@ class InterpolatedPricesSetupTests(unittest.TestCase):
         )
         with ExitStack() as stack:
             entered = [stack.enter_context(patcher) for patcher in patches]
-            run_command = stack.enter_context(patch.object(setup, "_run_mainsequence_command"))
+            run_command = stack.enter_context(patch.object(setup, "_run_metatables_command"))
             result = setup.prepare_interpolated_prices_schema(frequency_id="1d", check_only=True)
 
         entered[4].assert_not_called()
@@ -129,7 +129,7 @@ class InterpolatedPricesSetupTests(unittest.TestCase):
         patches = self._service_patches(dynamic_lookup=[(self.dynamic_storage, None)])
         with ExitStack() as stack:
             entered = [stack.enter_context(patcher) for patcher in patches]
-            run_command = stack.enter_context(patch.object(setup, "_run_mainsequence_command"))
+            run_command = stack.enter_context(patch.object(setup, "_run_metatables_command"))
             with self.assertRaisesRegex(RuntimeError, "not registered"):
                 setup.prepare_interpolated_prices_schema(frequency_id="1d", check_only=True)
 

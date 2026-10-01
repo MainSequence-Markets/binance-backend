@@ -186,7 +186,7 @@ def test_variation_margin_and_funding_are_each_recognized_once(monkeypatch) -> N
         PortfolioEventLedgerStorage,
     )
 
-    from mainsequence.meta_tables import TimeIndexTableRef
+    from metatables import TimeIndexTableRef
     from src.portfolios import execution as execution_module
 
     configuration = SimpleNamespace(

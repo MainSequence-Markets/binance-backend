@@ -434,6 +434,17 @@ class AccountRegistrationServiceTests(unittest.TestCase):
         self.assertEqual(calls["upsert_conflict_columns"], ("account_uid",))
         self.assertEqual(result.account_uid, "account-uid")
 
+    def test_operation_context_accepts_a_repository_context_directly(self) -> None:
+        from msm.repositories.base import MarketsRepositoryContext
+
+        from src.account import services
+
+        context = MarketsRepositoryContext(data_source_uid="00000000-0000-0000-0000-000000000001")
+
+        self.assertIs(services._markets_operation_context(context), context)
+        with self.assertRaises(TypeError):
+            services._markets_operation_context(object())
+
 
 class HoldingsAssetMappingTests(unittest.TestCase):
     """ADR 0007 T5 follow-up: Binance balance -> registered Asset.unique_identifier mapping."""

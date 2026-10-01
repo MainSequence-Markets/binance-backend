@@ -98,13 +98,6 @@ def get_asset_universe_view(universe_uid: uuid.UUID | str) -> dict[str, Any] | N
         statement,
         context=runtime.context,
         operation="select",
-        models=[
-            UniverseSourceTable,
-            AssetCategoryTable,
-            AssetCategoryMembershipTable,
-            AssetUniverseTable,
-        ],
-        access="read",
     )
     rows = operation_result_rows(execute_markets_operation(operation, context=runtime.context))
     if not rows:
@@ -214,15 +207,11 @@ def list_asset_universes(
         statement.order_by(order, AssetUniverseTable.uid.asc()).limit(limit).offset(offset),
         context=runtime.context,
         operation="select",
-        models=models,
-        access="read",
     )
     count_operation = compile_markets_statement(
         count_statement,
         context=runtime.context,
         operation="select",
-        models=models,
-        access="read",
     )
     rows = operation_result_rows(execute_markets_operation(page_operation, context=runtime.context))
     count_rows = operation_result_rows(
@@ -276,8 +265,6 @@ def list_asset_universe_assets(universe_uid: uuid.UUID | str) -> list[dict[str, 
         statement,
         context=runtime.context,
         operation="select",
-        models=models,
-        access="read",
     )
     return [
         {**row, "uid": str(row["uid"])}

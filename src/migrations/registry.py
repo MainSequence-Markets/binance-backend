@@ -1,19 +1,20 @@
-"""Project-owned MetaTable models managed by the SDK Alembic migration provider.
+"""Project-owned MetaTable models managed by the project's Alembic migration provider.
 
 Mirrors the ms-markets ``migrations/registry.py`` pattern: collect the project's MetaTable models and
-let the SDK ``build_metatable_model_registry`` helper keep only the SDK-managed MetaTable contracts and
-dedupe them. The resulting tuple is what ``migrations:migration`` registers.
+let the ``metatables.migrations.build_metatable_model_registry`` helper keep only the managed
+MetaTable contracts and dedupe them. The resulting tuple is what ``src.migrations:migration``
+registers.
 """
 
 from __future__ import annotations
 
 from msm.base import MarketsBase
 
-from mainsequence.meta_tables.migrations import build_metatable_model_registry
+from metatables.migrations import build_metatable_model_registry
 
 
 def _metatable_provider_model_sources() -> list[type[MarketsBase]]:
-    """The project-owned MetaTable models the SDK Alembic provider manages."""
+    """The project-owned MetaTable models the project Alembic provider manages."""
 
     from src.account.binance_account_details import (
         BinanceFuturesAccountDetail,
@@ -56,7 +57,7 @@ METATABLE_PROVIDER_MODELS: tuple[type[MarketsBase], ...] = tuple(
         base=MarketsBase,
     )
 )
-"""Project-owned MetaTable models managed by the SDK Alembic provider."""
+"""Project-owned MetaTable models managed by the project Alembic provider."""
 
 
 def metatable_provider_models() -> list[type[MarketsBase]]:

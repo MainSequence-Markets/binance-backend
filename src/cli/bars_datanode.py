@@ -77,12 +77,12 @@ def _attach_ohlc_runtime(
 ) -> None:
     """Attach the markets runtime for an OHLC bars run before the DataNode is constructed.
 
-    Per ADR 0006, MetaTables are registered by the SDK migration engine, not at runtime. This only
-    *attaches* already-migrated tables: the trade-time bar StorageTable for ``frequency_id`` plus the
-    spot asset/category models the updater's scope resolution queries. The frequency must be one of
-    the migrated, supported frequencies; unsupported frequencies are rejected up front. If the
-    project MetaTables have not been migrated, the SDK raises ``CatalogBootstrapError``, which is
-    re-surfaced here with migrate-first guidance.
+    Per ADR 0006, MetaTables are registered by the ``metatables`` migration engine, not at runtime.
+    This only *attaches* already-migrated tables: the trade-time bar StorageTable for
+    ``frequency_id`` plus the spot asset/category models the updater's scope resolution queries.
+    The frequency must be one of the migrated, supported frequencies; unsupported frequencies are
+    rejected up front. If the project MetaTables have not been migrated, the SDK raises
+    ``CatalogBootstrapError``, which is re-surfaced here with migrate-first guidance.
     """
 
     _load_repo_env()
@@ -114,7 +114,7 @@ def _attach_ohlc_runtime(
     except CatalogBootstrapError as exc:  # type: ignore[misc]
         raise RuntimeError(
             "Binance bar MetaTables are not migrated for this data source. Run "
-            "`mainsequence migrations upgrade --provider src.migrations:migration head` "
+            "`metatables migrations upgrade --provider src.migrations:migration head` "
             "before running bars DataNodes. "
             f"Underlying error: {exc}"
         ) from exc

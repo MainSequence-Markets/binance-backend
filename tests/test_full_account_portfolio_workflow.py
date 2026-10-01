@@ -43,7 +43,7 @@ class FullAccountPortfolioWorkflowTests(unittest.TestCase):
 
         missing = workflow.SetupCommandError(
             returncode=1,
-            command=["python", "-m", "mainsequence"],
+            command=["python", "-m", "metatables.cli.app"],
             output="CommandError: Can't locate revision identified by '0001'",
         )
         ok = subprocess.CompletedProcess(args=["python"], returncode=0, stdout="")
@@ -70,7 +70,7 @@ class FullAccountPortfolioWorkflowTests(unittest.TestCase):
             __table__ = SimpleNamespace(name="physical_table")
 
         with patch(
-            "mainsequence.client.MetaTable.filter_by_body",
+            "metatables.MetaTable.filter_by_body",
             return_value=[SimpleNamespace(uid="table-uid")],
         ) as filter_by_body:
             registered = workflow._registered_project_tables([FakeModel])
@@ -89,7 +89,7 @@ class FullAccountPortfolioWorkflowTests(unittest.TestCase):
         class FakeModel:
             __table__ = SimpleNamespace(name="physical_table")
 
-        with patch("mainsequence.client.MetaTable.filter_by_body", return_value=[]):
+        with patch("metatables.MetaTable.filter_by_body", return_value=[]):
             registered = workflow._registered_project_tables([FakeModel])
 
         self.assertEqual(registered, set())
@@ -102,7 +102,7 @@ class FullAccountPortfolioWorkflowTests(unittest.TestCase):
 
         with (
             patch(
-                "mainsequence.client.MetaTable.filter_by_body",
+                "metatables.MetaTable.filter_by_body",
                 return_value=[
                     SimpleNamespace(uid="table-uid-1"),
                     SimpleNamespace(uid="table-uid-2"),

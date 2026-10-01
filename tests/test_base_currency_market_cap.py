@@ -105,7 +105,7 @@ def test_prepared_plan_stays_outside_updater_configuration_hash(monkeypatch) -> 
     )
 
     monkeypatch.setattr(
-        "mainsequence.meta_tables.time_index_table_updates.updaters.ensure_registered_output_table",
+        "metatables.updaters.updaters.ensure_registered_output_table",
         lambda value, *, context: value,
     )
     monkeypatch.setattr(
