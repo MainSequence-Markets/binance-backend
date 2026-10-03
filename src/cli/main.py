@@ -364,13 +364,15 @@ def build_parser() -> argparse.ArgumentParser:
     portfolio_subparsers = portfolio_parser.add_subparsers(dest="portfolio_command", required=True)
     configure_portfolio_resource_commands(portfolio_subparsers)
 
+    prepare_prices_help = (
+        "Create, migrate, and verify the dynamic ms-markets portfolio price storage in the "
+        "local MetaTables runtime. Hosted environments are migrated by the deployment "
+        "workflow's migration Job."
+    )
     portfolio_prepare_prices_parser = portfolio_subparsers.add_parser(
         "prepare-interpolated-prices",
-        help=(
-            "Create, migrate, and verify the dynamic ms-markets portfolio price storage in the "
-            "local MetaTables runtime. Hosted environments are migrated by the deployment "
-            "workflow's migration Job."
-        ),
+        help=prepare_prices_help,
+        description=prepare_prices_help,
     )
     portfolio_prepare_prices_parser.add_argument(
         "--frequency-id",

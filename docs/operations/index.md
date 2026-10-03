@@ -53,10 +53,11 @@ bars Job in `binance-bars-update.yaml` stays outside this graph and keeps deploy
 
 Rules:
 
-- Develop locally: author the revision and apply it to the local runtime (`metatables serve --local`,
-  then `metatables --local migrations upgrade --provider src.migrations:migration`). The local
-  runtime must already contain the ms-markets tables the project tables reference; this repository
-  does not migrate them.
+- Develop locally: author the revision and apply it to the local runtime. Enable local development
+  once with `metatables init --local`, start the local API with `metatables serve --local`, then run
+  `metatables --local migrations upgrade --provider src.migrations:migration`. The local runtime must
+  already contain the ms-markets tables the project tables reference; this repository does not
+  migrate them.
 - Commit the revision with the code that needs it, and keep it usable by the release still serving:
   add first, drop or rename in a later release.
 - Never run `metatables migrations upgrade` or `downgrade` against a hosted runtime, and never
