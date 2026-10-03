@@ -16,9 +16,9 @@ from src.portfolios.market_cap_series import BinanceMarketCap, BinanceMarketCapS
 
 
 def test_runtime_dependency_versions_are_sdk9_targets() -> None:
-    assert Version("9.0.2") <= Version(version("mainsequence")) < Version("10")
-    assert Version("0.1.6") <= Version(version("mainsequence-metatable")) < Version("0.2")
-    assert Version("2") <= Version(version("ms-markets")) < Version("3")
+    assert Version("9.0.5") <= Version(version("mainsequence")) < Version("10")
+    assert Version("0.1.14") <= Version(version("mainsequence-metatable")) < Version("0.2")
+    assert Version("2.1.1") <= Version(version("ms-markets")) < Version("3")
 
 
 def test_fixed_identity_nodes_use_sdk8_output_table_hook() -> None:
