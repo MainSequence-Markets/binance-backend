@@ -131,9 +131,10 @@ def dynamic_storage_from_env() -> type[Any]:
         raise RuntimeError(
             "Dynamic portfolio interpolation migration provider requires "
             f"{DYNAMIC_SOURCE_TIME_INDEX_META_TABLE_UID_ENV} and "
-            f"{DYNAMIC_SOURCE_CADENCE_ENV}. Run "
-            "`binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d`, or "
-            "run the full account portfolio example without --skip-setup."
+            f"{DYNAMIC_SOURCE_CADENCE_ENV}, the source bars MetaTable UID and cadence. "
+            "`binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d` sets "
+            "them for the local runtime, and the deployment migration Job "
+            "(src/jobs/migrate_binance_connectors.py) sets them for hosted environments."
         )
 
     return configured_binance_interpolated_prices_storage(
@@ -204,9 +205,10 @@ def assert_interpolated_prices_storage_registered(
     if meta_table is None:
         raise RuntimeError(
             "Configured interpolated price storage is missing: "
-            f"{storage_table.__table__.name}. Run "
-            "`binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d` "
-            "before running the portfolio workflow."
+            f"{storage_table.__table__.name}. In local development, run "
+            "`binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d`; "
+            "hosted environments are migrated by the deployment workflow's migration Job once a "
+            "committed revision creates the table."
         )
 
     bind = getattr(storage_table, "_bind_meta_table", None)

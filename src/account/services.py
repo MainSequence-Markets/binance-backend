@@ -13,9 +13,11 @@ MetaTable, and never placed in ``raw_account_payload``. The public API key is on
 
 Runtime: per ADR 0006 the project MetaTables are registered by the ``metatables`` migration engine;
 this module only *attaches* the runtime (``msm.start_engine`` via the existing runtime helpers). If
-the account detail tables / Account tables are not migrated yet, attachment raises
-``CatalogBootstrapError`` and the caller is told to run
-``metatables migrations upgrade --provider src.migrations:migration head``.
+the account detail tables or the ms-markets Account tables are not migrated yet, attachment raises
+``CatalogBootstrapError``. Local development migrates the project tables with
+``metatables --local migrations upgrade --provider src.migrations:migration``; hosted environments
+are migrated by the deployment workflow's migration Job, and the ms-markets tables by the ms-markets
+deployment.
 """
 
 from __future__ import annotations
@@ -387,7 +389,9 @@ def register_binance_account(
 
     Always: (1) get-or-create the ``Account`` (upsert on ``unique_identifier``) and upsert the
     project detail row; (2) write one timestamped holdings snapshot. Requires the project MetaTables
-    to have been migrated (``metatables migrations upgrade --provider src.migrations:migration``).
+    to have been migrated: locally with
+    ``metatables --local migrations upgrade --provider src.migrations:migration``, in hosted
+    environments by the deployment workflow's migration Job.
     """
 
     # Imports are deferred so this module is importable offline; these touch the SDK/runtime.

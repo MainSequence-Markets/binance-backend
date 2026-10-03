@@ -7,7 +7,9 @@ Built on the ``metatables.migrations`` builders of the ``mainsequence-metatable`
 per-namespace version-location logic (the client derives the per-namespace version directory from
 ``migration_namespace``). The project only supplies its own parameters: the ``binance_connectors``
 table app (``PROJECT_TABLE_APP``), the ``src.``-prefixed script/version locations, and its model
-scope. Run it with ``metatables migrations <command> --provider src.migrations:migration``.
+scope. Local development runs it with
+``metatables --local migrations upgrade --provider src.migrations:migration``; hosted environments
+are migrated by the deployment workflow's migration Job (``src/jobs/migrate_binance_connectors.py``).
 """
 
 from __future__ import annotations

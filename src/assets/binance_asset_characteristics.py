@@ -366,11 +366,10 @@ def ensure_binance_asset_characteristics_context(
         )
     if BinanceAssetCharacteristicsTable.get_meta_table_uid() in (None, ""):
         raise RuntimeError(
-            "BinanceAssetCharacteristics MetaTable is not registered/attached — migrate the project "
-            "tables first, e.g.\n"
-            "  binance-connectors migrations revision --table BinanceAssetCharacteristics "
-            '--name "asset characteristics"\n'
-            "  metatables migrations upgrade head --provider src.migrations:migration"
+            "BinanceAssetCharacteristics MetaTable is not registered/attached. In local "
+            "development, run `metatables --local migrations upgrade --provider "
+            "src.migrations:migration`; hosted environments are migrated by the deployment "
+            "workflow's migration Job."
         )
     return context
 

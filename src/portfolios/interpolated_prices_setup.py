@@ -1,4 +1,16 @@
-"""Prepare the dynamic ``InterpolatedPrices`` storage used by Binance portfolios."""
+"""Prepare the dynamic ``InterpolatedPrices`` storage used by Binance portfolios.
+
+The storage table's name derives from the source bars ``TimeIndexMetaTable`` UID and cadence, so
+each environment has its own table. Two paths create and register it:
+
+- Local development: :func:`prepare_interpolated_prices_schema` selects this project's running
+  local MetaTables API (``metatables serve --local``), generates the revision when none creates the
+  table, and applies it with ``metatables --local migrations``.
+- Hosted environments: the deployment workflow's migration Job
+  (``src/jobs/migrate_binance_connectors.py``) applies the dynamic provider configured by
+  :func:`plan_deployment_interpolated_prices_migration`, once a committed revision creates the
+  environment's table. Nobody migrates a hosted runtime by hand.
+"""
 
 from __future__ import annotations
 
@@ -127,6 +139,23 @@ def _run_metatables_command(
     return result
 
 
+def _select_local_runtime(emit: EmitFn | None) -> str:
+    """Point this process at the project's running local MetaTables API, in Local mode."""
+
+    from metatables import configure_local_client, get_runtime_status
+
+    url = configure_local_client(_PROJECT_ROOT)
+    if get_runtime_status().get("local_mode") is not True:
+        raise RuntimeError(
+            f"The MetaTables API at {url} is not running in Local mode. Select Local in its "
+            "Settings, or restart `metatables serve --local`, before preparing storage. Hosted "
+            "environments are migrated by the deployment workflow's migration Job."
+        )
+    if emit is not None:
+        emit(f"Local MetaTables runtime: {url}")
+    return url
+
+
 def _revision_message(
     *,
     requested_message: str | None,
@@ -145,7 +174,18 @@ def prepare_interpolated_prices_schema(
     check_only: bool = False,
     emit: EmitFn | None = None,
 ) -> InterpolatedPricesPreparationResult:
-    """Attach the bars source, optionally migrate dynamic storage, and verify registration."""
+    """Attach the bars source, optionally migrate dynamic storage, and verify registration.
+
+    Preparation writes only to the local MetaTables runtime: before any catalog call it selects
+    this project's running local API (``metatables serve --local``) and requires Local mode, then
+    generates the revision when none creates the table and applies it with
+    ``metatables --local migrations``. Hosted environments are migrated by the deployment
+    workflow's migration Job. ``check_only`` verifies registration in the environment this process
+    selects, without writes or migrations.
+    """
+
+    if not check_only:
+        _select_local_runtime(emit)
 
     from metatables import TimeIndexMetaTable
 
@@ -207,7 +247,9 @@ def prepare_interpolated_prices_schema(
         if existing is None:
             raise RuntimeError(
                 "Configured InterpolatedPrices storage is not registered: "
-                f"{storage_table_name}. Run the command again without --check-only."
+                f"{storage_table_name}. In local development, run the command again without "
+                "--check-only; hosted environments are migrated by the deployment workflow's "
+                "migration Job once a committed revision creates the table."
             )
         return InterpolatedPricesPreparationResult(
             source_table_name=source_table_name,
@@ -222,6 +264,7 @@ def prepare_interpolated_prices_schema(
     if existing is None and not _revision_contains_table(storage_table_name):
         _run_metatables_command(
             [
+                "--local",
                 "migrations",
                 "revision",
                 "--provider",
@@ -240,6 +283,7 @@ def prepare_interpolated_prices_schema(
 
     _run_metatables_command(
         [
+            "--local",
             "migrations",
             "upgrade",
             "--provider",

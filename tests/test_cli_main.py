@@ -291,6 +291,46 @@ class CliMainTests(unittest.TestCase):
             emit=print,
         )
 
+    def test_migrations_revision_local_selects_the_local_api_before_autogenerating(
+        self,
+    ) -> None:
+        order: list[object] = []
+        with (
+            patch(
+                "metatables.configure_local_client",
+                side_effect=lambda: order.append("local"),
+            ),
+            patch(
+                "metatables.cli.migrations.revision",
+                side_effect=lambda **kwargs: order.append(("revision", kwargs["provider"])),
+            ),
+            patch("src.migrations.scopes.build_scoped_provider", return_value=object()),
+            patch("src.migrations.scopes.active_scoped_provider", None),
+            patch("builtins.print"),
+        ):
+            exit_code = main(
+                ["migrations", "revision", "--scope", "assets", "--name", "assets", "--local"]
+            )
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            order, ["local", ("revision", "src.migrations.scopes:active_scoped_provider")]
+        )
+
+    def test_migrations_revision_without_local_keeps_the_selected_environment(self) -> None:
+        with (
+            patch("metatables.configure_local_client") as configure,
+            patch("metatables.cli.migrations.revision") as revision,
+            patch("src.migrations.scopes.build_scoped_provider", return_value=object()),
+            patch("src.migrations.scopes.active_scoped_provider", None),
+            patch("builtins.print"),
+        ):
+            exit_code = main(["migrations", "revision", "--scope", "assets", "--name", "assets"])
+
+        self.assertEqual(exit_code, 0)
+        configure.assert_not_called()
+        revision.assert_called_once()
+
     def test_register_asset_entry_prepends_subcommand(self) -> None:
         with patch("src.cli.register_asset_entry.cli_main") as cli_main_mock:
             exit_code = register_asset_entry_main(["--asset-class", "spot", "--symbol", "BTC/USDT"])

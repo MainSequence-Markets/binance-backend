@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-import os
-import subprocess
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -10,59 +9,6 @@ from examples import full_account_portfolio_workflow as workflow
 
 
 class FullAccountPortfolioWorkflowTests(unittest.TestCase):
-    def test_command_env_does_not_inject_example_namespace(self) -> None:
-        with patch.dict(os.environ, {workflow.EXAMPLE_NAMESPACE_ENV: ""}, clear=False):
-            os.environ.pop(workflow.EXAMPLE_NAMESPACE_ENV, None)
-            env = workflow._command_env()
-
-        self.assertNotIn(workflow.EXAMPLE_NAMESPACE_ENV, env)
-
-    def test_run_command_failure_includes_captured_output(self) -> None:
-        completed = subprocess.CompletedProcess(
-            args=["python", "-m", "example"],
-            returncode=1,
-            stdout="backend failure details",
-        )
-
-        with (
-            patch("subprocess.run", return_value=completed),
-            patch.object(workflow, "_print_kv"),
-            self.assertRaisesRegex(RuntimeError, "backend failure details") as caught,
-        ):
-            workflow._run_command(["-m", "example"])
-
-        message = str(caught.exception)
-        self.assertIn("Exit code: 1", message)
-        self.assertIn("Command:", message)
-
-    def test_ensure_local_project_alembic_revision_chain_creates_missing_baseline(
-        self,
-    ) -> None:
-        class FakeModel:
-            __metatable_identifier__ = "binance-connectors.FakeTable"
-
-        missing = workflow.SetupCommandError(
-            returncode=1,
-            command=["python", "-m", "metatables.cli.app"],
-            output="CommandError: Can't locate revision identified by '0001'",
-        )
-        ok = subprocess.CompletedProcess(args=["python"], returncode=0, stdout="")
-
-        with (
-            patch.object(
-                workflow,
-                "_run_command",
-                side_effect=[missing, ok, ok],
-            ) as run_command,
-            patch.object(workflow, "_print_kv"),
-        ):
-            workflow._ensure_local_project_alembic_revision_chain([FakeModel])
-
-        revision_args = run_command.call_args_list[1].args[0]
-        self.assertIn("--rev-id", revision_args)
-        self.assertIn("0001", revision_args)
-        self.assertIn("--no-autogenerate", revision_args)
-
     def test_registered_project_tables_resolves_by_physical_name(
         self,
     ) -> None:
@@ -112,52 +58,47 @@ class FullAccountPortfolioWorkflowTests(unittest.TestCase):
         ):
             workflow._registered_project_tables([FakeModel])
 
-    def test_ensure_project_revision_exists_does_not_check_tables_when_named_revision_exists(
-        self,
-    ) -> None:
+    def test_missing_project_tables_point_to_local_and_deployment_migrations(self) -> None:
         class FakeModel:
-            __metatable_identifier__ = "binance-connectors.FakeTable"
+            __table__ = SimpleNamespace(name="physical_table")
 
         with (
-            patch.object(workflow, "_revision_message_exists", return_value=True),
-            patch.object(workflow, "_run_command") as run_command,
-            patch.object(workflow, "_print_kv"),
+            patch("metatables.MetaTable.filter_by_body", return_value=[]),
+            self.assertRaises(RuntimeError) as caught,
         ):
-            workflow._ensure_project_revision_exists(
-                models=[FakeModel],
-                revision_message="exact example revision",
-            )
+            workflow._assert_project_tables_registered([FakeModel])
 
-        run_command.assert_not_called()
+        message = str(caught.exception)
+        self.assertIn("physical_table", message)
+        self.assertIn(
+            "metatables --local migrations upgrade --provider src.migrations:migration", message
+        )
+        self.assertIn("deployment workflow's migration Job", message)
 
-    def test_ensure_project_revision_exists_creates_exact_named_revision_when_absent(
-        self,
-    ) -> None:
-        class FakeModel:
-            __metatable_identifier__ = "binance-connectors.FakeTable"
-
+    def test_verify_example_schema_checks_registration_without_migrating(self) -> None:
         with (
-            patch.object(workflow, "_revision_message_exists", return_value=False),
-            patch.object(workflow, "_run_command") as run_command,
+            patch.object(workflow, "_assert_project_tables_registered") as assert_registered,
+            patch.object(workflow, "_print_section"),
             patch.object(workflow, "_print_kv"),
         ):
-            workflow._ensure_project_revision_exists(
-                models=[FakeModel],
-                revision_message="exact example revision",
-            )
+            workflow.verify_example_schema(frequency_id="1d")
 
-        revision_args = run_command.call_args.args[0]
-        self.assertIn("--name", revision_args)
-        self.assertIn("exact example revision", revision_args)
-        self.assertIn("binance-connectors.FakeTable", revision_args)
+        models = assert_registered.call_args.args[0]
+        self.assertEqual(
+            [workflow._model_table_name(model) for model in models],
+            [
+                "binance_connectors__acct_spot",
+                "binance_connectors__asset_char",
+                "binance_connectors__mktcap_1d",
+                "binance_connectors__barstrd_1d",
+            ],
+        )
 
-    def test_prepare_interpolated_prices_delegates_to_shared_service(self) -> None:
+    def test_verify_interpolated_prices_uses_check_only_service(self) -> None:
         result = SimpleNamespace(
             source_table_name="source_physical_table",
             source_table_uid="source-uid",
             source_cadence="1d",
-            source_cadence_repaired=False,
-            revision_created=False,
             interpolated_table_name="dynamic_physical_table",
             interpolated_table_uid="dynamic-uid",
         )
@@ -169,16 +110,16 @@ class FullAccountPortfolioWorkflowTests(unittest.TestCase):
             patch.object(workflow, "_print_section"),
             patch.object(workflow, "_print_kv"),
         ):
-            workflow._prepare_interpolated_prices_schema(
-                frequency_id="1d",
-                revision_message="example setup",
-            )
+            workflow._verify_interpolated_prices_schema(frequency_id="1d")
 
-        prepare.assert_called_once_with(
-            frequency_id="1d",
-            revision_message="example setup",
-            emit=print,
-        )
+        prepare.assert_called_once_with(frequency_id="1d", check_only=True, emit=print)
+
+    def test_example_never_runs_migration_commands(self) -> None:
+        source = Path(workflow.__file__).read_text()
+
+        self.assertNotIn("subprocess", source)
+        self.assertNotIn('"upgrade"', source)
+        self.assertNotIn('"revision"', source)
 
 
 if __name__ == "__main__":

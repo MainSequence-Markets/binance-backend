@@ -366,7 +366,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     portfolio_prepare_prices_parser = portfolio_subparsers.add_parser(
         "prepare-interpolated-prices",
-        help="Create, migrate, and verify the dynamic ms-markets portfolio price storage.",
+        help=(
+            "Create, migrate, and verify the dynamic ms-markets portfolio price storage in the "
+            "local MetaTables runtime. Hosted environments are migrated by the deployment "
+            "workflow's migration Job."
+        ),
     )
     portfolio_prepare_prices_parser.add_argument(
         "--frequency-id",
@@ -381,7 +385,10 @@ def build_parser() -> argparse.ArgumentParser:
     portfolio_prepare_prices_parser.add_argument(
         "--check-only",
         action="store_true",
-        help="Verify source and dynamic storage registration without writes or migrations.",
+        help=(
+            "Verify source and dynamic storage registration in the selected environment without "
+            "writes or migrations."
+        ),
     )
     portfolio_prepare_prices_parser.set_defaults(handler=_run_prepare_interpolated_prices)
 
@@ -498,6 +505,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-autogenerate",
         action="store_true",
         help="Create an empty revision instead of autogenerating from the scoped tables.",
+    )
+    migrations_revision_parser.add_argument(
+        "--local",
+        action="store_true",
+        help=(
+            "Autogenerate against this project's running local MetaTables API "
+            "(`metatables serve --local`) instead of the selected environment."
+        ),
     )
     migrations_revision_parser.set_defaults(handler=_run_migrations_revision)
 
@@ -680,6 +695,11 @@ def _run_migrations_revision(args: argparse.Namespace) -> int:
         models = scopes.resolve_scope(selection)
     except ValueError as exc:
         raise CliError(str(exc), exit_code=2) from exc
+
+    if args.local:
+        from metatables import configure_local_client
+
+        configure_local_client()
 
     # `metatables migrations revision` resolves a provider reference to an object (not a factory),
     # so stash the scoped provider in this same process and point --provider at it.

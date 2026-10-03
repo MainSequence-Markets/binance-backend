@@ -15,3 +15,6 @@ __pycache__/
 
 # Generated MkDocs output.
 site/
+
+# Private MetaTables launcher connection
+/.local/
