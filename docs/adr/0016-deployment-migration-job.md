@@ -7,21 +7,31 @@ Date: 2026-10-03
 
 ## Context
 
-`mainsequence-metatable` 0.1.14 recommends one workflow for application migrations: author and apply
-a revision on the local SQLite runtime, commit it with the code that needs it, and let a migration Job
-in the application's own deployment workflow apply it to the hosted runtime from the candidate image,
-before anything that reads or writes the tables rolls out. Nobody runs `metatables migrations
-upgrade` or `downgrade` against a hosted runtime from a developer or agent session, and nothing
-migrates at application startup.
+Since 0.1.14, `mainsequence-metatable` recommends one workflow for application migrations: author
+and apply a revision on the local SQLite runtime, commit it with the code that needs it, and let a
+migration Job in the application's own deployment workflow apply it to the hosted runtime from the
+candidate image, before anything that reads or writes the tables rolls out. Nobody runs `metatables
+migrations upgrade` or `downgrade` against a hosted runtime from a developer or agent session, and
+nothing migrates at application startup.
+
+`mainsequence-metatable` 0.1.17 registers tables whose foreign keys use `CASCADE`, `SET NULL` or
+`SET DEFAULT`; earlier releases fail finalization with `cascading_foreign_key_unsupported`. It
+records each table's cascade targets (system migration `0010_cascade_targets`) and adds the
+`MetaTable.get_impact(action=...)` pre-flight. 0.1.18 makes write on a table depend only on that
+table's own grants: a foreign key's action belongs to the referencing table, so whoever deletes a
+referenced row needs no access to the referencing tables, and the pre-flight reports cascade effects
+as information, never as blockers (MetaTables ADR api/0007, amended 2026-10-03, and ADR api/0016).
 
 Workflow API 2.3.0 supports that Job: `execution.steps` orders `prepare_image`, `run_job` and
 `deploy` steps, and the product kinds (`fastapi`, `job`, ...) replace the generic
 `resource_release`. The backend identifies a release by workflow file path, resource key and release
 kind, so converting a `resource_release` declaration to its `release_kind` in the same file under the
 same key keeps the same release. `ms-markets` 2.1.1 withdrew its rule that consumers apply
-`msm_migrations:migration`; only the ms-markets deployment migrates the ms-markets schema. Since
-`mainsequence` 9.0.5, `mainsequence code-repository sync` only refreshes local dependency files;
-publishing is a plain `git push` and the workflow files decide what deploys.
+`msm_migrations:migration`; only the ms-markets deployment migrates the ms-markets schema.
+`ms-markets` 2.2.2 requires `mainsequence-metatable>=0.1.17`, and its `PortfolioEventLedgerTS`
+declares an explicit storage layout, so its schema applies to a new runtime. Since `mainsequence`
+9.0.5, `mainsequence code-repository sync` only refreshes local dependency files; publishing is a
+plain `git push` and the workflow files decide what deploys.
 
 This repository still migrated hosted runtimes by hand. Docs and error messages told people to run
 `metatables migrations upgrade --provider src.migrations:migration head`, and two code paths ran
@@ -42,8 +52,8 @@ they reserve and finalize:
 
 ## Decision
 
-1. Require `mainsequence>=9.0.5,<10`, `mainsequence-metatable>=0.1.14,<0.2` and
-   `ms-markets[portfolios]>=2.1.1,<3`.
+1. Require `mainsequence>=9.0.5,<10`, `mainsequence-metatable>=0.1.18,<0.2` and
+   `ms-markets[portfolios]>=2.2.2,<3`.
 2. `src/jobs/migrate_binance_connectors.py` is the migration Job. It calls
    `metatables.upgrade_application` and prints one line per provider, in this order:
    1. `src.migrations:migration`, which applies every revision of the shared history, including
@@ -72,6 +82,15 @@ they reserve and finalize:
 5. Revisions stay backward compatible and keep their IDs. Revisions 0008 and 0016 branch on
    `op.get_bind().dialect.name` where SQLite needs different statements; their PostgreSQL paths are
    unchanged.
+6. Foreign keys keep the actions that revisions 0001 to 0016 and the models declare, including the
+   keys into ms-markets tables. Five of them cascade or set null:
+   - `acct_spot.account_uid` and `acct_usdm.account_uid` to `ms_markets__account`, and
+     `asset_char.asset_uid` to `ms_markets__asset`: `ON DELETE CASCADE`;
+   - `market_cap_portfolio_configuration.portfolio_uid` to `ms_markets__portfolio`:
+     `ON DELETE SET NULL`;
+   - `derived_universe_mapping.derived_universe_uid` to `derived_universe`: `ON DELETE CASCADE`.
+
+   No revision replaces them. `delete_derived_universe` relies on the mapping cascade.
 
 ## Consequences
 
@@ -83,28 +102,43 @@ they reserve and finalize:
 - The local runtime must contain the ms-markets tables that the project tables reference: SQLite
   batch operations reflect foreign-key targets, and finalization resolves them in the catalog. This
   repository does not migrate them.
-- MetaTables refuses to register tables that have cascading foreign keys wherever it enforces table
-  access (`cascading_foreign_key_unsupported`, MetaTables ADR api/0007, present since 0.1.0). This
-  schema declares five: `acct_spot` and `acct_usdm` to `ms_markets__account` and `asset_char` to
-  `ms_markets__asset` (`ON DELETE CASCADE`), `market_cap_portfolio_configuration` to
-  `ms_markets__portfolio` (`ON DELETE SET NULL`), and `derived_universe_mapping` to
-  `derived_universe` (`ON DELETE CASCADE`). The local runtime rejects finalization of
-  `src.migrations:migration` for that reason, and a hosted runtime that enforces table access will
-  fail the migration Job the same way, which blocks the API rollout until a new revision replaces
-  those foreign keys or MetaTables changes the rule.
+- Deleting an ms-markets Account or Asset deletes the Binance account detail or asset
+  characteristics rows that reference it, deleting an ms-markets Portfolio clears `portfolio_uid` on
+  the market-cap portfolio configuration, and deleting a Derived Universe deletes its mappings. The
+  referencing table's own key authorizes these effects, so the caller needs no access to this
+  repository's tables, and this repository's tables never change who may write the ms-markets ones.
+  `MetaTable.get_impact(action="delete_rows")` lists the effects before a delete. On the local SQLite
+  runtime, MetaTables also checks the cascade's own reads and writes, so a local delete of a
+  referenced row needs access to the referencing tables (MetaTables ADR api/0007).
+- The hosted MetaTables API must run 0.1.18 or later. Before 0.1.17 it rejects these keys at
+  finalization (`cascading_foreign_key_unsupported`), which fails the migration Job and stops the API
+  rollout; 0.1.17 registers them but keeps write on a referenced table only for callers who can
+  write every table its cascades modify.
 
 ## Verification
 
-- On the MetaTables 0.1.14 local SQLite runtime (isolated storage directory), the Alembic history
-  applies from empty to `0016`, `0016` downgrades to `0015` and upgrades again, and
-  `metatables --local migrations current` reports `0016 (head)` for `src.migrations:migration` and
-  for the dynamic provider. `src.migrations.scopes:active_scoped_provider` does not load outside the
-  revision wrapper (`got NoneType`). Finalization returns `400 cascading_foreign_key_unsupported`.
-  The ms-markets foreign-key target tables were created directly in that SQLite file for the run,
-  because the `ms-markets` 2.1.1 provider does not apply to the local runtime (`422`, secondary
-  index name).
+- On the MetaTables 0.1.18 local SQLite runtime (isolated storage directory, system migrations
+  through `0010_cascade_targets`), with the ms-markets 2.2.2 tables present and registered in that
+  runtime, `metatables --local migrations upgrade --provider src.migrations:migration head` applies
+  the history from empty to `0016` and finalizes all 16 project tables, including the five whose
+  keys cascade or set null: 16 active, 0 reserved, 0 failed. `0016` downgrades to `0015` and
+  upgrades again, and `metatables --local migrations current` reports `0016 (head)`.
+- In that runtime the catalog records the cascade targets of `ms_markets__account` (`acct_spot`,
+  `acct_usdm`), `ms_markets__asset` (`asset_char`), `ms_markets__portfolio`
+  (`market_cap_portfolio_configuration`, set null) and `derived_universe`
+  (`derived_universe_mapping`); all four stay writable. `get_impact(action="delete_rows")` on each is
+  allowed with no blockers and lists those effects.
+- The migration Job, run against that runtime through `metatables.configure_local_client()`, prints
+  `src.migrations:migration: 0016 (already current)` and skips the dynamic provider, because no
+  committed revision creates this runtime's `InterpolatedPrices` table. With an uncommitted revision
+  for that table, `metatables --local migrations upgrade --provider
+  src.portfolios.interpolated_prices_migration:migration head` finalizes it and the Job reports both
+  providers `already current`; that revision was then downgraded and removed.
+  `src.migrations.scopes:active_scoped_provider` does not load outside the revision wrapper
+  (`got NoneType`).
 - The workflow file passes the backend's `validate_execution` and its 2.3.0 resource field sets,
   run offline.
 - The offline test suite covers the Job order and skip output, the deployment plan, the workflow
   graph, and the local-only preparation.
-- Not verified here: the hosted Job run, the deployment, and the branch `validate-workflow` endpoint.
+- Not verified here: the hosted Job run, the deployment, the branch `validate-workflow` endpoint, the
+  hosted MetaTables API version, and the keys on PostgreSQL.

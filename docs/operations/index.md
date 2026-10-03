@@ -51,6 +51,12 @@ A failed migration stops the rollout and the previous release keeps serving. The
 this repository's providers: the ms-markets schema is migrated by the ms-markets deployment. The
 bars Job in `binance-bars-update.yaml` stays outside this graph and keeps deploying on its own.
 
+Five project foreign keys cascade or set null, four of them into ms-markets tables: deleting an
+ms-markets Account or Asset deletes its Binance rows, deleting a Portfolio clears the portfolio
+configuration's `portfolio_uid`, and deleting a Derived Universe deletes its mappings. The hosted
+MetaTables API must run 0.1.18 or later: earlier releases reject these keys or narrow write on the
+tables they reference ([ADR 0016](../adr/0016-deployment-migration-job.md#consequences)).
+
 Rules:
 
 - Develop locally: author the revision and apply it to the local runtime. Enable local development
@@ -187,10 +193,6 @@ To refresh the market-cap state artifact from Binance before registration:
 
 ## Known Gaps
 
-- MetaTables refuses to register tables with cascading foreign keys where it enforces table access
-  (`cascading_foreign_key_unsupported`). Five project foreign keys cascade, so finalizing
-  `src.migrations:migration` fails on the local runtime and will fail the deployment migration Job
-  on such a hosted runtime; see [ADR 0016](../adr/0016-deployment-migration-job.md#consequences).
 - The commit-triggered bars job is declared in `.mainsequence/workflows/binance-bars-update.yaml`;
   schedules and per-run arguments remain deployment configuration.
 - Dashboard release operations are not active yet because the repository only contains the scaffold app.
