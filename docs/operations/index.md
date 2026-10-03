@@ -15,9 +15,52 @@ uv sync
 The repository root now includes a commit-safe `.env.example`. Fill the local `.env` only with the optional raw-file mirror or runtime overrides needed for your environment. MainSequence credentials are not kept in `.env`: `mainsequence login` stores the session in the operating system credential store, `mainsequence refresh-token` renews it, and `mainsequence refresh-token` also removes credential entries (such as `MAINSEQUENCE_ACCESS_TOKEN`) that an older setup left in `.env`. Native MinIO/S3 raw-file mirror support is part of the core package, so the standard `uv sync` install is sufficient.
 
 MetaTables come from the `mainsequence-metatable` client (imported as `metatables`; see
-[ADR 0015](../adr/0015-mainsequence-9-and-metatables-client.md)). Apply project migrations with
-`metatables migrations upgrade --provider src.migrations:migration head`; see the
-[CLI reference](cli.md#migrations).
+[ADR 0015](../adr/0015-mainsequence-9-and-metatables-client.md)). Local development applies project
+migrations to the local runtime with
+`metatables --local migrations upgrade --provider src.migrations:migration`; hosted environments are
+migrated by the deployment workflow's migration Job. See
+[Deployment and migrations](#deployment-and-migrations) and the [CLI reference](cli.md#migrations).
+
+## Deployment And Migrations
+
+`git push` publishes a branch, and the workflow files under `.mainsequence/workflows/` decide what
+deploys. `mainsequence code-repository sync` (SDK 9.0.5) only refreshes the local dependency files
+(`uv lock`, `uv sync`, `uv export --locked --no-dev --no-hashes`); it does not bump, tag, commit or
+push.
+
+`.mainsequence/workflows/binance-connectors-api.yaml` (workflow API 2.3.0) deploys the FastAPI
+application behind a migration Job ([ADR 0016](../adr/0016-deployment-migration-job.md)):
+
+```text
+image       prepare_image  binance-connectors-api
+migrate     run_job        migrate-binance-connectors   image_from: image, needs: [image]
+deploy_api  deploy         binance-connectors-api       image_from: image, needs: [migrate]
+```
+
+The `migrate-binance-connectors` Job runs `src/jobs/migrate_binance_connectors.py` from the
+candidate image and applies, in order:
+
+1. `src.migrations:migration`: the project's Alembic history, every revision included, and the
+   project table registrations.
+2. `src.portfolios.interpolated_prices_migration:migration`: the dynamic `InterpolatedPrices`
+   storage of the 1d trade-time bars source, configured from the environment's catalog. It is
+   skipped when no committed revision creates that environment's table; the Job prints the table
+   name and the provider variables to author that revision locally.
+
+A failed migration stops the rollout and the previous release keeps serving. The Job applies only
+this repository's providers: the ms-markets schema is migrated by the ms-markets deployment. The
+bars Job in `binance-bars-update.yaml` stays outside this graph and keeps deploying on its own.
+
+Rules:
+
+- Develop locally: author the revision and apply it to the local runtime (`metatables serve --local`,
+  then `metatables --local migrations upgrade --provider src.migrations:migration`). The local
+  runtime must already contain the ms-markets tables the project tables reference; this repository
+  does not migrate them.
+- Commit the revision with the code that needs it, and keep it usable by the release still serving:
+  add first, drop or rename in a later release.
+- Never run `metatables migrations upgrade` or `downgrade` against a hosted runtime, and never
+  migrate at application startup.
 
 ## Before Any Live Validation
 
@@ -45,7 +88,8 @@ than embedding one asset universe in the manifest. For example, pass `ohlc --fre
 of the ticker and asset-class scope.
 
 The manifest intentionally does not create a schedule. Add a platform schedule only after its target
-output tables have been migrated and a manual run succeeds in the intended environment.
+output tables have been migrated (by the API workflow's migration Job in hosted environments) and a
+manual run succeeds in the intended environment.
 
 ## macOS SSL Notes
 
@@ -142,6 +186,10 @@ To refresh the market-cap state artifact from Binance before registration:
 
 ## Known Gaps
 
+- MetaTables refuses to register tables with cascading foreign keys where it enforces table access
+  (`cascading_foreign_key_unsupported`). Five project foreign keys cascade, so finalizing
+  `src.migrations:migration` fails on the local runtime and will fail the deployment migration Job
+  on such a hosted runtime; see [ADR 0016](../adr/0016-deployment-migration-job.md#consequences).
 - The commit-triggered bars job is declared in `.mainsequence/workflows/binance-bars-update.yaml`;
   schedules and per-run arguments remain deployment configuration.
 - Dashboard release operations are not active yet because the repository only contains the scaffold app.

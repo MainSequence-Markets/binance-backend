@@ -50,7 +50,9 @@ mainsequence login
 
 The repository now tracks a commit-safe `.env.example` with optional raw-file mirror settings and Binance bar runtime controls. MainSequence credentials are not kept in `.env`: `mainsequence login` stores the session in the operating system credential store and `mainsequence refresh-token` renews it. Keep any other real credentials (for example S3 mirror keys) only in the local `.env`.
 
-The project runs on `mainsequence` 9, the `mainsequence-metatable` client (imported as `metatables`), and `ms-markets` 2 ([ADR 0015](docs/adr/0015-mainsequence-9-and-metatables-client.md)). Project MetaTables are migrated with `metatables migrations upgrade --provider src.migrations:migration head`; scoped revisions use `binance-connectors migrations revision` (see `docs/operations/cli.md`).
+The project runs on `mainsequence` 9, the `mainsequence-metatable` client (imported as `metatables`), and `ms-markets` 2 ([ADR 0015](docs/adr/0015-mainsequence-9-and-metatables-client.md)). Schema changes follow the MetaTables workflow ([ADR 0016](docs/adr/0016-deployment-migration-job.md)): author the revision (scoped revisions use `binance-connectors migrations revision --local`), apply it to the local runtime with `metatables --local migrations upgrade --provider src.migrations:migration`, and commit it with the code that needs it. Hosted environments are migrated only by the deployment workflow's migration Job, `src/jobs/migrate_binance_connectors.py`, which `.mainsequence/workflows/binance-connectors-api.yaml` runs before the API deploys (see `docs/operations/index.md`).
+
+`git push` publishes a branch, and the workflow files under `.mainsequence/workflows/` decide what deploys. `mainsequence code-repository sync` (SDK 9.0.5) only refreshes the local dependency files (`uv lock`, `uv sync`, `uv export --locked --no-dev --no-hashes`); it does not bump, tag, commit or push.
 
 ## Code Areas
 
@@ -67,6 +69,7 @@ The project runs on `mainsequence` 9, the `mainsequence-metatable` client (impor
 - Durable Universe-backed signal and portfolio configurations: `src/portfolios/configurations.py`
 - Market-cap signal and canonical portfolio graph: `src/portfolios/universe_market_cap_signal.py`, `src/portfolios/execution.py`
 - Signal and portfolio Job lifecycle: `src/operations/portfolio_jobs.py`, `src/jobs/`
+- Deployment migration Job: `src/jobs/migrate_binance_connectors.py`, gated in `.mainsequence/workflows/binance-connectors-api.yaml`
 - Top-market-cap universe and asset categories: `src/market_universe.py`
 - Asset-category workflows: `src/categories/`
 - Packaged CLI entrypoints: `src/cli/`

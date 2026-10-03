@@ -41,13 +41,16 @@ Per [ADR 0006](../adr/0006-adopt-sdk-managed-metatable-migration-provider.md) an
 [ADR 0015](../adr/0015-mainsequence-9-and-metatables-client.md), the project MetaTables — including
 the two account detail tables — are registered by the project migration provider through the
 **`metatables` migration engine**, not at runtime. Runtime only *attaches*. Before any
-`account register` run, migrate:
+`account register` run the tables must be migrated. In local development, apply them to the local
+runtime:
 
 ```bash
-metatables migrations upgrade --provider src.migrations:migration head
+metatables --local migrations upgrade --provider src.migrations:migration
 ```
 
-If the tables are not migrated, registration fails with `CatalogBootstrapError` and the same guidance.
+Hosted environments are migrated by the deployment workflow's migration Job; never run `upgrade`
+against a hosted runtime from a developer session. If the tables are not migrated, registration
+fails with `CatalogBootstrapError` and the same guidance.
 
 ## Credentials (key + secret)
 

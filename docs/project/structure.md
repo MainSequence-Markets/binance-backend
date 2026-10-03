@@ -11,7 +11,10 @@
 - `src/settings.py`: shared Binance connector constants
 - `src/registration/`: asset-registration workflows and registration comparison helpers
 - `src/cli/`: packaged CLI entrypoints
+- `src/jobs/`: Main Sequence Job entrypoints, including the deployment migration Job
+- `src/migrations/`: the project's MetaTables Alembic migration provider and revisions
 - `api/app/`: thin FastAPI routers and services over `ms-markets` plus Binance adapters
+- `.mainsequence/workflows/`: deployment workflow files (the API with its migration Job, and the bars Job)
 - `scripts/`: remaining operational helper entrypoints
 - `data/`: optional local data scratch space
 - `dashboards/`: dashboard scaffold code
@@ -89,6 +92,15 @@ The old daily bars runner script has been replaced by `src/cli/bars_datanode.py`
 `api/app/main.py` creates the FastAPI application. Its asset, account, and holdings routers mirror the
 core Alpaca Connectors route structure. Application services delegate canonical row access to
 `ms-markets`; provider reads and writes call the reusable functions under `src/`.
+
+### Deployment
+
+`.mainsequence/workflows/binance-connectors-api.yaml` builds the image, runs the
+`migrate-binance-connectors` Job (`src/jobs/migrate_binance_connectors.py`) and deploys the API only
+after the Job succeeds. The Job applies `src.migrations:migration` and then the dynamic
+`src.portfolios.interpolated_prices_migration:migration` provider; see
+[Deployment and migrations](../operations/index.md#deployment-and-migrations) and
+[ADR 0016](../adr/0016-deployment-migration-job.md).
 
 ## Current Implementation Boundaries
 

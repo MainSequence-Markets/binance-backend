@@ -273,8 +273,9 @@ Before the first real validation run:
 2. Run the Python process that imports `src.data_nodes` with that session (credentials are not
    read from `.env`). The selected branch supplies the default data source; export
    `BINANCE_MARKETS_DATA_SOURCE_UID` only to override it explicitly.
-3. Apply the provider's Alembic migrations before the first run
-   (`metatables migrations upgrade --provider src.migrations:migration head`). The CLI runner then
+3. Make sure the provider's Alembic migrations are applied before the first run: in local
+   development with `metatables --local migrations upgrade --provider src.migrations:migration`;
+   hosted environments are migrated by the deployment workflow's migration Job. The CLI runner then
    attaches the migrated model through `msm.start_engine(models=[...])` before building the node; it
    does not create or register tables at runtime.
 4. Start with a small asset set and a narrow date range, then re-run to confirm idempotency (no

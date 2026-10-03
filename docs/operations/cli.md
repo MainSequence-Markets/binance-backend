@@ -4,9 +4,11 @@ All commands are available both under the umbrella `binance-connectors <command>
 console scripts in `pyproject.toml`. Run any command with `--help` for full options.
 
 **Prerequisites for commands that hit the platform** (everything except `--help` and offline parsing):
-authenticate with `mainsequence login`, and ensure the project MetaTables are migrated
-(`metatables migrations upgrade head --provider src.migrations:migration`; see *Migrations* below).
-Commands run in the active namespace (`MSM_AUTO_REGISTER_NAMESPACE`).
+authenticate with `mainsequence login`, and ensure the project MetaTables are migrated in the
+environment the command uses: the local runtime with
+`metatables --local migrations upgrade --provider src.migrations:migration`, hosted environments
+by the deployment workflow's migration Job (see *Migrations* below). Commands run in the active
+namespace (`MSM_AUTO_REGISTER_NAMESPACE`).
 
 ## Console scripts (`pyproject.toml`)
 
@@ -113,14 +115,17 @@ binance-connectors portfolio run <PORTFOLIO_CONFIGURATION_UID>
 binance-connectors portfolio runs <PORTFOLIO_CONFIGURATION_UID>
 ```
 
-Prepare persistent interpolated-price storage as an operator migration step, or verify it without writes:
+Prepare persistent interpolated-price storage in the local runtime, or verify it without writes:
 
 ```bash
 binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d
 binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d --check-only
 ```
 
-Portfolio preflight and `--check-only` never register assets, publish data, generate a revision, or apply a migration. Signal and portfolio Job entrypoints resolve their configuration from `JOB_RUN_UID`; they do not accept business arguments.
+Preparation requires this project's running local MetaTables API (`metatables serve --local`) in
+Local mode and runs `metatables --local migrations revision` and `upgrade`. Hosted environments get
+the storage from the deployment workflow's migration Job once a committed revision creates the
+table. Portfolio preflight and `--check-only` never register assets, publish data, generate a revision, or apply a migration; `--check-only` verifies the environment the process selects. Signal and portfolio Job entrypoints resolve their configuration from `JOB_RUN_UID`; they do not accept business arguments.
 
 The category-based commands below remain available as legacy compatibility paths.
 
@@ -146,22 +151,31 @@ narrow and does not enumerate every Binance bar family/frequency. Scopes: `asset
 `bars:<freq>` / `bars:trade:<freq>` for one
 trade-time bar table, `bars:kline:<freq>` for one kline table, `bars:imbalance`, and `all` for the
 default provider scope; or an explicit table identifier via `--table`. The `--name` becomes the
-Alembic message (revision filename); all scopes share one version table / history.
+Alembic message (revision filename); all scopes share one version table / history. `--local`
+autogenerates against this project's running local MetaTables API (`metatables serve --local`).
 ```
-binance-connectors migrations revision --scope portfolio --name "add market cap table"
-binance-connectors migrations revision --scope bars:1d
-binance-connectors migrations revision --scope bars:kline:1d --name "add 1d kline bars"
-binance-connectors migrations revision --scope accounts,assets --name "account + asset tables"
-binance-connectors migrations revision --table BinanceMarketCapTS --name "market cap series"
-binance-connectors migrations revision --scope universes,market-cap --name "ADR 0012 universes and observed market cap"
-binance-connectors migrations revision --scope portfolio-configurations --name "ADR 0013 portfolio configurations"
+binance-connectors migrations revision --local --scope portfolio --name "add market cap table"
+binance-connectors migrations revision --local --scope bars:1d
+binance-connectors migrations revision --local --scope bars:kline:1d --name "add 1d kline bars"
+binance-connectors migrations revision --local --scope accounts,assets --name "account + asset tables"
+binance-connectors migrations revision --local --table BinanceMarketCapTS --name "market cap series"
+binance-connectors migrations revision --local --scope universes,market-cap --name "ADR 0012 universes and observed market cap"
+binance-connectors migrations revision --local --scope portfolio-configurations --name "ADR 0013 portfolio configurations"
 ```
 
-Inspect / apply (`metatables` client commands from `mainsequence-metatable`, full provider):
+Apply and inspect in the local runtime (`metatables` client commands from `mainsequence-metatable`,
+full provider):
 ```
-metatables migrations current --provider src.migrations:migration
-metatables migrations upgrade head --provider src.migrations:migration
+metatables --local migrations upgrade --provider src.migrations:migration head
+metatables --local migrations current --provider src.migrations:migration
 ```
+
+Run `upgrade` and `downgrade` yourself only against the local runtime. Hosted environments are
+migrated by the deployment workflow's migration Job, `src/jobs/migrate_binance_connectors.py`, which
+runs before the API deploys; see [Deployment and migrations](index.md#deployment-and-migrations).
+Revisions applied by the Job must stay usable by the release still serving: add first, and drop or
+rename in a later release. `metatables migrations current --provider src.migrations:migration`
+(read-only) reports the revision of the environment the process selects.
 
 The scoped `binance-connectors migrations revision` wrapper calls the same `metatables migrations
 revision` command in-process. `python -m metatables.cli.app` is the module form of the `metatables`

@@ -136,8 +136,16 @@ Keep `astro/journal.md` append-only.
 - Keep reusable dashboard UI under `dashboards/components/`.
 - Keep launcher scripts under `scripts/`.
 - Keep tests under `tests/`.
-- Keep recurring schedules in root-level `scheduled_jobs.yaml` when the project has shared recurring jobs.
+- Declare Jobs, schedules and releases in the workflow files under `.mainsequence/workflows/`; do not
+  use `scheduled_jobs.yaml`.
 - Manage project dependencies with `uv` instead of editing dependency files by hand.
+- MetaTables migrations: author a revision and apply it to the local runtime with
+  `metatables --local migrations upgrade --provider src.migrations:migration`, then commit it with the
+  code that needs it. Hosted environments are migrated only by the deployment workflow's migration Job
+  (`src/jobs/migrate_binance_connectors.py`, gated in
+  `.mainsequence/workflows/binance-connectors-api.yaml`). Never run `upgrade` or `downgrade` against a
+  hosted runtime, and never migrate at application startup. The ms-markets schema belongs to the
+  ms-markets deployment; this repository applies only its own providers.
 - Do not hardcode machine-specific local paths in reusable docs or instructions.
 - Do not hide failures.
 - Prefer strict code.
@@ -159,8 +167,9 @@ For any DataNode change:
 
 ## Jobs, Releases, and Verification
 
-- Sync the project before job or release work when repository state matters.
-- For shared recurring jobs, prefer `scheduled_jobs.yaml` plus `mainsequence project schedule_batch_jobs`.
+- Publishing is a plain `git push`; the workflow files under `.mainsequence/workflows/` decide what
+  deploys. `mainsequence code-repository sync` only refreshes the local dependency files (`uv lock`,
+  `uv sync`, `uv export --locked --no-dev --no-hashes`); it does not bump, tag, commit or push.
 - Use project images when reproducibility matters.
 - For deployed resources, verify the current project-resource and release workflow from the docs instead of assuming local-only files are deployable.
 - Verify jobs, runs, logs, images, resources, and releases with the CLI instead of assuming they exist.

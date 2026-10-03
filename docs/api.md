@@ -58,8 +58,10 @@ The runtime supports Binance live endpoints. It does not label live provider rea
 ## Runtime And Errors
 
 The FastAPI lifespan attaches one complete `ms-markets` model union through
-`create_api_markets_runtime()`. Runtime startup is attach-only: apply the repository migration
-provider before starting the API.
+`create_api_markets_runtime()`. Runtime startup is attach-only and never migrates. In hosted
+environments the deployment workflow runs the `migrate-binance-connectors` Job before the API
+deploys (`.mainsequence/workflows/binance-connectors-api.yaml`); a failed migration keeps the
+previous release serving.
 
 Unhandled dependency errors cross the HTTP boundary as a sanitized 503 response. Discovery responses
 are caller-scoped, private, and revalidated; operation polling responses are not cached. Request-bound
@@ -67,13 +69,17 @@ identity is read from `request.state.user_uid`, as injected by the Main Sequence
 
 ## Local Serve
 
-After authentication and migrations:
+After authentication:
 
 ```bash
 mainsequence refresh-token
-metatables migrations upgrade --provider src.migrations:migration head
 uv run uvicorn api.app.main:app --host 127.0.0.1 --port 8321 --reload
 ```
+
+The served API attaches to the tables of the MetaTables API its process selects. The Environment's
+hosted API is migrated by the deployment workflow's migration Job; never migrate it from a developer
+session. For schema work, apply the revisions to the local runtime with
+`metatables --local migrations upgrade --provider src.migrations:migration`.
 
 From VS Code, select **Local: Binance API + monitor** to start this API and the sibling Binance
 monitor Vite site together. The compound launch uses `http://127.0.0.1:8321` for the API,

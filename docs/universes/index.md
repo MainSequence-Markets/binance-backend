@@ -155,9 +155,10 @@ The `universes` scope owns `UniverseSource`, `AssetUniverse`, `DerivedUniverse`,
 canonical `BinanceMarketCapTS` model.
 
 ```bash
-binance-connectors migrations revision --scope universes,market-cap --name "ADR 0012 universes and observed market cap"
-metatables migrations upgrade --provider src.migrations:migration head
+binance-connectors migrations revision --local --scope universes,market-cap --name "ADR 0012 universes and observed market cap"
+metatables --local migrations upgrade --provider src.migrations:migration
 ```
 
-Runtime attachment is attach-only. The migration must be applied before starting the API or running
-Universe commands.
+These commands author the revision and apply it to the local runtime. Hosted environments receive it
+from the deployment workflow's migration Job before the API rolls out. Runtime attachment is
+attach-only, so the migration must be applied before starting the API or running Universe commands.
