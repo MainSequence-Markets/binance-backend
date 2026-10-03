@@ -30,6 +30,17 @@ def _column_names(bind: sa.Connection, table_name: str) -> set[str]:
     return {column["name"] for column in sa.inspect(bind).get_columns(table_name)}
 
 
+def _uid_parameter(bind: sa.Connection, value: uuid.UUID | str) -> uuid.UUID | str:
+    """Bind a uid the way its ``sa.Uuid`` column stores it.
+
+    PostgreSQL receives the value unchanged. SQLite (the MetaTables local runtime) stores
+    ``sa.Uuid`` as 32-character hex text, and its driver cannot bind ``uuid.UUID``.
+    """
+    if bind.dialect.name == "sqlite":
+        return uuid.UUID(str(value)).hex
+    return value
+
+
 def upgrade() -> None:
     """Reconcile the physical schema with the schema already declared by 0007."""
     bind = op.get_bind()
@@ -105,7 +116,7 @@ def upgrade() -> None:
                 "'Canonical daily Binance trade-time bars configuration', "
                 "TRUE, 'trade_time', '1d', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
             ),
-            {"uid": bars_configuration_uid},
+            {"uid": _uid_parameter(bind, bars_configuration_uid)},
         )
 
     portfolio_columns = _column_names(bind, PORTFOLIO_CONFIGURATION_TABLE)
@@ -120,7 +131,7 @@ def upgrade() -> None:
                 "SET bars_configuration_uid = :uid "
                 "WHERE bars_configuration_uid IS NULL"
             ),
-            {"uid": bars_configuration_uid},
+            {"uid": _uid_parameter(bind, bars_configuration_uid)},
         )
         op.alter_column(
             PORTFOLIO_CONFIGURATION_TABLE,
