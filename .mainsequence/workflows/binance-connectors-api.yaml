@@ -1,14 +1,41 @@
-api_version: 2.2.0
+api_version: "2.3.0"
 name: binance-connectors-api
 resources:
-- key: binance-connectors-api
-  kind: resource_release
-  spec:
-    release_kind: fastapi
-    resource_uid: c75b59fd-314a-430a-90a5-a7a615e03390
-    automatic_redeployment:
-      enabled: true
-      tag_regex: null
-    revision_retention_count: 3
-    cors_allowed_origins:
-    - https://*.site-dev.main-sequence.app
+  - key: binance-connectors-api
+    kind: fastapi
+    spec:
+      source_path: api/app/main.py
+      automatic_deployment: true
+      automatic_redeployment:
+        enabled: true
+        tag_regex: null
+      revision_retention_count: 3
+      cors_allowed_origins:
+        - https://*.site-dev.main-sequence.app
+
+  - key: migrate-binance-connectors
+    kind: job
+    spec:
+      name: binance-connectors migrations
+      description: Apply the binance-connectors MetaTables migrations before the API rolls out.
+      execution_path: src/jobs/migrate_binance_connectors.py
+      cpu_request: "1"
+      memory_request: "1"
+      max_runtime_seconds: 1800
+      spot: false
+      automatic_redeployment:
+        enabled: true
+        tag_regex: null
+
+execution:
+  steps:
+    image:
+      prepare_image: binance-connectors-api
+    migrate:
+      run_job: migrate-binance-connectors
+      image_from: image
+      needs: [image]
+    deploy_api:
+      deploy: binance-connectors-api
+      image_from: image
+      needs: [migrate]

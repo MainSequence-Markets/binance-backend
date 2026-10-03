@@ -137,5 +137,95 @@ class InterpolatedPricesSetupTests(unittest.TestCase):
         run_command.assert_not_called()
 
 
+class DeploymentInterpolatedPricesPlanTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.source_storage = type(
+            "FakeSourceStorage",
+            (),
+            {"__table__": SimpleNamespace(name="binance_connectors__barstrd_1d")},
+        )
+        self.dynamic_storage = type(
+            "FakeDynamicStorage",
+            (),
+            {"__table__": SimpleNamespace(name="ms_markets__interpolated_prices__t_abc")},
+        )
+
+    def _plan(self, *, source_meta_table, cadence="1d", revision_exists=True):
+        cadence_patch = (
+            patch(
+                "src.portfolios.interpolated_prices_schema.source_cadence_from_meta_table",
+                side_effect=RuntimeError("missing cadence"),
+            )
+            if cadence is None
+            else patch(
+                "src.portfolios.interpolated_prices_schema.source_cadence_from_meta_table",
+                return_value=cadence,
+            )
+        )
+        with (
+            patch(
+                "src.data_nodes.binance_bars_storage.trade_time_bars_storage",
+                return_value=self.source_storage,
+            ),
+            patch(
+                "src.portfolios.interpolated_prices_schema.find_time_index_meta_table_by_physical_name",
+                return_value=source_meta_table,
+            ) as lookup,
+            cadence_patch,
+            patch(
+                "src.portfolios.interpolated_prices_schema.configured_binance_interpolated_prices_storage",
+                return_value=self.dynamic_storage,
+            ),
+            patch.object(setup, "_revision_contains_table", return_value=revision_exists),
+        ):
+            plan = setup.plan_deployment_interpolated_prices_migration()
+        lookup.assert_called_once_with("binance_connectors__barstrd_1d")
+        return plan
+
+    def test_plan_configures_the_provider_when_a_revision_creates_the_table(self) -> None:
+        plan = self._plan(source_meta_table=SimpleNamespace(uid="source-uid"))
+
+        self.assertIsNone(plan.skip_reason)
+        self.assertEqual(plan.table_name, "ms_markets__interpolated_prices__t_abc")
+        self.assertEqual(
+            plan.provider_env,
+            {
+                "BINANCE_PORTFOLIO_SOURCE_TIME_INDEX_META_TABLE_UID": "source-uid",
+                "BINANCE_PORTFOLIO_SOURCE_CADENCE": "1d",
+                "BINANCE_PORTFOLIO_UPSAMPLE_FREQUENCY": "1d",
+                "BINANCE_PORTFOLIO_INTERPOLATION_RULE": "ffill",
+            },
+        )
+
+    def test_plan_skips_without_a_revision_but_keeps_the_authoring_environment(self) -> None:
+        plan = self._plan(
+            source_meta_table=SimpleNamespace(uid="source-uid"), revision_exists=False
+        )
+
+        self.assertEqual(
+            plan.skip_reason,
+            "no committed revision creates ms_markets__interpolated_prices__t_abc",
+        )
+        self.assertEqual(
+            plan.provider_env["BINANCE_PORTFOLIO_SOURCE_TIME_INDEX_META_TABLE_UID"], "source-uid"
+        )
+
+    def test_plan_skips_when_the_source_bars_table_is_not_registered(self) -> None:
+        plan = self._plan(source_meta_table=None)
+
+        self.assertEqual(
+            plan.skip_reason, "source bars table binance_connectors__barstrd_1d is not registered"
+        )
+        self.assertEqual(plan.provider_env, {})
+
+    def test_plan_skips_when_the_source_has_no_cadence(self) -> None:
+        plan = self._plan(source_meta_table=SimpleNamespace(uid="source-uid"), cadence=None)
+
+        self.assertEqual(
+            plan.skip_reason,
+            "source bars table binance_connectors__barstrd_1d has no cadence metadata",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
