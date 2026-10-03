@@ -1,7 +1,9 @@
 # ADR 0016: Migrate Hosted MetaTables Only Through The Deployment Migration Job
 
 Status: Accepted; amends [ADR 0015](0015-mainsequence-9-and-metatables-client.md) and the
-operational step of [ADR 0006](0006-adopt-sdk-managed-metatable-migration-provider.md)
+operational step of [ADR 0006](0006-adopt-sdk-managed-metatable-migration-provider.md). Decision 3
+is amended by [ADR 0017](0017-single-deployment-workflow.md): the bars Job moved from
+`binance-bars-update.yaml` into `binance-connectors-api.yaml`, still outside the graph.
 
 Date: 2026-10-03
 

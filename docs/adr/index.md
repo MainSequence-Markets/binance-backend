@@ -16,3 +16,4 @@
 - [ADR 0014: Binance Perpetual Funding In Portfolio Accounting](0014-binance-perpetual-funding-portfolio-accounting.md)
 - [ADR 0015: Adopt mainsequence 9, The metatables Client, And ms-markets 2](0015-mainsequence-9-and-metatables-client.md)
 - [ADR 0016: Migrate Hosted MetaTables Only Through The Deployment Migration Job](0016-deployment-migration-job.md)
+- [ADR 0017: Declare Every Deployed Resource In One Workflow File](0017-single-deployment-workflow.md)

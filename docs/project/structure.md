@@ -14,7 +14,7 @@
 - `src/jobs/`: Main Sequence Job entrypoints, including the deployment migration Job
 - `src/migrations/`: the project's MetaTables Alembic migration provider and revisions
 - `api/app/`: thin FastAPI routers and services over `ms-markets` plus Binance adapters
-- `.mainsequence/workflows/`: deployment workflow files (the API with its migration Job, and the bars Job)
+- `.mainsequence/workflows/binance-connectors-api.yaml`: the single deployment workflow (the API, its migration Job, and the bars Job)
 - `scripts/`: remaining operational helper entrypoints
 - `data/`: optional local data scratch space
 - `dashboards/`: dashboard scaffold code
@@ -95,12 +95,14 @@ core Alpaca Connectors route structure. Application services delegate canonical 
 
 ### Deployment
 
-`.mainsequence/workflows/binance-connectors-api.yaml` builds the image, runs the
-`migrate-binance-connectors` Job (`src/jobs/migrate_binance_connectors.py`) and deploys the API only
-after the Job succeeds. The Job applies `src.migrations:migration` and then the dynamic
-`src.portfolios.interpolated_prices_migration:migration` provider; see
-[Deployment and migrations](../operations/index.md#deployment-and-migrations) and
-[ADR 0016](../adr/0016-deployment-migration-job.md).
+`.mainsequence/workflows/binance-connectors-api.yaml` is the only workflow file. It builds the
+image, runs the `migrate-binance-connectors` Job (`src/jobs/migrate_binance_connectors.py`) and
+deploys the API only after the Job succeeds. The Job applies `src.migrations:migration` and then the
+dynamic `src.portfolios.interpolated_prices_migration:migration` provider. The same file declares
+the manual `binance-bars-update` Job outside the execution steps; see
+[Deployment and migrations](../operations/index.md#deployment-and-migrations),
+[ADR 0016](../adr/0016-deployment-migration-job.md) and
+[ADR 0017](../adr/0017-single-deployment-workflow.md).
 
 ## Current Implementation Boundaries
 

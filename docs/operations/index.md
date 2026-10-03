@@ -23,13 +23,22 @@ migrated by the deployment workflow's migration Job. See
 
 ## Deployment And Migrations
 
-`git push` publishes a branch, and the workflow files under `.mainsequence/workflows/` decide what
-deploys. `mainsequence code-repository sync` (SDK 9.0.5) only refreshes the local dependency files
-(`uv lock`, `uv sync`, `uv export --locked --no-dev --no-hashes`); it does not bump, tag, commit or
-push.
+`git push` publishes a branch, and the project's single workflow file,
+`.mainsequence/workflows/binance-connectors-api.yaml`, decides what deploys. `mainsequence
+code-repository sync` (SDK 9.0.5) only refreshes the local dependency files (`uv lock`, `uv sync`,
+`uv export --locked --no-dev --no-hashes`); it does not bump, tag, commit or push.
 
-`.mainsequence/workflows/binance-connectors-api.yaml` (workflow API 2.3.0) deploys the FastAPI
-application behind a migration Job ([ADR 0016](../adr/0016-deployment-migration-job.md)):
+The workflow (API 2.3.0) declares every resource the project deploys
+([ADR 0016](../adr/0016-deployment-migration-job.md),
+[ADR 0017](../adr/0017-single-deployment-workflow.md)):
+
+| Key | Kind | What it runs |
+|---|---|---|
+| `binance-connectors-api` | `fastapi` | the capability API, `api/app/main.py` |
+| `migrate-binance-connectors` | `job` | the deployment migration Job, `src/jobs/migrate_binance_connectors.py` |
+| `binance-bars-update` | `job` | the manual bars Job, `src/cli/run_bars_datanode_entry.py` |
+
+Its execution graph deploys the API only after the migration Job succeeds:
 
 ```text
 image       prepare_image  binance-connectors-api
@@ -48,8 +57,13 @@ candidate image and applies, in order:
    name and the provider variables to author that revision locally.
 
 A failed migration stops the rollout and the previous release keeps serving. The Job applies only
-this repository's providers: the ms-markets schema is migrated by the ms-markets deployment. The
-bars Job in `binance-bars-update.yaml` stays outside this graph and keeps deploying on its own.
+this repository's providers: the ms-markets schema is migrated by the ms-markets deployment.
+
+The bars Job is declared in the same file, but no step references it. The backend prepares the image
+of a step-referenced Job when it admits the workflow run, so a step cannot make a Job's schedule wait
+for the migration. Left out of the steps, the bars Job keeps its own deployment policy. An API or
+agent added later goes into this file with its own `prepare_image` step and a `deploy` step that
+needs `migrate` and that image step.
 
 Five project foreign keys cascade or set null, four of them into ms-markets tables: deleting an
 ms-markets Account or Asset deletes its Binance rows, deleting a Portfolio clears the portfolio
@@ -68,6 +82,49 @@ Rules:
   add first, drop or rename in a later release.
 - Never run `metatables migrations upgrade` or `downgrade` against a hosted runtime, and never
   migrate at application startup.
+
+### Cleanup After The Single-Workflow Push
+
+The backend identifies a workflow resource by branch, workflow file path and resource key, and that
+identity never changes. A declaration moved to another file is a new resource with a new UID, and
+the old resource stays bound to the old file. [ADR 0017](../adr/0017-single-deployment-workflow.md)
+moved one resource, so one old resource has to go after the push:
+
+| Old workflow file | Key | Kind | Display name | Replaced by |
+|---|---|---|---|---|
+| `.mainsequence/workflows/binance-bars-update.yaml` (deleted) | `binance-bars-update` | `job` | `Binance Bars Update` | the same key in `.mainsequence/workflows/binance-connectors-api.yaml`, as a new Job |
+
+The API (`binance-connectors-api`) and the migration Job (`migrate-binance-connectors`) did not
+move, and keep their identities.
+
+On each platform branch that receives this change (`main` first):
+
+1. Before the push, note the old Job's UID
+   (`mainsequence code-repository jobs list --filter "name=Binance Bars Update"` from a checkout of
+   the branch) and check it on the platform. A schedule or saved scheduled arguments added to it by
+   hand do not carry over: the workflow declares neither. Add them to the new Job after the push, or
+   declare them in the workflow first.
+2. After the push, find the new Job. The push's workflow result lists `binance-bars-update` under
+   `.mainsequence/workflows/binance-connectors-api.yaml` with status `created` and its
+   `target_uid`. Its image comes from the pushed commit.
+3. Check whether the push removed the old Job. A backend that implements tdag-django ADR-077
+   (implemented on tdag-django `development` on 2026-10-03) deletes a target whose declaration is
+   gone, after it creates the new one, and lists it under `deletions` with status `deleted`. On an
+   older backend, or with status `deletion_blocked`, the old Job stays: delete it in the platform UI,
+   or from a checkout of the branch with
+   `uv run python -c "from mainsequence.client import Job; Job.destroy_by_uid('<old Job UID>')"`.
+   The `mainsequence` 9.0.5 CLI has no Job delete command.
+4. Confirm one Job is left: the `jobs list` command from step 1 lists only the new UID.
+
+Until the old Job is deleted, the branch has two `Binance Bars Update` Jobs. The old one keeps the
+image it was created with and never redeploys. The workflow gave it no schedule, so it runs only
+when someone starts it, unless a schedule was attached to it on the platform. Deleting it, by hand
+or by the push, also deletes its JobRuns.
+
+What refers to the old identity: no code, test or other workbench project uses the old Job's UID or
+the old file path. The old file is named only as history, on this page and in ADRs 0016 and 0017;
+the key lives on in the new declaration. Anything attached to the old Job on the platform (step 1) is
+the only thing to carry over.
 
 ## Before Any Live Validation
 
@@ -88,14 +145,19 @@ Importing `src.data_nodes` does not need credentials (the offline test suite imp
 
 ## Managed Bars Job
 
-`.mainsequence/workflows/binance-bars-update.yaml` declares the commit-triggered `Binance Bars
-Update` Job. Like the current Alpaca connector job, its entrypoint requires per-run arguments rather
-than embedding one asset universe in the manifest. For example, pass `ohlc --frequency-id 1d
---asset-class spot --ticker BTC/USDT` for a daily BTC spot update, or use `--asset-category` in place
-of the ticker and asset-class scope.
+The `binance-bars-update` resource in `.mainsequence/workflows/binance-connectors-api.yaml` declares
+the `Binance Bars Update` Job. Like the current Alpaca connector job, its entrypoint requires per-run
+arguments rather than embedding one asset universe in the manifest. For example, pass `ohlc
+--frequency-id 1d --asset-class spot --ticker BTC/USDT` for a daily BTC spot update, or use
+`--asset-category` in place of the ticker and asset-class scope.
+
+The Job is outside the workflow's execution steps. Its `automatic_redeployment.enabled: false` keeps
+the image it was created with: later pushes do not promote a new one. It used to be declared in its
+own file, `binance-bars-update.yaml`; moving it into this file creates a new Job (see
+[Cleanup after the single-workflow push](#cleanup-after-the-single-workflow-push)).
 
 The manifest intentionally does not create a schedule. Add a platform schedule only after its target
-output tables have been migrated (by the API workflow's migration Job in hosted environments) and a
+output tables have been migrated (by the workflow's migration Job in hosted environments) and a
 manual run succeeds in the intended environment.
 
 ## macOS SSL Notes
@@ -193,7 +255,7 @@ To refresh the market-cap state artifact from Binance before registration:
 
 ## Known Gaps
 
-- The commit-triggered bars job is declared in `.mainsequence/workflows/binance-bars-update.yaml`;
-  schedules and per-run arguments remain deployment configuration.
+- The bars Job (`binance-bars-update` in `.mainsequence/workflows/binance-connectors-api.yaml`)
+  declares no schedule; schedules and per-run arguments remain deployment configuration.
 - Dashboard release operations are not active yet because the repository only contains the scaffold app.
 - The new Binance DataNodes were implemented but were not run in this task.
