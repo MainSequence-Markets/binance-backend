@@ -27,6 +27,22 @@ resources:
         enabled: true
         tag_regex: null
 
+  # Manual bars Job (per-run CLI arguments, no schedule). No step references it, so it keeps its
+  # own deployment policy and stays out of the API's migration gate.
+  - key: binance-bars-update
+    kind: job
+    spec:
+      name: Binance Bars Update
+      description: Execute a Binance OHLCV bar update selected by per-run CLI arguments.
+      execution_path: src/cli/run_bars_datanode_entry.py
+      cpu_request: "1"
+      memory_request: "4"
+      max_runtime_seconds: 7200
+      spot: false
+      automatic_redeployment:
+        enabled: false
+        tag_regex: null
+
 execution:
   steps:
     image:

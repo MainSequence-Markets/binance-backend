@@ -179,10 +179,59 @@ class DeploymentWorkflowTests(unittest.TestCase):
             },
         )
 
-    def test_bars_job_stays_outside_the_deployment_graph(self) -> None:
-        bars = yaml.safe_load((WORKFLOWS / "binance-bars-update.yaml").read_text(encoding="utf-8"))
-        self.assertNotIn("execution", bars)
-        self.assertEqual([item["key"] for item in bars["resources"]], ["binance-bars-update"])
+    def test_the_api_workflow_is_the_only_workflow_file(self) -> None:
+        files = sorted(
+            path.name
+            for path in WORKFLOWS.iterdir()
+            if path.is_file() and path.suffix.lower() in {".yaml", ".yml"}
+        )
+        self.assertEqual(files, ["binance-connectors-api.yaml"])
+        keys = [item["key"] for item in self.document["resources"]]
+        self.assertEqual(
+            keys, ["binance-connectors-api", "migrate-binance-connectors", "binance-bars-update"]
+        )
+
+    def test_every_api_and_agent_deployment_waits_for_the_migration_job(self) -> None:
+        steps = self.document["execution"]["steps"]
+        for key, resource in self.resources.items():
+            if resource["kind"] not in {"fastapi", "harness_agent"}:
+                continue
+            deploy = [name for name, step in steps.items() if step.get("deploy") == key]
+            self.assertEqual(len(deploy), 1, key)
+            ancestors, pending = set(), list(steps[deploy[0]].get("needs", []))
+            while pending:
+                name = pending.pop()
+                if name not in ancestors:
+                    ancestors.add(name)
+                    pending.extend(steps[name].get("needs", []))
+            self.assertIn("migrate", ancestors, key)
+
+    def test_bars_job_lives_in_the_api_workflow_outside_the_deployment_graph(self) -> None:
+        bars = self.resources["binance-bars-update"]
+        self.assertEqual(bars["kind"], "job")
+        self.assertEqual(
+            bars["spec"],
+            {
+                "name": "Binance Bars Update",
+                "description": (
+                    "Execute a Binance OHLCV bar update selected by per-run CLI arguments."
+                ),
+                "execution_path": "src/cli/run_bars_datanode_entry.py",
+                "cpu_request": "1",
+                "memory_request": "4",
+                "max_runtime_seconds": 7200,
+                "spot": False,
+                "automatic_redeployment": {"enabled": False, "tag_regex": None},
+            },
+        )
+        self.assertTrue((PROJECT_ROOT / bars["spec"]["execution_path"]).is_file())
+        referenced = {
+            value
+            for step in self.document["execution"]["steps"].values()
+            for operation, value in step.items()
+            if operation in {"prepare_image", "run_job", "deploy"}
+        }
+        self.assertNotIn("binance-bars-update", referenced)
 
 
 if __name__ == "__main__":
