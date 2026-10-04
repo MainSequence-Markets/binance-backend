@@ -163,7 +163,7 @@ they reserve and finalize:
   graph, and the local-only preparation.
 - On 2026-10-04, with `mainsequence` 9.0.6, `mainsequence-metatable` 0.1.20 and `ms-markets` 2.2.5
   locked, the offline test suite passes (361 tests) and the workflow file still passes the backend
-  validator offline (tdag-django `45b0a5b80`). The local SQLite run above has not been repeated on
+  validator offline (tdag-django `5a6c9280b`). The local SQLite run above has not been repeated on
   0.1.20: the 0.1.20 local API resolves the developer's SDK user through the platform backend at
   startup, and the backend did not answer, so the API never became ready.
 - Not verified here: the hosted Job run, the deployment, the branch `validate-workflow` endpoint, the
