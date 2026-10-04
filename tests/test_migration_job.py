@@ -188,7 +188,14 @@ class DeploymentWorkflowTests(unittest.TestCase):
         self.assertEqual(files, ["binance-connectors-api.yaml"])
         keys = [item["key"] for item in self.document["resources"]]
         self.assertEqual(
-            keys, ["binance-connectors-api", "migrate-binance-connectors", "binance-bars-update"]
+            keys,
+            [
+                "binance-connectors-api",
+                "migrate-binance-connectors",
+                "binance-bars-update",
+                "binance-market-cap-signal",
+                "binance-market-cap-portfolio",
+            ],
         )
 
     def test_every_api_and_agent_deployment_waits_for_the_migration_job(self) -> None:
@@ -232,6 +239,31 @@ class DeploymentWorkflowTests(unittest.TestCase):
             if operation in {"prepare_image", "run_job", "deploy"}
         }
         self.assertNotIn("binance-bars-update", referenced)
+
+    def test_configuration_jobs_run_daily_outside_the_deployment_graph(self) -> None:
+        from src.operations.portfolio_jobs import JOB_SPECS, SCHEDULED_ARGUMENT
+
+        referenced = {
+            value
+            for step in self.document["execution"]["steps"].values()
+            for operation, value in step.items()
+            if operation in {"prepare_image", "run_job", "deploy"}
+        }
+        expressions = {"signal": "30 0 * * *", "portfolio": "0 2 * * *"}
+        for kind, spec in JOB_SPECS.items():
+            resource = self.resources[spec.workflow_key]
+            self.assertEqual(resource["kind"], "job")
+            declared = resource["spec"]
+            self.assertEqual(declared["name"], spec.name)
+            self.assertEqual(declared["execution_path"], spec.execution_path)
+            self.assertTrue((PROJECT_ROOT / spec.execution_path).is_file())
+            self.assertEqual(declared["scheduled_command_args"], [SCHEDULED_ARGUMENT])
+            self.assertEqual(
+                declared["task_schedule"],
+                {"schedule": {"type": "crontab", "expression": expressions[kind], "timezone": "UTC"}},
+            )
+            self.assertEqual(declared["automatic_redeployment"], {"enabled": True, "tag_regex": None})
+            self.assertNotIn(spec.workflow_key, referenced)
 
 
 if __name__ == "__main__":

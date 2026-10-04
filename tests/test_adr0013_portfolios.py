@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
-from api.app.portfolio_schemas import JobSettingsRequest, PortfolioCreateRequest
+from api.app.portfolio_schemas import WORKFLOW_OWNED_JOB_SETTINGS, PortfolioCreateRequest
 
 from src.market_data.configurations import BinanceBarsConfigurationTable
 from src.portfolios.configurations import (
@@ -57,18 +57,22 @@ def test_configuration_tables_own_intent_but_not_job_settings() -> None:
         assert forbidden.isdisjoint(table.__table__.columns.keys())
 
 
-def test_api_nests_job_settings_and_never_accepts_environment() -> None:
-    request = PortfolioCreateRequest(
-        name="Top crypto",
-        signal_configuration_uid="signal",
-        bars_configuration_uid="bars",
-        rebalance_configuration_uid="rebalance",
-        valuation_quote_asset_uid="quote",
-        job=JobSettingsRequest(schedule_type="interval", schedule_every=1, schedule_period="days"),
-    )
+def test_api_rejects_job_settings_and_never_accepts_environment() -> None:
+    fields = {
+        "name": "Top crypto",
+        "signal_configuration_uid": "signal",
+        "bars_configuration_uid": "bars",
+        "rebalance_configuration_uid": "rebalance",
+        "valuation_quote_asset_uid": "quote",
+    }
+    request = PortfolioCreateRequest(**fields)
 
-    assert "job" in request.model_dump()
+    assert request.scheduled is True
+    assert "job" not in request.model_dump()
     assert "environment" not in request.model_dump()
+    with pytest.raises(ValueError, match="binance-connectors-api.yaml") as error:
+        PortfolioCreateRequest(**fields, job={"schedule_type": "interval"})
+    assert WORKFLOW_OWNED_JOB_SETTINGS in str(error.value)
 
 
 def _bind_signal_storage(monkeypatch) -> None:
@@ -101,7 +105,7 @@ def _bind_signal_storage(monkeypatch) -> None:
     )
 
 
-def test_signal_identity_excludes_human_and_job_fields_but_includes_semantics(
+def test_signal_identity_excludes_human_and_scheduling_fields_but_includes_semantics(
     monkeypatch,
 ) -> None:
     from src.portfolios.universe_market_cap_signal import build_universe_market_cap_signal
@@ -114,20 +118,16 @@ def test_signal_identity_excludes_human_and_job_fields_but_includes_semantics(
         "maximum_forward_fill_seconds": 172_800,
     }
     first = build_universe_market_cap_signal(
-        SimpleNamespace(**semantics, name="first", job_uid=None)
+        SimpleNamespace(**semantics, name="first", scheduled=True)
     )
     renamed = build_universe_market_cap_signal(
-        SimpleNamespace(
-            **semantics,
-            name="renamed",
-            job_uid="33333333-3333-3333-3333-333333333333",
-        )
+        SimpleNamespace(**semantics, name="renamed", scheduled=False)
     )
     changed = build_universe_market_cap_signal(
         SimpleNamespace(
             **{**semantics, "maximum_forward_fill_seconds": 86_400},
             name="first",
-            job_uid=None,
+            scheduled=True,
         )
     )
 
@@ -276,72 +276,3 @@ def test_materialized_portfolio_semantics_require_new_configuration(monkeypatch)
             "cccccccc-cccc-cccc-cccc-cccccccccccc",
             valuation_quote_asset_uid="dddddddd-dddd-dddd-dddd-dddddddddddd",
         )
-
-
-def test_job_launchers_have_no_business_arguments() -> None:
-    import inspect
-
-    from src.jobs.run_binance_market_cap_portfolio import main as portfolio_main
-    from src.jobs.run_binance_market_cap_signal import main as signal_main
-
-    assert not inspect.signature(signal_main).parameters
-    assert not inspect.signature(portfolio_main).parameters
-
-
-def test_referenced_signal_delete_checks_before_touching_job(monkeypatch) -> None:
-    from src.operations import portfolio_jobs
-
-    configuration = SimpleNamespace(
-        uid="11111111-1111-1111-1111-111111111111",
-        job_uid="22222222-2222-2222-2222-222222222222",
-    )
-    touched_job = False
-
-    def fail_dependency_check(_configuration):
-        raise ValueError("referenced")
-
-    def touch_job(*_args, **_kwargs):
-        nonlocal touched_job
-        touched_job = True
-
-    monkeypatch.setattr(portfolio_jobs, "get_signal_configuration", lambda _uid: configuration)
-    monkeypatch.setattr(
-        portfolio_jobs, "assert_signal_configuration_deletable", fail_dependency_check
-    )
-    monkeypatch.setattr(portfolio_jobs, "_job", touch_job)
-
-    with pytest.raises(ValueError, match="referenced"):
-        portfolio_jobs.delete_signal_job(configuration.uid)
-
-    assert not touched_job
-
-
-def test_job_run_resolution_uses_job_run_uid_then_job_uid(monkeypatch) -> None:
-    from src.operations import portfolio_jobs
-
-    run = SimpleNamespace(
-        uid="11111111-1111-1111-1111-111111111111",
-        job_uid="22222222-2222-2222-2222-222222222222",
-        organization_environment_uid=None,
-    )
-    configuration = SimpleNamespace(uid="33333333-3333-3333-3333-333333333333")
-
-    class FakeJobRun:
-        @classmethod
-        def filter(cls, **kwargs):
-            assert kwargs["uid"] == run.uid
-            return [run]
-
-    monkeypatch.setattr("mainsequence.client.JobRun", FakeJobRun)
-    monkeypatch.setattr(
-        portfolio_jobs,
-        "get_signal_configuration_by_job_uid",
-        lambda job_uid: configuration if str(job_uid) == run.job_uid else None,
-    )
-
-    resolved, resolved_run = portfolio_jobs._resolve_current_configuration(
-        kind="signal", job_run_uid=run.uid
-    )
-
-    assert resolved is configuration
-    assert resolved_run is run

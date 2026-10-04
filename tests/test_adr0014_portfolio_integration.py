@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
-from api.app.portfolio_schemas import JobSettingsRequest, PortfolioCreateRequest
+from api.app.portfolio_schemas import PortfolioCreateRequest
 from api.app.services.portfolio_resources import portfolio_capabilities
 
 from src.assets.binance_asset_characteristics import (
@@ -236,11 +236,6 @@ def test_portfolio_api_does_not_expose_instrument_translation() -> None:
         "bars_configuration_uid": "bars",
         "rebalance_configuration_uid": "rebalance",
         "valuation_quote_asset_uid": "quote",
-        "job": JobSettingsRequest(
-            schedule_type="interval",
-            schedule_every=1,
-            schedule_period="days",
-        ),
     }
     request = PortfolioCreateRequest(**common)
     assert request.initial_nav is None

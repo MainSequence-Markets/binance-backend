@@ -1,4 +1,4 @@
-"""API shaping for owned Main Sequence Signal and Portfolio JobRuns."""
+"""API shaping for runs of the workflow-declared Signal and Portfolio Jobs."""
 
 from __future__ import annotations
 
@@ -10,16 +10,13 @@ from ..schemas import JobRunStatusResponse
 
 
 def get_job_run(job_run_uid: str) -> JobRunStatusResponse | None:
-    result = get_configuration_job_run(job_run_uid)
-    if result is None:
+    run = get_configuration_job_run(job_run_uid)
+    if run is None:
         return None
-    configuration_uid, run = result
     payload = asdict(run)
     failure_message = payload.pop("failure_message")
     return JobRunStatusResponse(
         **payload,
-        configuration_uid=configuration_uid,
-        command_args=[],
         error=(
             {
                 "code": "job_run_failed",

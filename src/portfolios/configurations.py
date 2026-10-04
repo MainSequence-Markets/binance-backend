@@ -1,8 +1,11 @@
 """Durable Universe-backed market-cap signal and portfolio configurations.
 
-These connector-owned rows contain calculation intent only. Main Sequence Jobs own
-their schedule, compute, image and execution state; configuration rows retain only
-the optional one-to-one ``job_uid`` relationship.
+These connector-owned rows contain calculation intent plus one operational flag,
+``scheduled``: whether the scheduled run of the kind's workflow-declared Job includes the
+configuration. The Job's schedule, compute and image belong to its declaration in
+``.mainsequence/workflows/binance-connectors-api.yaml``, and JobRuns own execution state
+(ADR 0018). The ``job_uid`` column of the former one-Job-per-configuration design stays in
+the schema but is no longer read or written.
 """
 
 from __future__ import annotations
@@ -96,8 +99,8 @@ class BinanceMarketCapSignalConfigurationTable(
     __markets_base_identifier__ = "BinanceMarketCapSignalConfiguration"
     __metatable_description__ = (
         "Durable Binance market-cap signal definitions linking one materialized Derived "
-        "Universe to the project's canonical BinanceMarketCapTS dataset. Operational Job "
-        "settings remain on the linked Main Sequence Job."
+        "Universe to the project's canonical BinanceMarketCapTS dataset. The shared signal "
+        "Job declared in the repository workflow runs them."
     )
     __table_args__ = markets_table_args(
         "BinanceMarketCapSignalConfiguration",
@@ -161,11 +164,21 @@ class BinanceMarketCapSignalConfigurationTable(
             "Maximum age in seconds of a signal observation used at a rebalance event.",
         ),
     )
+    scheduled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        info=_info(
+            "Scheduled",
+            "Whether the scheduled run of the shared signal Job includes this configuration.",
+        ),
+    )
     job_uid: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         nullable=True,
         info=_info(
-            "Job UID", "Dedicated Main Sequence Job; all operational settings stay Job-owned."
+            "Job UID",
+            "Retired: the dedicated Job of the former one-Job-per-configuration design.",
         ),
     )
     created_at: Mapped[dt.datetime] = mapped_column(
@@ -296,7 +309,7 @@ class BinanceMarketCapPortfolioConfigurationTable(
     BinanceMarketsMetaTableMixin,
     MarketsBase,
 ):
-    """One durable analytical portfolio definition and optional Job link."""
+    """One durable analytical portfolio definition."""
 
     __project_storage_concept__ = "market_cap_portfolio_configuration"
     __markets_base_identifier__ = "BinanceMarketCapPortfolioConfiguration"
@@ -304,8 +317,8 @@ class BinanceMarketCapPortfolioConfigurationTable(
         "Durable Binance market-cap portfolio definitions composed from a canonical signal, "
         "one reusable Binance bars configuration, a persisted-calendar rebalance policy, and "
         "a currency valuation quote. Exposure is either direct currency holdings or mapped "
-        "linear Binance USD-M perpetual Futures. Operational Job settings remain on the "
-        "linked Main Sequence Job."
+        "linear Binance USD-M perpetual Futures. The shared portfolio Job declared in the "
+        "repository workflow runs them."
     )
     __table_args__ = markets_table_args(
         "BinanceMarketCapPortfolioConfiguration",
@@ -456,11 +469,21 @@ class BinanceMarketCapPortfolioConfigurationTable(
         nullable=True,
         info=_info("Portfolio UID", "Materialized canonical ms-markets Portfolio identity."),
     )
+    scheduled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        info=_info(
+            "Scheduled",
+            "Whether the scheduled run of the shared portfolio Job includes this configuration.",
+        ),
+    )
     job_uid: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         nullable=True,
         info=_info(
-            "Job UID", "Dedicated Main Sequence Job; all operational settings stay Job-owned."
+            "Job UID",
+            "Retired: the dedicated Job of the former one-Job-per-configuration design.",
         ),
     )
     created_at: Mapped[dt.datetime] = mapped_column(
@@ -495,7 +518,7 @@ class BinanceMarketCapSignalConfiguration(MarketsMetaTableRow):
     derived_universe_uid: uuid.UUID | None = None
     weighting_method: WeightingMethod
     maximum_forward_fill_seconds: int
-    job_uid: uuid.UUID | None
+    scheduled: bool
     created_at: dt.datetime
     updated_at: dt.datetime
 
@@ -549,7 +572,7 @@ class BinanceMarketCapPortfolioConfiguration(MarketsMetaTableRow):
     fail_on_missing_prices: bool
     commission_fee: float
     portfolio_uid: uuid.UUID | None
-    job_uid: uuid.UUID | None
+    scheduled: bool
     created_at: dt.datetime
     updated_at: dt.datetime
 
@@ -704,6 +727,7 @@ def create_signal_configuration(
     description: str | None = None,
     weighting_method: str = "market_cap",
     maximum_forward_fill_seconds: int = DEFAULT_MAXIMUM_FORWARD_FILL_SECONDS,
+    scheduled: bool = True,
     uid: uuid.UUID | str | None = None,
 ) -> BinanceMarketCapSignalConfiguration:
     _start_runtime()
@@ -749,7 +773,7 @@ def create_signal_configuration(
             "maximum_forward_fill_seconds": _positive_seconds(
                 maximum_forward_fill_seconds, label="maximum_forward_fill_seconds"
             ),
-            "job_uid": None,
+            "scheduled": bool(scheduled),
             "created_at": now,
             "updated_at": now,
         },
@@ -764,16 +788,6 @@ def get_signal_configuration(
 ) -> BinanceMarketCapSignalConfiguration | None:
     _start_runtime()
     return BinanceMarketCapSignalConfiguration.get_by_uid(configuration_uid)
-
-
-def get_signal_configuration_by_job_uid(
-    job_uid: uuid.UUID | str,
-) -> BinanceMarketCapSignalConfiguration | None:
-    _start_runtime()
-    rows = BinanceMarketCapSignalConfiguration.filter(job_uid=str(job_uid), limit=2)
-    if len(rows) > 1:
-        raise RuntimeError(f"Job {job_uid!s} is linked to multiple signal configurations.")
-    return rows[0] if rows else None
 
 
 def list_signal_configurations(
@@ -798,11 +812,11 @@ def update_signal_configuration(
     *,
     name: str | None = None,
     description: str | None | object = _UNSET,
-    job_uid: uuid.UUID | str | None | object = _UNSET,
     universe_uid: uuid.UUID | str | None = None,
     derived_universe_uid: uuid.UUID | str | None = None,
     weighting_method: str | None = None,
     maximum_forward_fill_seconds: int | None = None,
+    scheduled: bool | None = None,
 ) -> BinanceMarketCapSignalConfiguration:
     current = get_signal_configuration(configuration_uid)
     if current is None:
@@ -853,8 +867,8 @@ def update_signal_configuration(
         values["maximum_forward_fill_seconds"] = _positive_seconds(
             maximum_forward_fill_seconds, label="maximum_forward_fill_seconds"
         )
-    if job_uid is not _UNSET:
-        values["job_uid"] = None if job_uid is None else uuid.UUID(str(job_uid))
+    if scheduled is not None:
+        values["scheduled"] = bool(scheduled)
     updated = BinanceMarketCapSignalConfiguration.update(configuration_uid, values)
     ensure_signal_metadata(updated)
     return updated
@@ -1099,6 +1113,7 @@ def create_portfolio_configuration(
     valuation_maximum_staleness_seconds: int = DEFAULT_VALUATION_MAXIMUM_STALENESS_SECONDS,
     fail_on_missing_prices: bool = True,
     commission_fee: float = 0.00018,
+    scheduled: bool = True,
     uid: uuid.UUID | str | None = None,
 ) -> BinanceMarketCapPortfolioConfiguration:
     signal_uid = uuid.UUID(str(signal_configuration_uid))
@@ -1163,7 +1178,7 @@ def create_portfolio_configuration(
             "fail_on_missing_prices": bool(fail_on_missing_prices),
             "commission_fee": float(commission_fee),
             "portfolio_uid": None,
-            "job_uid": None,
+            "scheduled": bool(scheduled),
             "created_at": now,
             "updated_at": now,
         },
@@ -1176,16 +1191,6 @@ def get_portfolio_configuration(
 ) -> BinanceMarketCapPortfolioConfiguration | None:
     _start_runtime()
     return BinanceMarketCapPortfolioConfiguration.get_by_uid(configuration_uid)
-
-
-def get_portfolio_configuration_by_job_uid(
-    job_uid: uuid.UUID | str,
-) -> BinanceMarketCapPortfolioConfiguration | None:
-    _start_runtime()
-    rows = BinanceMarketCapPortfolioConfiguration.filter(job_uid=str(job_uid), limit=2)
-    if len(rows) > 1:
-        raise RuntimeError(f"Job {job_uid!s} is linked to multiple portfolio configurations.")
-    return rows[0] if rows else None
 
 
 def list_portfolio_configurations(
@@ -1278,7 +1283,9 @@ def update_portfolio_configuration(
             values[key] = float(value)
         elif key == "fail_on_missing_prices" and value is not None:
             values[key] = bool(value)
-        elif key in {"portfolio_uid", "job_uid"}:
+        elif key == "scheduled" and value is not None:
+            values[key] = bool(value)
+        elif key == "portfolio_uid":
             values[key] = None if value is None else uuid.UUID(str(value))
     if signal.derived_universe_uid is not None:
         values["exposure_type"] = exposure_type
@@ -1344,6 +1351,41 @@ def _list_rows(
         execute_markets_operation(count_operation, context=runtime.context)
     )
     return rows, int(count_rows[0].get("count", 0)) if count_rows else 0
+
+
+def _scheduled_rows(*, table: type, row_type: type) -> list[Any]:
+    from msm.bootstrap import resolve_runtime
+    from msm.repositories.base import compile_markets_statement, execute_markets_operation
+
+    _start_runtime()
+    runtime = resolve_runtime(models=[table], row_model_name=row_type.__name__)
+    operation = compile_markets_statement(
+        select(table).where(table.scheduled.is_(True)).order_by(table.name.asc(), table.uid.asc()),
+        context=runtime.context,
+        operation="select",
+    )
+    return [
+        row_type.model_validate(row)
+        for row in operation_result_rows(
+            execute_markets_operation(operation, context=runtime.context)
+        )
+    ]
+
+
+def scheduled_signal_configurations() -> list[BinanceMarketCapSignalConfiguration]:
+    """Return every signal configuration the signal Job's scheduled run includes."""
+    return _scheduled_rows(
+        table=BinanceMarketCapSignalConfigurationTable,
+        row_type=BinanceMarketCapSignalConfiguration,
+    )
+
+
+def scheduled_portfolio_configurations() -> list[BinanceMarketCapPortfolioConfiguration]:
+    """Return every portfolio configuration the portfolio Job's scheduled run includes."""
+    return _scheduled_rows(
+        table=BinanceMarketCapPortfolioConfigurationTable,
+        row_type=BinanceMarketCapPortfolioConfiguration,
+    )
 
 
 def signal_configurations_by_uids(
@@ -1419,10 +1461,8 @@ __all__ = [
     "delete_signal_configuration",
     "ensure_signal_metadata",
     "get_portfolio_configuration",
-    "get_portfolio_configuration_by_job_uid",
     "get_rebalance_configuration",
     "get_signal_configuration",
-    "get_signal_configuration_by_job_uid",
     "list_portfolio_configurations",
     "list_rebalance_configurations",
     "list_signal_configurations",
@@ -1434,6 +1474,8 @@ __all__ = [
     "normalize_weighting_method",
     "project_portfolio_configuration_models",
     "rebalance_configurations_by_uids",
+    "scheduled_portfolio_configurations",
+    "scheduled_signal_configurations",
     "signal_configurations_by_uids",
     "update_portfolio_configuration",
     "update_rebalance_configuration",
