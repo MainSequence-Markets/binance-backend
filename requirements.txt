@@ -101,12 +101,12 @@ keyring==25.7.0
     #   mainsequence-metatable
 korean-lunar-calendar==0.3.1
     # via exchange-calendars
-mainsequence==9.0.5
+mainsequence==9.0.6
     # via
     #   binance-connectors
     #   mainsequence-metatable
     #   ms-markets
-mainsequence-metatable==0.1.18
+mainsequence-metatable==0.1.20
     # via
     #   binance-connectors
     #   ms-markets
@@ -122,7 +122,7 @@ more-itertools==11.1.0
     # via
     #   jaraco-classes
     #   jaraco-functools
-ms-markets==2.2.2
+ms-markets==2.2.5
     # via binance-connectors
 narwhals==2.22.1
     # via scikit-learn

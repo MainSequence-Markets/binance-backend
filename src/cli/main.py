@@ -512,8 +512,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--local",
         action="store_true",
         help=(
-            "Autogenerate against this project's running local MetaTables API "
-            "(`metatables serve --local`) instead of the selected environment."
+            "Autogenerate against the laptop's running local MetaTables API "
+            "(`metatables serve --local`, started from any checkout) instead of the selected "
+            "environment."
         ),
     )
     migrations_revision_parser.set_defaults(handler=_run_migrations_revision)

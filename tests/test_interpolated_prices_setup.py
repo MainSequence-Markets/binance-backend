@@ -147,7 +147,11 @@ class InterpolatedPricesSetupTests(unittest.TestCase):
 
     def test_preparation_refuses_an_api_that_is_not_in_local_mode(self) -> None:
         with (
-            patch("metatables.configure_local_client", return_value="http://127.0.0.1:18473"),
+            patch(
+                "metatables.configure_local_client",
+                autospec=True,
+                return_value="http://127.0.0.1:18473",
+            ),
             patch("metatables.get_runtime_status", return_value={"local_mode": False}),
             patch.object(setup, "_run_metatables_command") as run_command,
             self.assertRaisesRegex(RuntimeError, "not running in Local mode"),
@@ -156,17 +160,21 @@ class InterpolatedPricesSetupTests(unittest.TestCase):
 
         run_command.assert_not_called()
 
-    def test_select_local_runtime_uses_this_project(self) -> None:
+    def test_select_local_runtime_uses_the_laptops_local_api(self) -> None:
+        # autospec keeps the installed signature: since MetaTables 0.1.19 the client reads the
+        # laptop's one local API from server.json and takes no project argument.
         emitted: list[str] = []
         with (
             patch(
-                "metatables.configure_local_client", return_value="http://127.0.0.1:18473"
+                "metatables.configure_local_client",
+                autospec=True,
+                return_value="http://127.0.0.1:18473",
             ) as configure,
             patch("metatables.get_runtime_status", return_value={"local_mode": True}),
         ):
             url = setup._select_local_runtime(emitted.append)
 
-        configure.assert_called_once_with(setup._PROJECT_ROOT)
+        configure.assert_called_once_with()
         self.assertEqual(url, "http://127.0.0.1:18473")
         self.assertEqual(emitted, ["Local MetaTables runtime: http://127.0.0.1:18473"])
 

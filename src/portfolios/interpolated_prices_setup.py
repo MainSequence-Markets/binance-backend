@@ -3,9 +3,9 @@
 The storage table's name derives from the source bars ``TimeIndexMetaTable`` UID and cadence, so
 each environment has its own table. Two paths create and register it:
 
-- Local development: :func:`prepare_interpolated_prices_schema` selects this project's running
-  local MetaTables API (``metatables serve --local``), generates the revision when none creates the
-  table, and applies it with ``metatables --local migrations``.
+- Local development: :func:`prepare_interpolated_prices_schema` selects the laptop's running
+  local MetaTables API (``metatables serve --local``, started from any checkout), generates the
+  revision when none creates the table, and applies it with ``metatables --local migrations``.
 - Hosted environments: the deployment workflow's migration Job
   (``src/jobs/migrate_binance_connectors.py``) applies the dynamic provider configured by
   :func:`plan_deployment_interpolated_prices_migration`, once a committed revision creates the
@@ -140,16 +140,21 @@ def _run_metatables_command(
 
 
 def _select_local_runtime(emit: EmitFn | None) -> str:
-    """Point this process at the project's running local MetaTables API, in Local mode."""
+    """Point this process at the laptop's running local MetaTables API, in Local mode.
+
+    Since MetaTables 0.1.19 a laptop runs one local API, whichever checkout started it, and
+    ``configure_local_client()`` takes no project: it reads that API's ``server.json`` from the local
+    storage directory (``METATABLES_LOCAL_STORAGE_DIR`` when set).
+    """
 
     from metatables import configure_local_client, get_runtime_status
 
-    url = configure_local_client(_PROJECT_ROOT)
+    url = configure_local_client()
     if get_runtime_status().get("local_mode") is not True:
         raise RuntimeError(
-            f"The MetaTables API at {url} is not running in Local mode. Select Local in its "
-            "Settings, or restart `metatables serve --local`, before preparing storage. Hosted "
-            "environments are migrated by the deployment workflow's migration Job."
+            f"The MetaTables API at {url} is not running in Local mode. Restart "
+            "`metatables serve --local` before preparing storage. Hosted environments are "
+            "migrated by the deployment workflow's migration Job."
         )
     if emit is not None:
         emit(f"Local MetaTables runtime: {url}")
@@ -177,7 +182,7 @@ def prepare_interpolated_prices_schema(
     """Attach the bars source, optionally migrate dynamic storage, and verify registration.
 
     Preparation writes only to the local MetaTables runtime: before any catalog call it selects
-    this project's running local API (``metatables serve --local``) and requires Local mode, then
+    the laptop's running local API (``metatables serve --local``) and requires Local mode, then
     generates the revision when none creates the table and applies it with
     ``metatables --local migrations``. Hosted environments are migrated by the deployment
     workflow's migration Job. ``check_only`` verifies registration in the environment this process

@@ -10,9 +10,9 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "boto3>=1.42.78",
     "fastapi>=0.135.3",
-    "mainsequence>=9.0.5,<10",
-    "mainsequence-metatable>=0.1.18,<0.2",
-    "ms-markets[portfolios]>=2.2.2,<3",
+    "mainsequence>=9.0.6,<10",
+    "mainsequence-metatable>=0.1.20,<0.2",
+    "ms-markets[portfolios]>=2.2.5,<3",
     "pip>=26.0.1",
     "setuptools>=82.0.1",
     "uvicorn==0.52.4",
