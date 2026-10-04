@@ -5,7 +5,8 @@ operational step of [ADR 0006](0006-adopt-sdk-managed-metatable-migration-provid
 is amended by [ADR 0017](0017-single-deployment-workflow.md): the bars Job moved from
 `binance-bars-update.yaml` into `binance-connectors-api.yaml`, still outside the graph.
 
-Date: 2026-10-03
+Date: 2026-10-03 (floors raised to `mainsequence` 9.0.6, `mainsequence-metatable` 0.1.20 and
+`ms-markets` 2.2.5 on 2026-10-04)
 
 ## Context
 
@@ -23,6 +24,20 @@ records each table's cascade targets (system migration `0010_cascade_targets`) a
 table's own grants: a foreign key's action belongs to the referencing table, so whoever deletes a
 referenced row needs no access to the referencing tables, and the pre-flight reports cascade effects
 as information, never as blockers (MetaTables ADR api/0007, amended 2026-10-03, and ADR api/0016).
+
+`mainsequence-metatable` 0.1.19 runs one local API per laptop (MetaTables ADR client/0011, amended
+2026-10-03). The launcher publishes its address and token in `server.json` in the local storage
+directory; `configure_local_client()`, which no longer takes a project, and the global `--local`
+option read that file from any checkout. A second `serve --local` reports the running API and exits,
+and commits or branch changes need no restart. 0.1.19 also removes the Local/Hosted switch and its
+fields in `/runtime-context/`, and the client's runtime descriptor rejects fields it does not know.
+0.1.20 requires `mainsequence>=9.0.6` and retries runtime-access requests that time out.
+`mainsequence` 9.0.6 never replays a POST, PUT, PATCH or DELETE, bounds read-only retries by one
+timeout, and ships PyJWT and cryptography in the base package instead of the `server` extra.
+`ms-markets` 2.2.3 to 2.2.5 add the MetaTables delete impact to its own bulk-delete preflights and
+omit unset optional fields of its bulk-action and tabular-frame contract models. This repository's
+API mounts none of those ms-markets routes, its own preflight routes set every field, and it builds
+no tabular frames.
 
 Workflow API 2.3.0 supports that Job: `execution.steps` orders `prepare_image`, `run_job` and
 `deploy` steps, and the product kinds (`fastapi`, `job`, ...) replace the generic
@@ -54,8 +69,8 @@ they reserve and finalize:
 
 ## Decision
 
-1. Require `mainsequence>=9.0.5,<10`, `mainsequence-metatable>=0.1.18,<0.2` and
-   `ms-markets[portfolios]>=2.2.2,<3`.
+1. Require `mainsequence>=9.0.6,<10`, `mainsequence-metatable>=0.1.20,<0.2` and
+   `ms-markets[portfolios]>=2.2.5,<3`.
 2. `src/jobs/migrate_binance_connectors.py` is the migration Job. It calls
    `metatables.upgrade_application` and prints one line per provider, in this order:
    1. `src.migrations:migration`, which applies every revision of the shared history, including
@@ -75,7 +90,8 @@ they reserve and finalize:
    is `image` (`prepare_image` of the API) → `migrate` (`run_job`, `image_from: image`) →
    `deploy_api` (`needs: [migrate]`). `binance-bars-update.yaml` stays outside the graph.
 4. Developer tools target only the local runtime. `prepare-interpolated-prices` selects the
-   project's running local API, requires Local mode, and runs `metatables --local migrations`;
+   laptop's running local API with `configure_local_client()`, requires Local mode, and runs
+   `metatables --local migrations`;
    `--check-only` stays a read-only verification. `binance-connectors migrations revision` gains
    `--local`. The example verifies registration instead of authoring and applying migrations. Every
    hint says: local development runs `metatables --local migrations upgrade --provider
@@ -112,10 +128,13 @@ they reserve and finalize:
   `MetaTable.get_impact(action="delete_rows")` lists the effects before a delete. On the local SQLite
   runtime, MetaTables also checks the cascade's own reads and writes, so a local delete of a
   referenced row needs access to the referencing tables (MetaTables ADR api/0007).
-- The hosted MetaTables API must run 0.1.18 or later. Before 0.1.17 it rejects these keys at
-  finalization (`cascading_foreign_key_unsupported`), which fails the migration Job and stops the API
-  rollout; 0.1.17 registers them but keeps write on a referenced table only for callers who can
-  write every table its cascades modify.
+- The environment's MetaTables API must run 0.1.19 or later, and 0.1.20 matches the lock. The 0.1.20
+  client rejects the `/runtime-context/` of an older API, because it still sends the removed
+  `runtime_switch_available`, `runtime_switch_error` and `hosted_environment_target`, so
+  `upgrade_application` fails before it migrates anything and the API does not roll out. Older APIs
+  also mishandle the cascading keys: before 0.1.17 they reject them at finalization
+  (`cascading_foreign_key_unsupported`), and 0.1.17 keeps write on a referenced table only for
+  callers who can write every table its cascades modify.
 
 ## Verification
 

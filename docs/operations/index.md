@@ -25,8 +25,8 @@ migrated by the deployment workflow's migration Job. See
 
 `git push` publishes a branch, and the project's single workflow file,
 `.mainsequence/workflows/binance-connectors-api.yaml`, decides what deploys. `mainsequence
-code-repository sync` (SDK 9.0.5) only refreshes the local dependency files (`uv lock`, `uv sync`,
-`uv export --locked --no-dev --no-hashes`); it does not bump, tag, commit or push.
+code-repository sync` (since SDK 9.0.5) only refreshes the local dependency files (`uv lock`,
+`uv sync`, `uv export --locked --no-dev --no-hashes`); it does not bump, tag, commit or push.
 
 The workflow (API 2.3.0) declares every resource the project deploys
 ([ADR 0016](../adr/0016-deployment-migration-job.md),
@@ -67,17 +67,24 @@ needs `migrate` and that image step.
 
 Five project foreign keys cascade or set null, four of them into ms-markets tables: deleting an
 ms-markets Account or Asset deletes its Binance rows, deleting a Portfolio clears the portfolio
-configuration's `portfolio_uid`, and deleting a Derived Universe deletes its mappings. The hosted
-MetaTables API must run 0.1.18 or later: earlier releases reject these keys or narrow write on the
-tables they reference ([ADR 0016](../adr/0016-deployment-migration-job.md#consequences)).
+configuration's `portfolio_uid`, and deleting a Derived Universe deletes its mappings. MetaTables
+0.1.18 and later register these keys and leave write on the tables they reference unchanged.
+
+The environment's MetaTables API must run 0.1.19 or later, and 0.1.20 matches this repository's
+lock. The `mainsequence-metatable` 0.1.20 client rejects the runtime context of an older API, which
+still reports the runtime-switch fields that 0.1.19 removed, so the migration Job would fail before
+it migrates anything and the API would not roll out
+([ADR 0016](../adr/0016-deployment-migration-job.md#consequences)).
 
 Rules:
 
 - Develop locally: author the revision and apply it to the local runtime. Enable local development
   once with `metatables init --local`, start the local API with `metatables serve --local`, then run
-  `metatables --local migrations upgrade --provider src.migrations:migration`. The local runtime must
-  already contain the ms-markets tables the project tables reference; this repository does not
-  migrate them.
+  `metatables --local migrations upgrade --provider src.migrations:migration`. A laptop runs one
+  local API (MetaTables 0.1.19 and later): if one is already running, started from any checkout,
+  `serve --local` reports it and exits, and this checkout's `--local` commands use it. Commits and
+  branch changes need no restart. The local runtime must already contain the ms-markets tables the
+  project tables reference; this repository does not migrate them.
 - Commit the revision with the code that needs it, and keep it usable by the release still serving:
   add first, drop or rename in a later release.
 - Never run `metatables migrations upgrade` or `downgrade` against a hosted runtime, and never
@@ -108,12 +115,13 @@ On each platform branch that receives this change (`main` first):
    `.mainsequence/workflows/binance-connectors-api.yaml` with status `created` and its
    `target_uid`. Its image comes from the pushed commit.
 3. Check whether the push removed the old Job. A backend that implements tdag-django ADR-077
-   (implemented on tdag-django `development` on 2026-10-03) deletes a target whose declaration is
-   gone, after it creates the new one, and lists it under `deletions` with status `deleted`. On an
-   older backend, or with status `deletion_blocked`, the old Job stays: delete it in the platform UI,
-   or from a checkout of the branch with
+   (implemented on tdag-django `development` on 2026-10-03, and documented in SDK 9.0.6 as "a
+   workflow declaration owns its target") deletes a target whose declaration is gone, after it
+   creates the new one, and lists it under `deletions` with status `deleted`. On an older backend,
+   or with status `deletion_blocked`, the old Job stays: delete it in the platform UI, or from a
+   checkout of the branch with
    `uv run python -c "from mainsequence.client import Job; Job.destroy_by_uid('<old Job UID>')"`.
-   The `mainsequence` 9.0.5 CLI has no Job delete command.
+   The `mainsequence` 9.0.6 CLI has no Job delete command.
 4. Confirm one Job is left: the `jobs list` command from step 1 lists only the new UID.
 
 Until the old Job is deleted, the branch has two `Binance Bars Update` Jobs. The old one keeps the

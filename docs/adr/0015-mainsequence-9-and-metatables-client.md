@@ -2,8 +2,8 @@
 
 Status: Accepted (dependency lock pending the `ms-markets` 2.x PyPI release); amends
 [ADR 0006](0006-adopt-sdk-managed-metatable-migration-provider.md); amended by
-[ADR 0016](0016-deployment-migration-job.md), which raises the floors to `mainsequence` 9.0.5,
-`mainsequence-metatable` 0.1.18 and `ms-markets` 2.2.2 and limits `metatables migrations upgrade` and
+[ADR 0016](0016-deployment-migration-job.md), which raises the floors to `mainsequence` 9.0.6,
+`mainsequence-metatable` 0.1.20 and `ms-markets` 2.2.5 and limits `metatables migrations upgrade` and
 `downgrade` to the local runtime: hosted environments are migrated by the deployment workflow's
 migration Job
 

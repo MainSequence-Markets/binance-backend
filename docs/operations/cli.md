@@ -122,10 +122,10 @@ binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d
 binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d --check-only
 ```
 
-Preparation requires this project's running local MetaTables API (`metatables serve --local`) in
-Local mode and runs `metatables --local migrations revision` and `upgrade`. Hosted environments get
-the storage from the deployment workflow's migration Job once a committed revision creates the
-table. Portfolio preflight and `--check-only` never register assets, publish data, generate a revision, or apply a migration; `--check-only` verifies the environment the process selects. Signal and portfolio Job entrypoints resolve their configuration from `JOB_RUN_UID`; they do not accept business arguments.
+Preparation requires the laptop's running local MetaTables API (`metatables serve --local`, started
+from any checkout) in Local mode and runs `metatables --local migrations revision` and `upgrade`.
+Hosted environments get the storage from the deployment workflow's migration Job once a committed
+revision creates the table. Portfolio preflight and `--check-only` never register assets, publish data, generate a revision, or apply a migration; `--check-only` verifies the environment the process selects. Signal and portfolio Job entrypoints resolve their configuration from `JOB_RUN_UID`; they do not accept business arguments.
 
 The category-based commands below remain available as legacy compatibility paths.
 
@@ -152,7 +152,8 @@ narrow and does not enumerate every Binance bar family/frequency. Scopes: `asset
 trade-time bar table, `bars:kline:<freq>` for one kline table, `bars:imbalance`, and `all` for the
 default provider scope; or an explicit table identifier via `--table`. The `--name` becomes the
 Alembic message (revision filename); all scopes share one version table / history. `--local`
-autogenerates against this project's running local MetaTables API (`metatables serve --local`).
+autogenerates against the laptop's running local MetaTables API (`metatables serve --local`, started
+from any checkout).
 ```
 binance-connectors migrations revision --local --scope portfolio --name "add market cap table"
 binance-connectors migrations revision --local --scope bars:1d

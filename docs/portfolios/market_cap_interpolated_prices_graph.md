@@ -57,10 +57,10 @@ development, prepare it before the first graph run:
 ./.venv/bin/binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d
 ```
 
-The preparation selects this project's running local MetaTables API (`metatables serve --local`),
-generates the revision when none creates the table, applies it with `metatables --local migrations`,
-and fails if the configured storage is still absent. `--check-only` verifies the environment the
-process selects without writes.
+The preparation selects the laptop's running local MetaTables API (`metatables serve --local`,
+started from any checkout), generates the revision when none creates the table, applies it with
+`metatables --local migrations`, and fails if the configured storage is still absent.
+`--check-only` verifies the environment the process selects without writes.
 
 In hosted environments the deployment workflow's migration Job registers the storage of the 1d
 trade-time bars source, configured from that environment's catalog, once a committed revision creates
