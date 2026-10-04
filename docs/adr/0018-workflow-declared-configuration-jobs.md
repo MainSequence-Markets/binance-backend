@@ -145,9 +145,19 @@ schedule only decides how often the work runs.
   - A downgrade to 0016 kept the rows, and the upgrade then ran again.
 - **Revision 0017 on PostgreSQL.** It renders as
   `ALTER TABLE ... ADD COLUMN scheduled BOOLEAN DEFAULT true NOT NULL`.
+- **Revision 0017 through a local MetaTables API.** On 2026-10-05, `mainsequence-metatable` 0.1.20
+  ran an isolated local API on a fresh SQLite runtime. The ms-markets tables were installed as a
+  local-only prerequisite, and the project was upgraded to 0016.
+  - The deployment migration Job (`src/jobs/migrate_binance_connectors.py`) then reported
+    `0017 (migrated)`.
+  - Both configuration tables stayed `active` in the catalog, with `scheduled BOOLEAN NOT NULL
+    DEFAULT 1`.
+  - A downgrade to 0016 removed the column and kept the tables `active`. Upgrading to head
+    restored it.
+- **Dev server.** The branch `validate-workflow` endpoint on the dev server answered `valid` with no
+  errors or warnings for the binance `main` branch. Its normalized specs match the offline run.
+  - That branch has no per-configuration Jobs, only `Binance Bars Update` and the API's backing
+    Job. The cleanup in Operations has nothing to delete there.
 - **Not verified:**
   - creating the two Jobs by a push;
-  - a hosted manual run, the scheduled run, and run-job called from inside a Job runtime;
-  - the branch `validate-workflow` endpoint;
-  - running revision 0017 through the local MetaTables API, which failed with 401 because the
-    developer's SDK session had expired.
+  - a hosted manual run, the scheduled run, and run-job called from inside a Job runtime.
