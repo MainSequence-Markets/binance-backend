@@ -1,6 +1,9 @@
 # ADR 0007: Binance Account Registration And Holdings Snapshots
 
-Status: Accepted (implemented offline; live apply pending)
+Status: Accepted (implemented offline; live apply pending); migrations now follow
+[ADR 0016](0016-deployment-migration-job.md): local development applies them with
+`metatables --local migrations upgrade --provider src.migrations:migration`, and hosted runtimes are
+migrated only by the deployment workflow's migration Job
 
 Date: 2026-06-02
 
