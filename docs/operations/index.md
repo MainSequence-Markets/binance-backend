@@ -30,13 +30,16 @@ code-repository sync` (since SDK 9.0.5) only refreshes the local dependency file
 
 The workflow (API 2.3.0) declares every resource the project deploys
 ([ADR 0016](../adr/0016-deployment-migration-job.md),
-[ADR 0017](../adr/0017-single-deployment-workflow.md)):
+[ADR 0017](../adr/0017-single-deployment-workflow.md),
+[ADR 0018](../adr/0018-workflow-declared-configuration-jobs.md)):
 
 | Key | Kind | What it runs |
 |---|---|---|
 | `binance-connectors-api` | `fastapi` | the capability API, `api/app/main.py` |
 | `migrate-binance-connectors` | `job` | the deployment migration Job, `src/jobs/migrate_binance_connectors.py` |
 | `binance-bars-update` | `job` | the manual bars Job, `src/cli/run_bars_datanode_entry.py` |
+| `binance-market-cap-signal` | `job` | the signal Job, `src/jobs/run_binance_market_cap_signal.py`, daily at 00:30 UTC |
+| `binance-market-cap-portfolio` | `job` | the portfolio Job, `src/jobs/run_binance_market_cap_portfolio.py`, daily at 02:00 UTC |
 
 Its execution graph deploys the API only after the migration Job succeeds:
 
@@ -59,11 +62,11 @@ candidate image and applies, in order:
 A failed migration stops the rollout and the previous release keeps serving. The Job applies only
 this repository's providers: the ms-markets schema is migrated by the ms-markets deployment.
 
-The bars Job is declared in the same file, but no step references it. The backend prepares the image
-of a step-referenced Job when it admits the workflow run, so a step cannot make a Job's schedule wait
-for the migration. Left out of the steps, the bars Job keeps its own deployment policy. An API or
-agent added later goes into this file with its own `prepare_image` step and a `deploy` step that
-needs `migrate` and that image step.
+The bars Job and the two configuration Jobs are declared in the same file, but no step references
+them. The backend prepares the image of a step-referenced Job when it admits the workflow run, so a
+step cannot make a Job's schedule wait for the migration. Left out of the steps, each of these Jobs
+keeps its own deployment policy. An API or agent added later goes into this file with its own
+`prepare_image` step and a `deploy` step that needs `migrate` and that image step.
 
 Five project foreign keys cascade or set null, four of them into ms-markets tables: deleting an
 ms-markets Account or Asset deletes its Binance rows, deleting a Portfolio clears the portfolio
@@ -168,6 +171,65 @@ The manifest intentionally does not create a schedule. Add a platform schedule o
 output tables have been migrated (by the workflow's migration Job in hosted environments) and a
 manual run succeeds in the intended environment.
 
+## Signal And Portfolio Jobs
+
+Signal and portfolio configurations run on two Jobs declared in
+`.mainsequence/workflows/binance-connectors-api.yaml`, one per kind
+([ADR 0018](../adr/0018-workflow-declared-configuration-jobs.md)). No code creates a Job: since
+`mainsequence` 9.0.2 only a workflow declaration can, and the push that carries a declaration creates
+its Job.
+
+| Key | Display name | Daily schedule | Scheduled argument |
+|---|---|---|---|
+| `binance-market-cap-signal` | `Binance Market Cap Signal` | `30 0 * * *` UTC | `--scheduled` |
+| `binance-market-cap-portfolio` | `Binance Market Cap Portfolio` | `0 2 * * *` UTC | `--scheduled` |
+
+How they run:
+
+- **A manual run executes one configuration.** `POST /v1/signal-jobs/{uid}/actions/run`,
+  `POST /v1/portfolio-configurations/{uid}/actions/run`, `binance-connectors signal-job run <uid>`
+  and `binance-connectors portfolio run <uid>` all start a run of the kind's Job with the arguments
+  `--configuration-uid <uid>`.
+  - A run is refused while the configuration's newest run is pending or running, or while the Job's
+    image is not ready, which includes the image build after each push.
+  - A portfolio run also needs an allowed preflight.
+- **The scheduled run executes nothing itself.** It starts one `--configuration-uid` run for each
+  configuration whose `scheduled` flag is true. It skips configurations with a pending or running
+  run and portfolios whose preflight is blocked, prints what it launched, skipped and failed, and
+  fails if any start failed.
+- **`scheduled` is the only per-configuration operational setting**, and it defaults to true.
+  `POST /v1/signal-jobs/{uid}/actions/pause` and `resume` set it for a signal. `PATCH` sets it for
+  either kind, and so do the CLI's `--scheduled` and `--no-scheduled`.
+- **Schedule and compute belong to the declarations:** 0.25 CPU, 0.5 GiB and 3600 seconds for
+  each Job. To change them, edit the workflow file and push. A push re-applies the declared
+  schedule, so a schedule edited on the platform lasts only until the next push.
+- **Run history comes from each Job's 500 newest runs.** Configuration responses report the Job as
+  `job_uid` and `job`. Run lists and `/v1/operations/job-runs/{uid}` find a configuration's runs by
+  their `--configuration-uid` argument.
+
+The scheduled run starts other runs of its own Job from inside a Job. This has not yet been checked
+on a hosted runtime: confirm it on the first scheduled run after the push.
+
+### Cleanup Of Per-Configuration Jobs
+
+Before ADR 0018, the API created one Job per configuration. That worked with SDK 8.1.9, from
+2026-09-11 until the repository moved to 9.0.2 on 2026-10-01. Such a Job has no workflow binding,
+so no push deletes it. Nothing refers to it any more, but it keeps its schedule and its old image.
+Its runs fail or repeat work until it is deleted.
+
+On each platform branch, after the push that creates the two declared Jobs:
+
+1. List the candidates from a checkout of the branch:
+   `mainsequence code-repository jobs list --filter "name__contains=Binance Market Cap"`.
+   - The two declared Jobs are named exactly `Binance Market Cap Signal` and
+     `Binance Market Cap Portfolio`.
+   - A per-configuration Job is named `Binance Market Cap Signal — <configuration name> [<UID
+     prefix>]` or `Binance Market Cap Portfolio — <configuration name> [<UID prefix>]`.
+2. Delete each per-configuration Job in the platform UI, or with
+   `uv run python -c "from mainsequence.client import Job; Job.destroy_by_uid('<Job UID>')"`.
+   The `mainsequence` 9.0.6 CLI has no Job delete command. Deleting a Job also deletes its JobRuns.
+3. Check that the list from step 1 shows only the two declared Jobs.
+
 ## macOS SSL Notes
 
 The Binance fetch helpers use a shared SSL context builder in `src/http_utils.py`.
@@ -265,5 +327,8 @@ To refresh the market-cap state artifact from Binance before registration:
 
 - The bars Job (`binance-bars-update` in `.mainsequence/workflows/binance-connectors-api.yaml`)
   declares no schedule; schedules and per-run arguments remain deployment configuration.
+- Every signal configuration shares the signal Job's schedule and compute, and every portfolio
+  configuration shares the portfolio Job's. A configuration's run history covers its Job's 500
+  newest runs.
 - Dashboard release operations are not active yet because the repository only contains the scaffold app.
 - The new Binance DataNodes were implemented but were not run in this task.

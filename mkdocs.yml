@@ -44,4 +44,5 @@ nav:
       - mainsequence 9, metatables Client, And ms-markets 2: adr/0015-mainsequence-9-and-metatables-client.md
       - Deployment Migration Job: adr/0016-deployment-migration-job.md
       - Single Deployment Workflow: adr/0017-single-deployment-workflow.md
+      - Workflow-Declared Configuration Jobs: adr/0018-workflow-declared-configuration-jobs.md
   - Documentation Summary: SUMMARY.md

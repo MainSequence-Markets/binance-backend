@@ -1,6 +1,8 @@
 # ADR 0017: Declare Every Deployed Resource In One Workflow File
 
-Status: Accepted; amends decision 3 of [ADR 0016](0016-deployment-migration-job.md)
+Status: Accepted; amends decision 3 of [ADR 0016](0016-deployment-migration-job.md).
+[ADR 0018](0018-workflow-declared-configuration-jobs.md) declares the Signal and Portfolio Jobs in
+the same file, also outside `execution.steps`; they are no longer created at runtime.
 
 Date: 2026-10-03
 

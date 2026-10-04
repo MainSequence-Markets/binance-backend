@@ -3,6 +3,11 @@
 - Status: Accepted (implemented)
 - Date: 2026-09-10
 - Amended: 2026-09-13
+- Amended: 2026-10-04 by [ADR 0018](0018-workflow-declared-configuration-jobs.md): one
+  workflow-declared Job per configuration kind replaces the dedicated Job per configuration.
+  Runs select their configuration with `--configuration-uid`, configurations keep a `scheduled`
+  flag instead of a `job_uid` link, and the API no longer accepts nested `job` settings. Where the
+  Job ownership, signal execution lifecycle and HTTP sections below disagree, ADR 0018 applies.
 
 ## 2026-09-13 Amendment: Derived Universe Boundary
 

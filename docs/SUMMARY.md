@@ -42,3 +42,4 @@
   - [ADR 0015: mainsequence 9, metatables Client, And ms-markets 2](adr/0015-mainsequence-9-and-metatables-client.md)
   - [ADR 0016: Deployment Migration Job](adr/0016-deployment-migration-job.md)
   - [ADR 0017: Single Deployment Workflow](adr/0017-single-deployment-workflow.md)
+  - [ADR 0018: Workflow-Declared Configuration Jobs](adr/0018-workflow-declared-configuration-jobs.md)

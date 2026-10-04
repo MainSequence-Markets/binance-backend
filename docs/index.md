@@ -21,9 +21,9 @@ This repository is a MainSequence project for modeling Binance market identities
 
 - A live-validated DataNode run in this repository
 - Options, USD-M delivery, and COIN-M DataNodes
-- Job schedules in the workflow file, `.mainsequence/workflows/binance-connectors-api.yaml` (neither
-  its bars Job, `binance-bars-update`, nor its migration Job declares one; the bars Job's schedule
-  and per-run arguments are deployment configuration)
+- A schedule for the bars Job, `binance-bars-update`: its schedule and per-run arguments are
+  deployment configuration. Of the Jobs in `.mainsequence/workflows/binance-connectors-api.yaml`,
+  only the signal and portfolio Jobs declare one (daily, ADR 0018).
 - A verified SDK-native instrument layer for crypto spot, options, or futures
 
 ## Documentation Guide

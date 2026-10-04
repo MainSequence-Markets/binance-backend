@@ -96,12 +96,17 @@ account register --account-family usdm_futures
 
 ## Portfolios
 
-The preferred ADR 0013 workflow uses durable resources and dedicated Main Sequence Jobs:
+The preferred ADR 0013 workflow uses durable resources. Two Jobs declared in the workflow file run
+them, one for signals and one for portfolios
+([ADR 0018](../adr/0018-workflow-declared-configuration-jobs.md)). A configuration holds no
+schedule or compute of its own: `--no-scheduled` leaves it out of its Job's daily scheduled run.
 
 ```bash
-binance-connectors signal-job create --name "Top crypto market cap" --universe-uid <UNIVERSE_UID> --schedule-type interval --schedule-every 1 --schedule-period days
+binance-connectors signal-job create --name "Top crypto market cap" --universe-uid <UNIVERSE_UID>
 binance-connectors signal-job list
 binance-connectors signal-job run <SIGNAL_CONFIGURATION_UID>
+binance-connectors signal-job pause <SIGNAL_CONFIGURATION_UID>
+binance-connectors signal-job resume <SIGNAL_CONFIGURATION_UID>
 binance-connectors signal-job observations <SIGNAL_CONFIGURATION_UID>
 
 binance-connectors bars-configuration create --name "Daily Binance bars"
@@ -109,7 +114,7 @@ binance-connectors bars-configuration list
 
 binance-connectors portfolio-rebalance create --name "Daily crypto close"
 
-binance-connectors portfolio create --name "Top crypto in USDT" --signal-configuration-uid <SIGNAL_CONFIGURATION_UID> --bars-configuration-uid <BARS_CONFIGURATION_UID> --rebalance-configuration-uid <REBALANCE_CONFIGURATION_UID> --valuation-quote-asset-uid <USDT_ASSET_UID> --schedule-type interval --schedule-every 1 --schedule-period days
+binance-connectors portfolio create --name "Top crypto in USDT" --signal-configuration-uid <SIGNAL_CONFIGURATION_UID> --bars-configuration-uid <BARS_CONFIGURATION_UID> --rebalance-configuration-uid <REBALANCE_CONFIGURATION_UID> --valuation-quote-asset-uid <USDT_ASSET_UID>
 binance-connectors portfolio preflight <PORTFOLIO_CONFIGURATION_UID>
 binance-connectors portfolio run <PORTFOLIO_CONFIGURATION_UID>
 binance-connectors portfolio runs <PORTFOLIO_CONFIGURATION_UID>
@@ -125,7 +130,7 @@ binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d --che
 Preparation requires the laptop's running local MetaTables API (`metatables serve --local`, started
 from any checkout) in Local mode and runs `metatables --local migrations revision` and `upgrade`.
 Hosted environments get the storage from the deployment workflow's migration Job once a committed
-revision creates the table. Portfolio preflight and `--check-only` never register assets, publish data, generate a revision, or apply a migration; `--check-only` verifies the environment the process selects. Signal and portfolio Job entrypoints resolve their configuration from `JOB_RUN_UID`; they do not accept business arguments.
+revision creates the table. Portfolio preflight and `--check-only` never register assets, publish data, generate a revision, or apply a migration; `--check-only` verifies the environment the process selects. The signal and portfolio Job entry points take `--configuration-uid <uid>` for one configuration or `--scheduled` for the Job's scheduled run, and no other arguments.
 
 The category-based commands below remain available as legacy compatibility paths.
 
