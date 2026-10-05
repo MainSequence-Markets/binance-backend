@@ -18,3 +18,4 @@
 - [ADR 0016: Migrate Hosted MetaTables Only Through The Deployment Migration Job](0016-deployment-migration-job.md)
 - [ADR 0017: Declare Every Deployed Resource In One Workflow File](0017-single-deployment-workflow.md)
 - [ADR 0018: Run Signal And Portfolio Configurations On Workflow-Declared Jobs](0018-workflow-declared-configuration-jobs.md)
+- [ADR 0019: Authenticate Every API Caller Through The SDK Request Identity](0019-sdk-request-identity.md)

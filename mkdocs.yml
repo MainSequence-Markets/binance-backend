@@ -45,4 +45,5 @@ nav:
       - Deployment Migration Job: adr/0016-deployment-migration-job.md
       - Single Deployment Workflow: adr/0017-single-deployment-workflow.md
       - Workflow-Declared Configuration Jobs: adr/0018-workflow-declared-configuration-jobs.md
+      - SDK Request Identity: adr/0019-sdk-request-identity.md
   - Documentation Summary: SUMMARY.md

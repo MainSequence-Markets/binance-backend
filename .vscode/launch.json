@@ -31,7 +31,8 @@
       "command": "npm run dev -- --host 127.0.0.1 --port 5174",
       "cwd": "${workspaceFolder}/../binanceconnectorsmonitor-9bb7022a-7932-4a99-9c8f-07173aec8b1f",
       "env": {
-        "VITE_API_BASE_URL": "http://127.0.0.1:8321"
+        "VITE_API_BASE_URL": "http://127.0.0.1:8321",
+        "MAINSEQUENCE_CLI": "${workspaceFolder}/.venv/bin/mainsequence"
       }
     },
     {

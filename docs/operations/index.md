@@ -79,6 +79,15 @@ still reports the runtime-switch fields that 0.1.19 removed, so the migration Jo
 it migrates anything and the API would not roll out
 ([ADR 0016](../adr/0016-deployment-migration-job.md#consequences)).
 
+The API installs the SDK request identity ([ADR 0019](../adr/0019-sdk-request-identity.md); see
+[Authentication](../api.md#authentication)). The platform's FastAPI launcher, PodDeploymentOrchestrator
+since `3057764`, refuses to start an app without it (`Application request identity is not
+installed`), and the previous revision keeps serving. Once deployed, every request needs the
+platform-signed caller assertion, so the Environment needs the backend's caller-assertion signing
+and key discovery and a gateway that forwards `X-MainSequence-Caller-Assertion`. Without them the
+new revision starts, but every API request answers 401 (503 while key discovery fails); nothing
+falls back to `X-User-UID`.
+
 Rules:
 
 - Develop locally: author the revision and apply it to the local runtime. Enable local development
@@ -325,6 +334,9 @@ To refresh the market-cap state artifact from Binance before registration:
 
 ## Known Gaps
 
+- No hosted revision with the SDK request identity has served yet. It needs the backend to sign
+  caller assertions for the release and the gateway to forward them
+  ([ADR 0019](../adr/0019-sdk-request-identity.md#verification)).
 - The bars Job (`binance-bars-update` in `.mainsequence/workflows/binance-connectors-api.yaml`)
   declares no schedule; schedules and per-run arguments remain deployment configuration.
 - Every signal configuration shares the signal Job's schedule and compute, and every portfolio

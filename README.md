@@ -30,7 +30,7 @@ Project documentation lives under `docs/`:
 - `docs/assets/markets.md`: Binance asset identity rules and the ms-markets storage model of each asset family
 - `docs/assets/instruments.md`: pricing configuration details
 - `docs/accounts/index.md`: Binance account registration and holdings snapshots
-- `docs/api.md`: Alpaca-compatible capability API, credential boundary, and local serving
+- `docs/api.md`: Alpaca-compatible capability API, caller authentication, credential boundary, and local serving
 - `docs/data_nodes/index.md`: current DataNode implementation, supported asset metadata, and raw-file mirror workflow
 - `docs/universes/index.md`: CoinLore-backed base-currency Universe lifecycle and observed market cap
 - `docs/portfolios/index.md`: market-cap portfolio workflow and portfolio task notes
@@ -53,6 +53,8 @@ The repository now tracks a commit-safe `.env.example` with optional raw-file mi
 The project runs on `mainsequence` 9, the `mainsequence-metatable` client (imported as `metatables`), and `ms-markets` 2 ([ADR 0015](docs/adr/0015-mainsequence-9-and-metatables-client.md)). Schema changes follow the MetaTables workflow ([ADR 0016](docs/adr/0016-deployment-migration-job.md)): author the revision (scoped revisions use `binance-connectors migrations revision --local`), apply it to the local runtime with `metatables --local migrations upgrade --provider src.migrations:migration`, and commit it with the code that needs it. Hosted environments are migrated only by the deployment workflow's migration Job, `src/jobs/migrate_binance_connectors.py`, which `.mainsequence/workflows/binance-connectors-api.yaml` runs before the API deploys (see `docs/operations/index.md`).
 
 `git push` publishes a branch, and the single workflow file, `.mainsequence/workflows/binance-connectors-api.yaml`, decides what deploys: the API behind its migration Job, the manual bars Job ([ADR 0017](docs/adr/0017-single-deployment-workflow.md)), and the daily signal and portfolio Jobs that run every configuration ([ADR 0018](docs/adr/0018-workflow-declared-configuration-jobs.md)). `mainsequence code-repository sync` (since SDK 9.0.5) only refreshes the local dependency files (`uv lock`, `uv sync`, `uv export --locked --no-dev --no-hashes`); it does not bump, tag, commit or push.
+
+The capability API authenticates every request through the Main Sequence SDK request identity, which `create_app()` installs once and the platform launcher requires ([ADR 0019](docs/adr/0019-sdk-request-identity.md)). Hosted, the gateway forwards a platform-signed caller assertion. Locally, the API checks a direct Bearer token against `MAINSEQUENCE_ENDPOINT`, so give the API and the CLI the same backend and call it as `curl -H "Authorization: Bearer $(uv run mainsequence auth token)" http://127.0.0.1:8321/health`. See [Authentication](docs/api.md#authentication).
 
 ## Code Areas
 

@@ -6,8 +6,17 @@ operate within the Main Sequence platform and must follow Main Sequence platform
 
 ## Project-Specific Instructions
 
-[ HERE SHOULD BE THE PROJECT-SPECIFIC ACTIONS, RULES, CONTEXT, AND LOCAL NOTES. DO NOT REMOVE
-THIS LINE UNLESS YOU REPLACE IT WITH REAL PROJECT-SPECIFIC CONTENT. ]
+The capability API authenticates callers only through the Main Sequence SDK request identity:
+`create_app()` in `api/app/main.py` calls `mainsequence.server.fastapi.install_request_identity`
+once, after every router is mounted, and the platform's FastAPI launcher refuses to serve an app
+without it. Routes get the caller only from `request_user_uid()` in `api/app/identity.py`, which
+calls `mainsequence.client.User.get_logged_user()`. Never read the caller from identity headers,
+`request.state` or the process's own SDK user, and never add a local, synthetic or header fallback.
+Every route needs a caller except the routes the workflow declares in `public_ingress` (none). The
+installed SDK 9.0.6 `api_surfaces` skill still says handlers read a platform-injected
+`request.state.user_uid` and must not call `User.get_logged_user()`; that text is outdated, and this
+rule supersedes it. These guarantees cover HTTP: review the SDK's WebSocket identity contract before
+adding a WebSocket route. See ADR 0019 and `docs/api.md#authentication`.
 
 Do not remove the `<!-- mainsequence-agent-scaffold:start schema=1 source=agent_scaffold -->`
 or `<!-- mainsequence-agent-scaffold:end -->` markers. `mainsequence code-repository update AGENTS.md`
