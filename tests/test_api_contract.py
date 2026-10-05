@@ -159,8 +159,8 @@ def test_derived_universe_size_is_derived_from_live_eligibility() -> None:
         )
 
 
-def test_health_and_discovery_work_without_platform_io() -> None:
-    with TestClient(create_app(attach_runtime=False)) as client:
+def test_health_and_discovery_work_without_platform_io(local_caller) -> None:
+    with TestClient(create_app(attach_runtime=False), headers=local_caller.headers) as client:
         health = client.get("/health")
         asset_discovery = client.get("/v1/assets/discovery")
         account_discovery = client.get("/v1/accounts/discovery")
@@ -223,10 +223,10 @@ def test_health_and_discovery_work_without_platform_io() -> None:
     ResourceDiscovery.model_validate(universe_discovery.json())
 
 
-def test_local_vite_origins_can_reach_the_local_api() -> None:
+def test_local_vite_origins_can_reach_the_local_api(local_caller) -> None:
     with TestClient(create_app(attach_runtime=False)) as client:
         for origin in ("http://localhost:5174", "http://127.0.0.1:5174"):
-            response = client.get("/health", headers={"Origin": origin})
+            response = client.get("/health", headers={**local_caller.headers, "Origin": origin})
             assert response.status_code == 200
             assert response.headers["access-control-allow-origin"] == origin
 
@@ -399,7 +399,7 @@ def test_universe_creation_service_forwards_the_complete_recipe(monkeypatch) -> 
     assert captured == request.model_dump()
 
 
-def test_universe_source_creation_serializes_domain_row(monkeypatch) -> None:
+def test_universe_source_creation_serializes_domain_row(monkeypatch, local_caller) -> None:
     import datetime as dt
     import uuid
 
@@ -431,6 +431,7 @@ def test_universe_source_creation_serializes_domain_row(monkeypatch) -> None:
         response = client.post(
             "/v1/universe-sources",
             json={"name": "Top 10 crypto", "top_n": 10},
+            headers=local_caller.headers,
         )
 
     assert response.status_code == 201
@@ -446,7 +447,7 @@ def test_universe_update_exposes_locked_not_active() -> None:
         UniverseUpdateRequest.model_validate({"is_active": False})
 
 
-def test_dependency_errors_are_sanitized(monkeypatch) -> None:
+def test_dependency_errors_are_sanitized(monkeypatch, local_caller) -> None:
     from api.app.routers import accounts
 
     monkeypatch.setattr(
@@ -455,7 +456,7 @@ def test_dependency_errors_are_sanitized(monkeypatch) -> None:
         lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("SECRET provider detail")),
     )
     with TestClient(create_app(attach_runtime=False)) as client:
-        response = client.get("/v1/accounts")
+        response = client.get("/v1/accounts", headers=local_caller.headers)
 
     assert response.status_code == 503
     assert response.json()["detail"]["code"] == "dependency_unavailable"
@@ -534,7 +535,7 @@ def test_currency_picker_reads_only_stablecoin_universe_membership(monkeypatch) 
     ]
 
 
-def test_api_startup_only_attaches_runtime(monkeypatch) -> None:
+def test_api_startup_only_attaches_runtime(monkeypatch, local_caller) -> None:
     import src.universes as universes
     from src.assets import msm_runtime
 
@@ -553,6 +554,6 @@ def test_api_startup_only_attaches_runtime(monkeypatch) -> None:
     )
 
     with TestClient(create_app()) as client:
-        assert client.get("/health").status_code == 200
+        assert client.get("/health", headers=local_caller.headers).status_code == 200
 
     assert calls == ["runtime"]

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter
 
 from ..capabilities import capability_summaries
+from ..identity import request_user_uid
 from ..schemas import CapabilityCatalogResponse, HealthResponse, ProjectConfigurationResponse
 from ..services.project_state import get_project_configuration
 
@@ -20,7 +21,5 @@ def capabilities() -> CapabilityCatalogResponse:
 
 
 @router.get("/v1/project-state/configuration", response_model=ProjectConfigurationResponse)
-def configuration(request: Request) -> ProjectConfigurationResponse:
-    return get_project_configuration(
-        request_user_uid=getattr(request.state, "user_uid", None),
-    )
+def configuration() -> ProjectConfigurationResponse:
+    return get_project_configuration(request_user_uid=request_user_uid())
