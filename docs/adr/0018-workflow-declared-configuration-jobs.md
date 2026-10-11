@@ -2,7 +2,10 @@
 
 Status: Accepted; amends the Job ownership, signal execution lifecycle and Job settings of
 [ADR 0013](0013-universe-backed-market-cap-portfolios.md), and adds two Jobs to the workflow file of
-[ADR 0017](0017-single-deployment-workflow.md).
+[ADR 0017](0017-single-deployment-workflow.md). Decision 1 is amended by
+[ADR 0020](0020-workload-access-and-migration-gated-job-images.md): both Jobs get `prepare_image`
+steps after `migrate`, and the API declares edit on both. ADR 0020 also records why a scheduled
+run cannot yet start runs of its own Job.
 
 Date: 2026-10-04
 

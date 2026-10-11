@@ -13,10 +13,17 @@ without it. Routes get the caller only from `request_user_uid()` in `api/app/ide
 calls `mainsequence.client.User.get_logged_user()`. Never read the caller from identity headers,
 `request.state` or the process's own SDK user, and never add a local, synthetic or header fallback.
 Every route needs a caller except the routes the workflow declares in `public_ingress` (none). The
-installed SDK 9.0.6 `api_surfaces` skill still says handlers read a platform-injected
-`request.state.user_uid` and must not call `User.get_logged_user()`; that text is outdated, and this
-rule supersedes it. These guarantees cover HTTP: review the SDK's WebSocket identity contract before
-adding a WebSocket route. See ADR 0019 and `docs/api.md#authentication`.
+installed SDK 9.0.22 `api_surfaces` skill describes the same contract. These guarantees cover HTTP:
+review the SDK's WebSocket identity contract before adding a WebSocket route. See ADR 0019 and
+`docs/api.md#authentication`.
+
+Every workload in `.mainsequence/workflows/binance-connectors-api.yaml` declares
+`access.branches: [{repository: MetaTables, level: view}]`, and the API declares `edit` on exactly
+the Jobs it starts runs of. The tables belong to one platform Team per Environment, with Writer on
+the `binance-connectors` and `mainsequence.markets` namespaces and the workload Users of those
+resources as members. An Organization admin sets the Team up in the platform and MetaTables
+Security; never grant a table directly to a workload User, and never run the migration Job as an
+admin to get around a refusal. See ADR 0020 and `docs/operations/index.md#workload-access-and-the-owning-team`.
 
 Do not remove the `<!-- mainsequence-agent-scaffold:start schema=1 source=agent_scaffold -->`
 or `<!-- mainsequence-agent-scaffold:end -->` markers. `mainsequence code-repository update AGENTS.md`

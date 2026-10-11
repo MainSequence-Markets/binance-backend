@@ -1,6 +1,10 @@
 # ADR 0019: Authenticate Every API Caller Through The SDK Request Identity
 
-Status: Accepted
+Status: Accepted. Since `mainsequence` 9.0.18 the hosted assertion also carries the caller's
+`team_uids` and `is_organization_admin`, and the repository requires 9.0.22
+([ADR 0020](0020-workload-access-and-migration-gated-job-images.md)). The SDK 9.0.22
+`api_surfaces` skill describes the contract below, so the outdated skill text the Context names is
+gone.
 
 Date: 2026-10-05
 

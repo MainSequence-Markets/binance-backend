@@ -31,7 +31,8 @@ code-repository sync` (since SDK 9.0.5) only refreshes the local dependency file
 The workflow (API 2.3.0) declares every resource the project deploys
 ([ADR 0016](../adr/0016-deployment-migration-job.md),
 [ADR 0017](../adr/0017-single-deployment-workflow.md),
-[ADR 0018](../adr/0018-workflow-declared-configuration-jobs.md)):
+[ADR 0018](../adr/0018-workflow-declared-configuration-jobs.md),
+[ADR 0020](../adr/0020-workload-access-and-migration-gated-job-images.md)):
 
 | Key | Kind | What it runs |
 |---|---|---|
@@ -41,12 +42,15 @@ The workflow (API 2.3.0) declares every resource the project deploys
 | `binance-market-cap-signal` | `job` | the signal Job, `src/jobs/run_binance_market_cap_signal.py`, daily at 00:30 UTC |
 | `binance-market-cap-portfolio` | `job` | the portfolio Job, `src/jobs/run_binance_market_cap_portfolio.py`, daily at 02:00 UTC |
 
-Its execution graph deploys the API only after the migration Job succeeds:
+Its execution graph deploys the API only after the migration Job succeeds, and reports the signal
+and portfolio Jobs' images after it:
 
 ```text
-image       prepare_image  binance-connectors-api
-migrate     run_job        migrate-binance-connectors   image_from: image, needs: [image]
-deploy_api  deploy         binance-connectors-api       image_from: image, needs: [migrate]
+image            prepare_image  binance-connectors-api
+migrate          run_job        migrate-binance-connectors     image_from: image, needs: [image]
+deploy_api       deploy         binance-connectors-api         image_from: image, needs: [migrate]
+signal_image     prepare_image  binance-market-cap-signal      needs: [migrate]
+portfolio_image  prepare_image  binance-market-cap-portfolio   needs: [migrate]
 ```
 
 The `migrate-binance-connectors` Job runs `src/jobs/migrate_binance_connectors.py` from the
@@ -62,22 +66,27 @@ candidate image and applies, in order:
 A failed migration stops the rollout and the previous release keeps serving. The Job applies only
 this repository's providers: the ms-markets schema is migrated by the ms-markets deployment.
 
-The bars Job and the two configuration Jobs are declared in the same file, but no step references
-them. The backend prepares the image of a step-referenced Job when it admits the workflow run, so a
-step cannot make a Job's schedule wait for the migration. Left out of the steps, each of these Jobs
-keeps its own deployment policy. An API or agent added later goes into this file with its own
-`prepare_image` step and a `deploy` step that needs `migrate` and that image step.
+The steps form one connected group, which runs only when every target in it admits the push, so
+each of them promotes every push. The bars Job, whose promotion is disabled, stays out of the
+steps. The signal and portfolio image steps need `migrate`. That orders when the workflow run
+reports them, but the backend activates a step-referenced Job's new image as soon as the image is
+ready, before the migration ends or even after it fails (tdag-django `f16c42249`;
+[ADR 0020](../adr/0020-workload-access-and-migration-gated-job-images.md#consequences)). So a run
+in that window can still meet the old schema. An API or agent added later goes into this file with
+its own `prepare_image` step and a `deploy` step that needs `migrate` and that image step.
 
 Five project foreign keys cascade or set null, four of them into ms-markets tables: deleting an
 ms-markets Account or Asset deletes its Binance rows, deleting a Portfolio clears the portfolio
 configuration's `portfolio_uid`, and deleting a Derived Universe deletes its mappings. MetaTables
 0.1.18 and later register these keys and leave write on the tables they reference unchanged.
 
-The environment's MetaTables API must run 0.1.19 or later, and 0.1.20 matches this repository's
-lock. The `mainsequence-metatable` 0.1.20 client rejects the runtime context of an older API, which
-still reports the runtime-switch fields that 0.1.19 removed, so the migration Job would fail before
-it migrates anything and the API would not roll out
-([ADR 0016](../adr/0016-deployment-migration-job.md#consequences)).
+The repository pins what the Environment runs. The upgrade run's read-only check on 2026-10-11
+found MetaTables at 0.1.34 and MainSequence Markets at `ms-markets` 2.2.10 in Production and
+development. The lock pins `mainsequence-metatable` 0.1.34 and exactly `ms-markets` 2.2.10, with
+`mainsequence` 9.0.22 ([ADR 0020](../adr/0020-workload-access-and-migration-gated-job-images.md)).
+An API older than 0.1.19 still reports the runtime-switch fields that 0.1.19 removed. The client
+rejects its runtime context, so the migration Job fails before it migrates anything and the API does
+not roll out ([ADR 0016](../adr/0016-deployment-migration-job.md#consequences)).
 
 The API installs the SDK request identity ([ADR 0019](../adr/0019-sdk-request-identity.md); see
 [Authentication](../api.md#authentication)). The platform's FastAPI launcher, PodDeploymentOrchestrator
@@ -86,7 +95,9 @@ installed`), and the previous revision keeps serving. Once deployed, every reque
 platform-signed caller assertion, so the Environment needs the backend's caller-assertion signing
 and key discovery and a gateway that forwards `X-MainSequence-Caller-Assertion`. Without them the
 new revision starts, but every API request answers 401 (503 while key discovery fails); nothing
-falls back to `X-User-UID`.
+falls back to `X-User-UID`. Since `mainsequence` 9.0.18 the assertion also carries the caller's
+`team_uids` and `is_organization_admin`. 9.0.6 rejects an assertion with those claims, so a
+revision built before this upgrade answers 401 to every hosted request.
 
 Rules:
 
@@ -101,6 +112,52 @@ Rules:
   add first, drop or rename in a later release.
 - Never run `metatables migrations upgrade` or `downgrade` against a hosted runtime, and never
   migrate at application startup.
+
+### Workload Access And The Owning Team
+
+Each resource runs as its own workload User, which starts with no access. The workflow declares
+what each one needs, and the push grants it with the pusher's authority
+([ADR 0020](../adr/0020-workload-access-and-migration-gated-job-images.md)):
+
+| Key | Declared access |
+|---|---|
+| `binance-connectors-api` | `view` on the MetaTables branch; `edit` on `binance-market-cap-signal` and `binance-market-cap-portfolio`, whose runs it starts |
+| `migrate-binance-connectors` | `view` on the MetaTables branch |
+| `binance-bars-update` | `view` on the MetaTables branch |
+| `binance-market-cap-signal` | `view` on the MetaTables branch |
+| `binance-market-cap-portfolio` | `view` on the MetaTables branch |
+
+The MetaTables entries name another repository's branch. The push must therefore resolve to a person
+who manages these workloads and can view that branch, such as an Organization admin. A push by an
+unlinked or bot account fails those resources with `declared_access_not_granted`.
+
+The file declares no table access. All five workloads use tables in two catalog namespaces, and the
+tables belong to one platform Team per Environment:
+
+1. **`binance-connectors`** holds the 15 project tables and the `binance_connectors.alembic_version`
+   registry.
+2. **`mainsequence.markets`** is owned by MainSequence Markets, which also migrates its schema; its
+   Team (`ms-markets-<environment>`) stays an owner. The dynamic provider registers the
+   Environment's `InterpolatedPrices` table there. The API and the Jobs write ms-markets rows there:
+   Assets, spot and futures details, Indexes, Asset categories, Accounts and holdings, Portfolios,
+   signal weights and prices.
+3. **The Team.** An Organization admin creates one Team for the Environment, for example
+   `binance-connectors-production` for the `main` branch. In that Environment's MetaTables, the
+   admin creates the `binance-connectors` namespace if it is missing, and in MetaTables Security
+   grants the Team Writer on both namespaces, keeping every existing grant.
+4. **Members.** The Team's members are the workload Users of the five resources above
+   (`workload_user_uid` on each Job and on the API release). A resource's workload User exists once a
+   push applies its declaration, and a recreated resource has a new one that needs membership again.
+
+A migration refused with `namespace_not_writable` or `table_not_editable` (403) names the
+`caller_user_uid` missing from the Team. Add it, then run the migration Job again. Do not grant
+tables directly to a workload User, and do not run the Job as an Organization admin to get around a
+refusal.
+
+Some access depends on data, so no declaration can name it. A person who manages the API grants it
+to the API's workload User by hand: `view` on the Secrets each Binance account names for its API key
+and secret. Account registration and holdings refresh read them, and a Secret not shared with the
+API answers as not found.
 
 ### Cleanup After The Single-Workflow Push
 
@@ -133,8 +190,11 @@ On each platform branch that receives this change (`main` first):
    or with status `deletion_blocked`, the old Job stays: delete it in the platform UI, or from a
    checkout of the branch with
    `uv run python -c "from mainsequence.client import Job; Job.destroy_by_uid('<old Job UID>')"`.
-   The `mainsequence` 9.0.6 CLI has no Job delete command.
+   The `mainsequence` 9.0.22 CLI has no Job delete command.
 4. Confirm one Job is left: the `jobs list` command from step 1 lists only the new UID.
+
+On 2026-10-11 the platform's `main` branch had no `Binance Bars Update` Job, only the API's backing
+Job, so this cleanup has nothing to delete there.
 
 Until the old Job is deleted, the branch has two `Binance Bars Update` Jobs. The old one keeps the
 image it was created with and never redeploys. The workflow gave it no schedule, so it runs only
@@ -172,9 +232,12 @@ arguments rather than embedding one asset universe in the manifest. For example,
 `--asset-category` in place of the ticker and asset-class scope.
 
 The Job is outside the workflow's execution steps. Its `automatic_redeployment.enabled: false` keeps
-the image it was created with: later pushes do not promote a new one. It used to be declared in its
-own file, `binance-bars-update.yaml`; moving it into this file creates a new Job (see
-[Cleanup after the single-workflow push](#cleanup-after-the-single-workflow-push)).
+the image it was created with: later pushes do not promote a new one, so a new image reaches it only
+when someone promotes it deliberately. It used to be declared in its own file,
+`binance-bars-update.yaml`; moving it into this file creates a new Job (see
+[Cleanup after the single-workflow push](#cleanup-after-the-single-workflow-push)). No such Job
+existed on the `main` branch on 2026-10-11, so the push that carries this file creates it from that
+push's commit. Like every workload in the file, it declares `view` on the MetaTables branch.
 
 The manifest intentionally does not create a schedule. Add a platform schedule only after its target
 output tables have been migrated (by the workflow's migration Job in hosted environments) and a
@@ -216,8 +279,15 @@ How they run:
   `job_uid` and `job`. Run lists and `/v1/operations/job-runs/{uid}` find a configuration's runs by
   their `--configuration-uid` argument.
 
-The scheduled run starts other runs of its own Job from inside a Job. This has not yet been checked
-on a hosted runtime: confirm it on the first scheduled run after the push.
+The API declares `edit` on both Jobs, so manual runs through the API work once its workload User has
+table access through the Team. The scheduled run cannot start runs of its own Job yet. A JobRun acts
+as its Job's workload User, which holds no grant on that Job (tdag-django #841), and the workflow
+file cannot declare access to the resource itself. So the scheduled run's `Job.filter(name=...)`
+finds nothing and it fails with "does not exist on this branch yet". Starting a run would also need
+`edit` on the Job. Until the design changes, someone who manages each Job grants the Job's own
+workload User `edit` on it after the push. Whether the platform accepts that grant has not been
+checked ([ADR 0020](../adr/0020-workload-access-and-migration-gated-job-images.md#consequences)).
+Confirm it on the first scheduled run.
 
 ### Cleanup Of Per-Configuration Jobs
 
@@ -236,8 +306,11 @@ On each platform branch, after the push that creates the two declared Jobs:
      prefix>]` or `Binance Market Cap Portfolio — <configuration name> [<UID prefix>]`.
 2. Delete each per-configuration Job in the platform UI, or with
    `uv run python -c "from mainsequence.client import Job; Job.destroy_by_uid('<Job UID>')"`.
-   The `mainsequence` 9.0.6 CLI has no Job delete command. Deleting a Job also deletes its JobRuns.
+   The `mainsequence` 9.0.22 CLI has no Job delete command. Deleting a Job also deletes its JobRuns.
 3. Check that the list from step 1 shows only the two declared Jobs.
+
+On 2026-10-11 the platform's `main` branch had no Job named like `Binance Market Cap`, so there is
+nothing to delete there.
 
 ## macOS SSL Notes
 
@@ -337,6 +410,24 @@ To refresh the market-cap state artifact from Binance before registration:
 - No hosted revision with the SDK request identity has served yet. It needs the backend to sign
   caller assertions for the release and the gateway to forward them
   ([ADR 0019](../adr/0019-sdk-request-identity.md#verification)).
+- The upgrade run's audit on 2026-10-11 found no Team that owns this application's tables in any
+  Environment. An Organization admin creates it before the first hosted migration
+  ([Workload access and the owning Team](#workload-access-and-the-owning-team)).
+- The scheduled signal and portfolio runs cannot yet start configuration runs of their own Job
+  ([Signal and Portfolio Jobs](#signal-and-portfolio-jobs)).
+- The signal and portfolio image steps order the workflow run's report, not the Jobs' image
+  activation, which can come before the migration ends
+  ([Deployment and migrations](#deployment-and-migrations)).
+- `metatables migrations revision --autogenerate` refuses a provider whose newly reserved tables
+  do not exist yet while the history has heads: "Refusing to autogenerate a migration ... cannot
+  see any provider physical tables". That covers the dynamic `InterpolatedPrices` provider for a
+  new Environment, and any `binance-connectors migrations revision` scope that adds only new
+  tables. `prepare-interpolated-prices` fails at that step. `mainsequence-metatable` 0.1.20 refused
+  the same way. For the dynamic provider, add `--sqlalchemy-url sqlite:///<file>` to the
+  `metatables --local migrations revision` command the migration Job prints, using the local
+  runtime file that `metatables --local runtime status` reports. The scoped wrapper has no such
+  option; write that revision by hand with `--no-autogenerate`
+  ([ADR 0020](../adr/0020-workload-access-and-migration-gated-job-images.md#consequences)).
 - The bars Job (`binance-bars-update` in `.mainsequence/workflows/binance-connectors-api.yaml`)
   declares no schedule; schedules and per-run arguments remain deployment configuration.
 - Every signal configuration shares the signal Job's schedule and compute, and every portfolio

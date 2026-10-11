@@ -87,7 +87,7 @@ route admits anonymous requests. Platform readiness probes use the launcher's ow
 
 | Where | Caller proof | Rejected |
 | --- | --- | --- |
-| Hosted | The platform-signed caller assertion (`X-MainSequence-Caller-Assertion`) that the gateway forwards, verified against the issuer, key URL, release and Environment the backend sets on the deployment | 401 for a missing, invalid, expired or foreign assertion; 503 while the caller keys cannot be fetched |
+| Hosted | The platform-signed caller assertion (`X-MainSequence-Caller-Assertion`) that the gateway forwards, verified against the issuer, key URL, release and Environment the backend sets on the deployment; since `mainsequence` 9.0.18 it must also carry the caller's `team_uids` and `is_organization_admin` | 401 for a missing, invalid, expired or foreign assertion, or one without the caller's facts; 503 while the caller keys cannot be fetched |
 | Local, without deployment markers | `Authorization: Bearer <token>`, checked against `MAINSEQUENCE_ENDPOINT/api/v1/users/me/` | 401 for a missing or rejected token, or an `X-User-UID` that names someone else; 503 when the backend fails or `MAINSEQUENCE_ENDPOINT` is unset |
 
 A rejected request never reaches the application; its body is `{"detail": "<message>"}`.

@@ -129,6 +129,11 @@ binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d --che
 
 Preparation requires the laptop's running local MetaTables API (`metatables serve --local`, started
 from any checkout) in Local mode and runs `metatables --local migrations revision` and `upgrade`.
+When no revision creates the local runtime's table yet, `revision --autogenerate` refuses it
+("cannot see any provider physical tables"). Author that revision with the variables the
+deployment migration Job prints, adding `--sqlalchemy-url sqlite:///<file>` with the local runtime
+file that `metatables --local runtime status` reports, then run the command again
+([Known gaps](index.md#known-gaps)).
 Hosted environments get the storage from the deployment workflow's migration Job once a committed
 revision creates the table. Portfolio preflight and `--check-only` never register assets, publish data, generate a revision, or apply a migration; `--check-only` verifies the environment the process selects. The signal and portfolio Job entry points take `--configuration-uid <uid>` for one configuration or `--scheduled` for the Job's scheduled run, and no other arguments.
 
@@ -158,7 +163,9 @@ trade-time bar table, `bars:kline:<freq>` for one kline table, `bars:imbalance`,
 default provider scope; or an explicit table identifier via `--table`. The `--name` becomes the
 Alembic message (revision filename); all scopes share one version table / history. `--local`
 autogenerates against the laptop's running local MetaTables API (`metatables serve --local`, started
-from any checkout).
+from any checkout). A scope whose tables are all new, such as `bars:kline:1d` before that table
+exists, is refused while the history has heads ("cannot see any provider physical tables"). Write
+such a revision by hand with `--no-autogenerate`; see [Known gaps](index.md#known-gaps).
 ```
 binance-connectors migrations revision --local --scope portfolio --name "add market cap table"
 binance-connectors migrations revision --local --scope bars:1d

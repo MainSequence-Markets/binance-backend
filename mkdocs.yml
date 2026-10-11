@@ -46,4 +46,5 @@ nav:
       - Single Deployment Workflow: adr/0017-single-deployment-workflow.md
       - Workflow-Declared Configuration Jobs: adr/0018-workflow-declared-configuration-jobs.md
       - SDK Request Identity: adr/0019-sdk-request-identity.md
+      - Workload Access And Migration-Gated Job Images: adr/0020-workload-access-and-migration-gated-job-images.md
   - Documentation Summary: SUMMARY.md

@@ -19,3 +19,4 @@
 - [ADR 0017: Declare Every Deployed Resource In One Workflow File](0017-single-deployment-workflow.md)
 - [ADR 0018: Run Signal And Portfolio Configurations On Workflow-Declared Jobs](0018-workflow-declared-configuration-jobs.md)
 - [ADR 0019: Authenticate Every API Caller Through The SDK Request Identity](0019-sdk-request-identity.md)
+- [ADR 0020: Declare Workload Access And Gate The Configuration Job Images On The Migration](0020-workload-access-and-migration-gated-job-images.md)

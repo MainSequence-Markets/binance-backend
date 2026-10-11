@@ -3,6 +3,8 @@
 Status: Accepted; amends decision 3 of [ADR 0016](0016-deployment-migration-job.md).
 [ADR 0018](0018-workflow-declared-configuration-jobs.md) declares the Signal and Portfolio Jobs in
 the same file, also outside `execution.steps`; they are no longer created at runtime.
+[ADR 0020](0020-workload-access-and-migration-gated-job-images.md) adds their `prepare_image` steps
+after `migrate` and declares every workload's access; the bars Job stays outside the graph.
 
 Date: 2026-10-03
 
