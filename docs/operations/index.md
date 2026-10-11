@@ -32,7 +32,7 @@ The workflow (API 2.3.0) declares every resource the project deploys
 ([ADR 0016](../adr/0016-deployment-migration-job.md),
 [ADR 0017](../adr/0017-single-deployment-workflow.md),
 [ADR 0018](../adr/0018-workflow-declared-configuration-jobs.md),
-[ADR 0020](../adr/0020-workload-access-and-migration-gated-job-images.md)):
+[ADR 0020](../adr/0020-workload-access-and-table-owning-team.md)):
 
 | Key | Kind | What it runs |
 |---|---|---|
@@ -42,15 +42,12 @@ The workflow (API 2.3.0) declares every resource the project deploys
 | `binance-market-cap-signal` | `job` | the signal Job, `src/jobs/run_binance_market_cap_signal.py`, daily at 00:30 UTC |
 | `binance-market-cap-portfolio` | `job` | the portfolio Job, `src/jobs/run_binance_market_cap_portfolio.py`, daily at 02:00 UTC |
 
-Its execution graph deploys the API only after the migration Job succeeds, and reports the signal
-and portfolio Jobs' images after it:
+Its execution graph deploys the API only after the migration Job succeeds:
 
 ```text
-image            prepare_image  binance-connectors-api
-migrate          run_job        migrate-binance-connectors     image_from: image, needs: [image]
-deploy_api       deploy         binance-connectors-api         image_from: image, needs: [migrate]
-signal_image     prepare_image  binance-market-cap-signal      needs: [migrate]
-portfolio_image  prepare_image  binance-market-cap-portfolio   needs: [migrate]
+image       prepare_image  binance-connectors-api
+migrate     run_job        migrate-binance-connectors   image_from: image, needs: [image]
+deploy_api  deploy         binance-connectors-api       image_from: image, needs: [migrate]
 ```
 
 The `migrate-binance-connectors` Job runs `src/jobs/migrate_binance_connectors.py` from the
@@ -66,14 +63,26 @@ candidate image and applies, in order:
 A failed migration stops the rollout and the previous release keeps serving. The Job applies only
 this repository's providers: the ms-markets schema is migrated by the ms-markets deployment.
 
-The steps form one connected group, which runs only when every target in it admits the push, so
-each of them promotes every push. The bars Job, whose promotion is disabled, stays out of the
-steps. The signal and portfolio image steps need `migrate`. That orders when the workflow run
-reports them, but the backend activates a step-referenced Job's new image as soon as the image is
-ready, before the migration ends or even after it fails (tdag-django `f16c42249`;
-[ADR 0020](../adr/0020-workload-access-and-migration-gated-job-images.md#consequences)). So a run
-in that window can still meet the old schema. An API or agent added later goes into this file with
-its own `prepare_image` step and a `deploy` step that needs `migrate` and that image step.
+The bars, signal and portfolio Jobs are declared in the same file, but no step references them. The
+steps form one connected group, which runs only when every target in it admits the push. A Job
+named in it would tie its promotion to the API's, and the backend would still not hold the Job's
+new image back until the migration ends: a Job's image step activates the image as soon as it is
+ready (tdag-django `f16c42249`;
+[ADR 0020](../adr/0020-workload-access-and-table-owning-team.md#consequences)).
+
+So each of these Jobs keeps its own promotion policy:
+
+- **Signal and portfolio Jobs:** a push promotes their image independently of the migration. A run
+  before the migration ends, or after it fails, uses the new image against the previous schema.
+- **Bars Job:** promotion is disabled, so it keeps its image.
+
+That is why revisions stay backward compatible: add first, and drop or rename in a later release
+(see Rules below). The launchers have no schema gate like Alpaca's (its ADR 0012): they do not
+compare the applied revision with the image's head. Only portfolio preflight blocks a run, and only
+while the Environment's `InterpolatedPrices` storage is not registered.
+
+An API or agent added later goes into this file with its own `prepare_image` step and a `deploy`
+step that needs `migrate` and that image step.
 
 Five project foreign keys cascade or set null, four of them into ms-markets tables: deleting an
 ms-markets Account or Asset deletes its Binance rows, deleting a Portfolio clears the portfolio
@@ -83,7 +92,7 @@ configuration's `portfolio_uid`, and deleting a Derived Universe deletes its map
 The repository pins what the Environment runs. The upgrade run's read-only check on 2026-10-11
 found MetaTables at 0.1.34 and MainSequence Markets at `ms-markets` 2.2.10 in Production and
 development. The lock pins `mainsequence-metatable` 0.1.34 and exactly `ms-markets` 2.2.10, with
-`mainsequence` 9.0.22 ([ADR 0020](../adr/0020-workload-access-and-migration-gated-job-images.md)).
+`mainsequence` 9.0.22 ([ADR 0020](../adr/0020-workload-access-and-table-owning-team.md)).
 An API older than 0.1.19 still reports the runtime-switch fields that 0.1.19 removed. The client
 rejects its runtime context, so the migration Job fails before it migrates anything and the API does
 not roll out ([ADR 0016](../adr/0016-deployment-migration-job.md#consequences)).
@@ -109,7 +118,8 @@ Rules:
   branch changes need no restart. The local runtime must already contain the ms-markets tables the
   project tables reference; this repository does not migrate them.
 - Commit the revision with the code that needs it, and keep it usable by the release still serving:
-  add first, drop or rename in a later release.
+  add first, drop or rename in a later release. Keep the new code usable on the previous schema
+  too, because the signal and portfolio Jobs can run the new image before the migration ends.
 - Never run `metatables migrations upgrade` or `downgrade` against a hosted runtime, and never
   migrate at application startup.
 
@@ -117,7 +127,7 @@ Rules:
 
 Each resource runs as its own workload User, which starts with no access. The workflow declares
 what each one needs, and the push grants it with the pusher's authority
-([ADR 0020](../adr/0020-workload-access-and-migration-gated-job-images.md)):
+([ADR 0020](../adr/0020-workload-access-and-table-owning-team.md)):
 
 | Key | Declared access |
 |---|---|
@@ -286,7 +296,7 @@ file cannot declare access to the resource itself. So the scheduled run's `Job.f
 finds nothing and it fails with "does not exist on this branch yet". Starting a run would also need
 `edit` on the Job. Until the design changes, someone who manages each Job grants the Job's own
 workload User `edit` on it after the push. Whether the platform accepts that grant has not been
-checked ([ADR 0020](../adr/0020-workload-access-and-migration-gated-job-images.md#consequences)).
+checked ([ADR 0020](../adr/0020-workload-access-and-table-owning-team.md#consequences)).
 Confirm it on the first scheduled run.
 
 ### Cleanup Of Per-Configuration Jobs
@@ -415,8 +425,9 @@ To refresh the market-cap state artifact from Binance before registration:
   ([Workload access and the owning Team](#workload-access-and-the-owning-team)).
 - The scheduled signal and portfolio runs cannot yet start configuration runs of their own Job
   ([Signal and Portfolio Jobs](#signal-and-portfolio-jobs)).
-- The signal and portfolio image steps order the workflow run's report, not the Jobs' image
-  activation, which can come before the migration ends
+- The signal and portfolio Jobs promote with every push, independently of the migration. Their
+  launchers have no schema gate, so a run before the migration ends uses the new image against
+  the previous schema; backward-compatible revisions keep that safe
   ([Deployment and migrations](#deployment-and-migrations)).
 - `metatables migrations revision --autogenerate` refuses a provider whose newly reserved tables
   do not exist yet while the history has heads: "Refusing to autogenerate a migration ... cannot
@@ -427,7 +438,7 @@ To refresh the market-cap state artifact from Binance before registration:
   `metatables --local migrations revision` command the migration Job prints, using the local
   runtime file that `metatables --local runtime status` reports. The scoped wrapper has no such
   option; write that revision by hand with `--no-autogenerate`
-  ([ADR 0020](../adr/0020-workload-access-and-migration-gated-job-images.md#consequences)).
+  ([ADR 0020](../adr/0020-workload-access-and-table-owning-team.md#consequences)).
 - The bars Job (`binance-bars-update` in `.mainsequence/workflows/binance-connectors-api.yaml`)
   declares no schedule; schedules and per-run arguments remain deployment configuration.
 - Every signal configuration shares the signal Job's schedule and compute, and every portfolio

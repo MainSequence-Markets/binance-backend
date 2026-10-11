@@ -1,9 +1,10 @@
-# ADR 0020: Declare Workload Access And Gate The Configuration Job Images On The Migration
+# ADR 0020: Declare Workload Access And Give The Tables To One Team Per Environment
 
 Status: Accepted; amends decision 1 of [ADR 0016](0016-deployment-migration-job.md) (dependency
-floors), decision 3 of [ADR 0017](0017-single-deployment-workflow.md) and decision 1 of
-[ADR 0018](0018-workflow-declared-configuration-jobs.md) (the signal and portfolio Jobs are no
-longer outside `execution.steps`).
+floors). It adds declared access to the workflow file of
+[ADR 0017](0017-single-deployment-workflow.md) and
+[ADR 0018](0018-workflow-declared-configuration-jobs.md); that file's Jobs stay outside
+`execution.steps`.
 
 Date: 2026-10-11
 
@@ -43,20 +44,21 @@ This application uses two catalog namespaces:
 The API starts per-configuration runs (`--configuration-uid <uid>`) of the signal and portfolio
 Jobs and reads their runs (ADR 0018). Starting a run needs edit on the Job (tdag-django #781).
 
-The upgrade plan gates every scheduled Job that reads migrated tables with a `prepare_image` step
-that needs `migrate`. Jobs whose promotion is disabled stay manual and out of the graph: every
-target of a connected group must admit the push, so a target that refuses would hold back the API
-on every later push.
-
 The backend rules this decision depends on, read in tdag-django at `f16c42249` (`development`):
 
 - A JobRun acts as its Job's workload User, which holds no grant on its own Job (#841). A 2.3.0
   resource cannot declare access to itself (`self_reference`).
 - For a Job's `prepare_image` step, workflow preparation enqueues the Job's image run
   (`JobImageDeploymentRun`) when the connected group is admitted. That run swaps the Job's image
-  and re-enables its schedule as soon as the image is verified. The step's `needs` order when the
-  step completes; nothing in that path waits for them. When `migrate` fails, the step ends
-  `blocked`, but the image run is not cancelled.
+  and re-enables its schedule as soon as the image is verified. The step's `needs` only order when
+  the step completes. When `migrate` fails, the step ends `blocked`, but the image run is not
+  cancelled.
+- Every target of a connected group must admit the push. A Job named in the graph therefore ties
+  its promotion to the API's group, and the API's to it.
+
+The upgrade plan first asked for a `prepare_image` step with `needs: [migrate]` for each scheduled
+Job that reads migrated tables. Because of the last two rules, it was revised the same day: those
+Jobs stay outside the graph, as Alpaca's do.
 
 ## Decision
 
@@ -70,11 +72,15 @@ The backend rules this decision depends on, read in tdag-django at `f16c42249` (
 3. The API declares `access.resources` at `edit` on `binance-market-cap-signal` and
    `binance-market-cap-portfolio`, the Jobs `src/operations/portfolio_jobs.py` dispatches, and on
    no other resource.
-4. The graph gains `signal_image` and `portfolio_image`, the `prepare_image` steps of those two
-   Jobs, each with `needs: [migrate]`. The file name, every key and spec, and the `image`,
-   `migrate` and `deploy_api` steps do not change. `binance-bars-update` keeps
-   `automatic_redeployment.enabled: false` and stays out of the graph.
-5. The tables belong to one Team per Environment, for example `binance-connectors-production` for
+4. `execution.steps` stays `image`, `migrate` and `deploy_api`. The bars, signal and portfolio
+   Jobs stay outside it.
+   - The signal and portfolio Jobs promote with every push, independently of the migration.
+   - `binance-bars-update` keeps `automatic_redeployment.enabled: false`.
+   - The file name, every key and every spec do not change.
+5. Revisions stay backward compatible, as ADR 0016 requires: add first, and drop or rename in a
+   later release. Code on a new image may meet the previous schema, and the release still serving
+   meets the new one.
+6. The tables belong to one Team per Environment, for example `binance-connectors-production` for
    the `main` branch's Production Environment. The Team has Writer on `binance-connectors` and on
    `mainsequence.markets`. Its members are the workload Users of the five resources above. An
    Organization admin creates the Team, the namespace and the grants in the platform and in
@@ -90,6 +96,9 @@ The backend rules this decision depends on, read in tdag-django at `f16c42249` (
   the Team before the Job touches a table. A migration that runs before that fails with
   `namespace_not_writable` or `table_not_editable` and blocks the rollout. Add the
   `caller_user_uid` from the error to the Team, then run the Job again.
+- **The API's grants on the two Jobs need no step.** The Jobs are referenced by no step, so the
+  push applies their declarations when it handles the push. The API's connected group is prepared
+  later, so the Jobs it names already exist.
 - **The push needs a person.** The MetaTables entries need a push resolved to a person who
   manages the workloads and can view the MetaTables branch, for example an Organization admin. A
   bot's push without that authority fails those resources.
@@ -100,14 +109,17 @@ The backend rules this decision depends on, read in tdag-django at `f16c42249` (
 - **The scheduled runs cannot start configuration runs yet.** A `--scheduled` run looks up its own
   Job by name and starts runs of it, but its workload User holds no grant on that Job, and the file
   cannot declare one. The lookup finds nothing, so the run fails with "does not exist on this
-  branch yet". Manual runs through the API are unaffected. Until the design changes, someone who
-  manages the Job grants its own workload User `edit` on it after the push. Whether the platform
-  accepts that grant has not been checked.
-- **The image steps do not yet hold back the Jobs' new image.** By the rules above, a push can
-  activate the signal and portfolio Jobs' new image before the migration ends, and also after it
-  fails. ADR 0018's window, a run against the old schema, remains until the backend gates the
-  activation. The steps still put both Jobs in the API's connected group. Their image readiness is
-  reported in the workflow run after `migrate`.
+  branch yet". Manual runs through the API are unaffected. Until someone decides on a design,
+  someone who manages the Job could grant its own workload User `edit` on it after the push.
+  Whether the platform accepts that grant has not been checked.
+- **The signal and portfolio Jobs can run new code against the old schema.** A push promotes their
+  image independently of `migrate`. A run before the migration ends, or after it fails, therefore
+  uses the new image against the previous schema; ADR 0018 already accepted this window.
+  - Decision 5 is what keeps such a run working.
+  - Unlike Alpaca's launchers (its ADR 0012), these launchers have no schema gate: they do not
+    compare the applied revision with the image's head.
+  - Only portfolio preflight blocks a run, and only when the Environment's `InterpolatedPrices`
+    storage is not registered.
 - **The bars Job starts on this push's image.** No `Binance Bars Update` Job exists on the
   platform branch yet, so the push creates it from this commit. Later pushes do not promote it.
 - **A new environment still needs a committed revision for its `InterpolatedPrices` table.**
@@ -123,12 +135,16 @@ The backend rules this decision depends on, read in tdag-django at `f16c42249` (
 
 ## Verification
 
-- `uv run pytest` passes 430 tests, and `ruff check` is clean. The tests cover the steps, that every
-  graph target promotes every push, that every workload declares MetaTables `view`, and that the
-  API names exactly the Jobs `src/operations/portfolio_jobs.py` dispatches. Hosted callers must
-  carry the caller's facts, and an assertion without them, or with unsorted team UIDs, is refused.
+- `uv run pytest` passes 430 tests, and `ruff check` is clean. The tests cover:
+  - the three steps, and that every graph target promotes every push;
+  - that the bars, signal and portfolio Jobs stay outside the graph;
+  - that every workload declares MetaTables `view`;
+  - that the API names exactly the Jobs `src/operations/portfolio_jobs.py` dispatches;
+  - that hosted callers carry the caller's facts, and that an assertion without them, or with
+    unsorted team UIDs, is refused.
 - The dev server's `validate-workflow` endpoint for the binance `main` branch reports the file
-  valid, with no errors or warnings.
+  valid, with no errors or warnings. Apart from the `access` blocks and comments, the file is
+  structurally identical to `98d3a44`.
 - The provider identity did not change in the upgrade. Package `src`, namespace
   `binance-connectors`, provider key `src:binance-connectors`, version table
   `binance_connectors__alembic_version`, every model's identifier, table, schema and columns,
@@ -163,6 +179,5 @@ The backend rules this decision depends on, read in tdag-django at `f16c42249` (
   - the grants the push writes;
   - the Team, which does not exist yet;
   - the hosted migration;
-  - when the hosted Jobs' images activate;
   - a scheduled run;
   - the hosted MetaTables catalog of the Environment.

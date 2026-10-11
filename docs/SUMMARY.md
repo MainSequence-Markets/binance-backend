@@ -44,4 +44,4 @@
   - [ADR 0017: Single Deployment Workflow](adr/0017-single-deployment-workflow.md)
   - [ADR 0018: Workflow-Declared Configuration Jobs](adr/0018-workflow-declared-configuration-jobs.md)
   - [ADR 0019: SDK Request Identity](adr/0019-sdk-request-identity.md)
-  - [ADR 0020: Workload Access And Migration-Gated Job Images](adr/0020-workload-access-and-migration-gated-job-images.md)
+  - [ADR 0020: Workload Access And Table-Owning Team](adr/0020-workload-access-and-table-owning-team.md)
