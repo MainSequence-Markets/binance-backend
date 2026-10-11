@@ -150,7 +150,13 @@ class HostedCaller:
         return {ASSERTION_HEADER: self.sign(uid)}
 
 
-def _assertion(key: ed25519.Ed25519PrivateKey, user: str, **changes: object) -> str:
+def _assertion(
+    key: ed25519.Ed25519PrivateKey,
+    user: str,
+    *,
+    omit: tuple[str, ...] = (),
+    **changes: object,
+) -> str:
     now = int(time.time())
     claims: dict[str, object] = {
         "iss": ISSUER,
@@ -161,8 +167,14 @@ def _assertion(key: ed25519.Ed25519PrivateKey, user: str, **changes: object) -> 
         "iat": now,
         "nbf": now,
         "exp": now + 120,
+        # Since mainsequence 9.0.18 every assertion carries the platform's facts about the
+        # caller: its active team UIDs (sorted, unique) and whether it is an Organization admin.
+        "team_uids": [],
+        "is_organization_admin": False,
     }
     claims.update(changes)
+    for name in omit:
+        claims.pop(name)
     return jwt.encode(
         claims,
         key,
