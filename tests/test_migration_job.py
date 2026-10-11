@@ -160,7 +160,9 @@ class DeploymentWorkflowTests(unittest.TestCase):
         self.assertIs(job_policy["enabled"], True)
         self.assertEqual(job_policy.get("tag_regex"), api_policy.get("tag_regex"))
 
-    def test_api_deployment_waits_for_the_migration_job_from_its_own_image(self) -> None:
+    def test_api_deployment_and_configuration_job_images_wait_for_the_migration_job(
+        self,
+    ) -> None:
         steps = self.document["execution"]["steps"]
         self.assertEqual(
             steps,
@@ -176,8 +178,60 @@ class DeploymentWorkflowTests(unittest.TestCase):
                     "image_from": "image",
                     "needs": ["migrate"],
                 },
+                "signal_image": {
+                    "prepare_image": "binance-market-cap-signal",
+                    "needs": ["migrate"],
+                },
+                "portfolio_image": {
+                    "prepare_image": "binance-market-cap-portfolio",
+                    "needs": ["migrate"],
+                },
             },
         )
+
+    def test_every_graph_target_admits_every_push(self) -> None:
+        # The backend runs a connected group only when each of its targets admits the push, so a
+        # target whose promotion is disabled would hold back the API after its first push.
+        referenced = {
+            value
+            for step in self.document["execution"]["steps"].values()
+            for operation, value in step.items()
+            if operation in {"prepare_image", "run_job", "deploy"}
+        }
+        self.assertEqual(
+            referenced,
+            {
+                "binance-connectors-api",
+                "migrate-binance-connectors",
+                "binance-market-cap-signal",
+                "binance-market-cap-portfolio",
+            },
+        )
+        for key in referenced:
+            policy = self.resources[key]["spec"]["automatic_redeployment"]
+            self.assertEqual(policy, {"enabled": True, "tag_regex": None}, key)
+
+    def test_every_workload_declares_view_on_the_metatables_branch(self) -> None:
+        for key, resource in self.resources.items():
+            self.assertEqual(
+                resource["access"]["branches"],
+                [{"repository": "MetaTables", "level": "view"}],
+                key,
+            )
+            self.assertNotIn("branch", resource["access"], key)
+
+    def test_api_may_start_the_jobs_it_dispatches_and_no_others(self) -> None:
+        from src.operations.portfolio_jobs import JOB_SPECS
+
+        api_access = self.resources["binance-connectors-api"]["access"]
+        self.assertEqual(
+            api_access["resources"],
+            [{"key": spec.workflow_key, "level": "edit"} for spec in JOB_SPECS.values()],
+        )
+        for key, resource in self.resources.items():
+            if key != "binance-connectors-api":
+                self.assertNotIn("resources", resource["access"], key)
+            self.assertNotIn("acts_for_requester", resource, key)
 
     def test_the_api_workflow_is_the_only_workflow_file(self) -> None:
         files = sorted(
@@ -240,14 +294,13 @@ class DeploymentWorkflowTests(unittest.TestCase):
         }
         self.assertNotIn("binance-bars-update", referenced)
 
-    def test_configuration_jobs_run_daily_outside_the_deployment_graph(self) -> None:
+    def test_configuration_jobs_run_daily_with_their_image_steps_after_the_migration(self) -> None:
         from src.operations.portfolio_jobs import JOB_SPECS, SCHEDULED_ARGUMENT
 
-        referenced = {
-            value
+        image_steps = {
+            step["prepare_image"]: step
             for step in self.document["execution"]["steps"].values()
-            for operation, value in step.items()
-            if operation in {"prepare_image", "run_job", "deploy"}
+            if "prepare_image" in step
         }
         expressions = {"signal": "30 0 * * *", "portfolio": "0 2 * * *"}
         for kind, spec in JOB_SPECS.items():
@@ -263,7 +316,7 @@ class DeploymentWorkflowTests(unittest.TestCase):
                 {"schedule": {"type": "crontab", "expression": expressions[kind], "timezone": "UTC"}},
             )
             self.assertEqual(declared["automatic_redeployment"], {"enabled": True, "tag_regex": None})
-            self.assertNotIn(spec.workflow_key, referenced)
+            self.assertEqual(image_steps[spec.workflow_key].get("needs"), ["migrate"])
 
 
 if __name__ == "__main__":
