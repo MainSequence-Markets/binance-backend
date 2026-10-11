@@ -68,8 +68,9 @@ resources:
 
   # One shared Job per configuration kind (ADR 0018). The API starts a manual run with
   # `--configuration-uid <uid>`; the scheduled run (`--scheduled`) starts one such run for every
-  # configuration whose `scheduled` flag is set. Both read and write the migrated tables, so their
-  # `prepare_image` steps need `migrate` (ADR 0020). A push re-applies the declared schedule.
+  # configuration whose `scheduled` flag is set. No step references them: a push promotes their
+  # image independently of the migration, so revisions must stay backward compatible (ADR 0020).
+  # A push re-applies the declared schedule.
   - key: binance-market-cap-signal
     kind: job
     spec:
@@ -129,10 +130,4 @@ execution:
     deploy_api:
       deploy: binance-connectors-api
       image_from: image
-      needs: [migrate]
-    signal_image:
-      prepare_image: binance-market-cap-signal
-      needs: [migrate]
-    portfolio_image:
-      prepare_image: binance-market-cap-portfolio
       needs: [migrate]

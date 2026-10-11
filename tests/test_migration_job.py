@@ -160,9 +160,7 @@ class DeploymentWorkflowTests(unittest.TestCase):
         self.assertIs(job_policy["enabled"], True)
         self.assertEqual(job_policy.get("tag_regex"), api_policy.get("tag_regex"))
 
-    def test_api_deployment_and_configuration_job_images_wait_for_the_migration_job(
-        self,
-    ) -> None:
+    def test_api_deployment_waits_for_the_migration_job_from_its_own_image(self) -> None:
         steps = self.document["execution"]["steps"]
         self.assertEqual(
             steps,
@@ -178,14 +176,6 @@ class DeploymentWorkflowTests(unittest.TestCase):
                     "image_from": "image",
                     "needs": ["migrate"],
                 },
-                "signal_image": {
-                    "prepare_image": "binance-market-cap-signal",
-                    "needs": ["migrate"],
-                },
-                "portfolio_image": {
-                    "prepare_image": "binance-market-cap-portfolio",
-                    "needs": ["migrate"],
-                },
             },
         )
 
@@ -198,15 +188,7 @@ class DeploymentWorkflowTests(unittest.TestCase):
             for operation, value in step.items()
             if operation in {"prepare_image", "run_job", "deploy"}
         }
-        self.assertEqual(
-            referenced,
-            {
-                "binance-connectors-api",
-                "migrate-binance-connectors",
-                "binance-market-cap-signal",
-                "binance-market-cap-portfolio",
-            },
-        )
+        self.assertEqual(referenced, {"binance-connectors-api", "migrate-binance-connectors"})
         for key in referenced:
             policy = self.resources[key]["spec"]["automatic_redeployment"]
             self.assertEqual(policy, {"enabled": True, "tag_regex": None}, key)
@@ -294,13 +276,16 @@ class DeploymentWorkflowTests(unittest.TestCase):
         }
         self.assertNotIn("binance-bars-update", referenced)
 
-    def test_configuration_jobs_run_daily_with_their_image_steps_after_the_migration(self) -> None:
+    def test_configuration_jobs_run_daily_outside_the_deployment_graph(self) -> None:
+        # A step would tie their promotion to the API's connected group without holding their
+        # image back until the migration ends, so they promote with every push on their own.
         from src.operations.portfolio_jobs import JOB_SPECS, SCHEDULED_ARGUMENT
 
-        image_steps = {
-            step["prepare_image"]: step
+        referenced = {
+            value
             for step in self.document["execution"]["steps"].values()
-            if "prepare_image" in step
+            for operation, value in step.items()
+            if operation in {"prepare_image", "run_job", "deploy"}
         }
         expressions = {"signal": "30 0 * * *", "portfolio": "0 2 * * *"}
         for kind, spec in JOB_SPECS.items():
@@ -316,7 +301,7 @@ class DeploymentWorkflowTests(unittest.TestCase):
                 {"schedule": {"type": "crontab", "expression": expressions[kind], "timezone": "UTC"}},
             )
             self.assertEqual(declared["automatic_redeployment"], {"enabled": True, "tag_regex": None})
-            self.assertEqual(image_steps[spec.workflow_key].get("needs"), ["migrate"])
+            self.assertNotIn(spec.workflow_key, referenced)
 
 
 if __name__ == "__main__":
