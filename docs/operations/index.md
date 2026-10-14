@@ -91,7 +91,7 @@ configuration's `portfolio_uid`, and deleting a Derived Universe deletes its map
 
 The repository pins what the Environment runs. The upgrade run's read-only check on 2026-10-11
 found MetaTables at 0.1.34 and MainSequence Markets at `ms-markets` 2.2.10 in Production and
-development. The lock pins `mainsequence-metatable` 0.1.34 and exactly `ms-markets` 2.2.10, with
+development. The lock pins `mainsequence-metatable` 0.1.35 and exactly `ms-markets` 2.2.10, with
 `mainsequence` 9.0.24 ([ADR 0020](../adr/0020-workload-access-and-table-owning-team.md)).
 An API older than 0.1.19 still reports the runtime-switch fields that 0.1.19 removed. The client
 rejects its runtime context, so the migration Job fails before it migrates anything and the API does
