@@ -92,7 +92,7 @@ configuration's `portfolio_uid`, and deleting a Derived Universe deletes its map
 The repository pins what the Environment runs. The upgrade run's read-only check on 2026-10-11
 found MetaTables at 0.1.34 and MainSequence Markets at `ms-markets` 2.2.10 in Production and
 development. The lock pins `mainsequence-metatable` 0.1.34 and exactly `ms-markets` 2.2.10, with
-`mainsequence` 9.0.22 ([ADR 0020](../adr/0020-workload-access-and-table-owning-team.md)).
+`mainsequence` 9.0.24 ([ADR 0020](../adr/0020-workload-access-and-table-owning-team.md)).
 An API older than 0.1.19 still reports the runtime-switch fields that 0.1.19 removed. The client
 rejects its runtime context, so the migration Job fails before it migrates anything and the API does
 not roll out ([ADR 0016](../adr/0016-deployment-migration-job.md#consequences)).
@@ -200,7 +200,7 @@ On each platform branch that receives this change (`main` first):
    or with status `deletion_blocked`, the old Job stays: delete it in the platform UI, or from a
    checkout of the branch with
    `uv run python -c "from mainsequence.client import Job; Job.destroy_by_uid('<old Job UID>')"`.
-   The `mainsequence` 9.0.22 CLI has no Job delete command.
+   The `mainsequence` 9.0.24 CLI has no Job delete command.
 4. Confirm one Job is left: the `jobs list` command from step 1 lists only the new UID.
 
 On 2026-10-11 the platform's `main` branch had no `Binance Bars Update` Job, only the API's backing
@@ -316,7 +316,7 @@ On each platform branch, after the push that creates the two declared Jobs:
      prefix>]` or `Binance Market Cap Portfolio — <configuration name> [<UID prefix>]`.
 2. Delete each per-configuration Job in the platform UI, or with
    `uv run python -c "from mainsequence.client import Job; Job.destroy_by_uid('<Job UID>')"`.
-   The `mainsequence` 9.0.22 CLI has no Job delete command. Deleting a Job also deletes its JobRuns.
+   The `mainsequence` 9.0.24 CLI has no Job delete command. Deleting a Job also deletes its JobRuns.
 3. Check that the list from step 1 shows only the two declared Jobs.
 
 On 2026-10-11 the platform's `main` branch had no Job named like `Binance Market Cap`, so there is

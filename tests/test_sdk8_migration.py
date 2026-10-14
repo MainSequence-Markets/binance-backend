@@ -16,7 +16,7 @@ from src.portfolios.market_cap_series import BinanceMarketCap, BinanceMarketCapS
 
 
 def test_runtime_dependency_versions_are_sdk9_targets() -> None:
-    assert Version("9.0.22") <= Version(version("mainsequence")) < Version("10")
+    assert Version("9.0.24") <= Version(version("mainsequence")) < Version("10")
     assert Version("0.1.34") <= Version(version("mainsequence-metatable")) < Version("0.2")
     # Exactly the release the Environment's MainSequence Markets deployment runs.
     assert Version(version("ms-markets")) == Version("2.2.10")

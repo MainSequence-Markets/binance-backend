@@ -6,7 +6,7 @@ floors). It adds declared access to the workflow file of
 [ADR 0018](0018-workflow-declared-configuration-jobs.md); that file's Jobs stay outside
 `execution.steps`.
 
-Date: 2026-10-11
+Date: 2026-10-11 (floor raised to `mainsequence` 9.0.24 on 2026-10-14)
 
 ## Context
 
@@ -62,10 +62,12 @@ Jobs stay outside the graph, as Alpaca's do.
 
 ## Decision
 
-1. Require `mainsequence>=9.0.22,<10`, `mainsequence-metatable>=0.1.34,<0.2` and exactly
+1. Require `mainsequence>=9.0.24,<10`, `mainsequence-metatable>=0.1.34,<0.2` and exactly
    `ms-markets[portfolios]==2.2.10`, the release the Environment's MainSequence Markets runs.
    `requires-python` stays `>=3.13,<3.14`. Test assertions carry the caller's `team_uids` and
-   `is_organization_admin`, as the platform signs them.
+   `is_organization_admin`, as the platform signs them. Since 9.0.24 the SDK neither scaffolds
+   nor updates `AGENTS.md`: the managed block is deleted, and its guidance comes from the
+   vendored skills under `.agents/skills/mainsequence/`.
 2. Every workload in `.mainsequence/workflows/binance-connectors-api.yaml` declares
    `access.branches: [{repository: MetaTables, level: view}]`: the API, the migration Job, the
    bars Job and the signal and portfolio Jobs. The file declares no table access.
