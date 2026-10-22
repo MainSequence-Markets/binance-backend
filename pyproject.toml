@@ -14,7 +14,7 @@ dependencies = [
     "mainsequence-metatable>=0.1.35,<0.2",
     # Exactly the ms-markets release the Environment's MainSequence Markets deployment runs.
     "ms-markets[portfolios]==2.2.10",
-    "pip>=26.0.1",
+    "pip>=26.2.2",
     "setuptools>=82.0.1",
     "uvicorn==0.52.4",
 ]

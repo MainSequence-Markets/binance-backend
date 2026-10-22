@@ -1,5 +1,7 @@
 # syntax=docker/dockerfile:1.4
-FROM mainsequencepublicacr.azurecr.io/workload-default/platform-catalog/base_pod_images/python-py313@sha256:b8bbb2c977e799f75ea9127d3fe54ea51bfcb3e77fb5e5460ab3d2a36a2e4374
+FROM mainsequencepublicacr.azurecr.io/workload-default/platform-catalog/base_pod_images/python-py313@sha256:f6bc426d3206af3a5e2c200aa62fd13043322d3a55eb2575efea32be3bee80d1
+
+USER root
 
 SHELL ["/bin/bash", "-lc"]
 
@@ -15,7 +17,8 @@ WORKDIR /app
 COPY --chown=${UID}:${GID} . /app
 
 RUN set -eux; \
-    python -m pip install -U pip; \
+    python -m pip install -U 'pip @ https://files.pythonhosted.org/packages/3f/06/3e4420302363fbb71be3c7f35ce042f54bfca330e3e66b3a2e3c4cca579f/pip-26.2.2-py3-none-any.whl#sha256=fd7f4dfa8190e014013b9f08f3e973f4e4c26ffd179a204895533a7254813a70'; \
+    python -m pip install --no-cache-dir certifi==2026.10.19; \
     if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi; \
     if [ -f requirements-dev.txt ]; then python -m pip install -r requirements-dev.txt; fi; \
     if [ -f pyproject.toml ] || [ -f setup.py ] || [ -f setup.cfg ]; then \
