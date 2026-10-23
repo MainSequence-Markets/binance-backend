@@ -15,7 +15,7 @@ from msm.api.http import (
 from msm.api.http import (
     ResourceCollection as MarketsResourceCollection,
 )
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 from src.account import BINANCE_ACCOUNT_FAMILIES
 from src.registration.single_asset import (
@@ -83,32 +83,44 @@ class ResourceDiscoveryResponse(ResourceDiscovery):
     """Binance schema name for the shared resource discovery contract."""
 
 
+# Binance credentials arrive as the values themselves (ADR 0021). ``SecretStr`` keeps them out of
+# ``repr``, logs and error bodies; the service stores them in the application-encrypted columns of
+# the account's detail row and the API never returns them.
+_CREDENTIAL_MAX_LENGTH = 512
+
+
 class AccountRegistrationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     account_name: str | None = Field(default=None, max_length=255)
     account_family: AccountFamily = "spot"
     environment: Literal["live"] = "live"
-    api_key_secret_name: str = Field(min_length=1, max_length=255)
-    api_secret_secret_name: str = Field(min_length=1, max_length=255)
+    api_key: SecretStr = Field(min_length=1, max_length=_CREDENTIAL_MAX_LENGTH)
+    api_secret: SecretStr = Field(min_length=1, max_length=_CREDENTIAL_MAX_LENGTH)
 
 
 class AccountUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     account_name: str | None = Field(default=None, min_length=1, max_length=255)
-    api_key_secret_name: str | None = Field(default=None, min_length=1, max_length=255)
-    api_secret_secret_name: str | None = Field(default=None, min_length=1, max_length=255)
+    api_key: SecretStr | None = Field(default=None, min_length=1, max_length=_CREDENTIAL_MAX_LENGTH)
+    api_secret: SecretStr | None = Field(
+        default=None, min_length=1, max_length=_CREDENTIAL_MAX_LENGTH
+    )
     account_is_active: bool | None = None
 
     @model_validator(mode="after")
     def require_change(self) -> AccountUpdateRequest:
         if all(getattr(self, field_name) is None for field_name in self.__class__.model_fields):
             raise ValueError("At least one mutable account field must be provided.")
+        if (self.api_key is None) != (self.api_secret is None):
+            raise ValueError("api_key and api_secret must be replaced together.")
         return self
 
 
 class AccountResponse(BaseModel):
+    """A registered account. It never carries a credential, only the key's fingerprint."""
+
     model_config = ConfigDict(extra="ignore")
 
     uid: str
@@ -118,25 +130,12 @@ class AccountResponse(BaseModel):
     account_family: str
     is_paper: bool
     account_is_active: bool
-    api_key_secret_name: str | None = None
-    api_secret_secret_name: str | None = None
+    api_key_fingerprint: str | None = None
+    has_credentials: bool = False
+    credentials_updated_at: Any | None = None
+    credentials_updated_by_user_uid: str | None = None
     can_trade: bool | None = None
     snapshot_time: Any | None = None
-
-
-class SecretReferenceResponse(BaseModel):
-    """Safe Secret metadata exposed to credential-reference pickers."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str
-
-
-class SecretReferenceCollectionResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    items: list[SecretReferenceResponse]
-    pageInfo: PageInfo
 
 
 class BulkSelection(BulkActionExplicitSelection):

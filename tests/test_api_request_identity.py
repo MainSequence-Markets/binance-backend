@@ -261,7 +261,7 @@ def test_local_caller_is_the_user_of_the_bearer_token(local_caller) -> None:
         "numeric_user_id",
         "bearer_token_only",
         "without_caller_facts",
-        "unsorted_team_uids",
+        "lists_teams",
     ],
 )
 def test_hosted_requests_without_a_valid_assertion_never_reach_a_handler(
@@ -285,10 +285,11 @@ def test_hosted_requests_without_a_valid_assertion_never_reach_a_handler(
     elif case == "numeric_user_id":
         headers = {**hosted_caller.headers(), "X-User-ID": "7"}
     elif case == "without_caller_facts":
-        # The assertion shape before mainsequence 9.0.18: no team UIDs, no admin flag.
-        headers = hosted_caller.headers(omit=("team_uids", "is_organization_admin"))
-    elif case == "unsorted_team_uids":
-        headers = hosted_caller.headers(team_uids=[OTHER_UID, CALLER_UID])
+        # The assertion shape before mainsequence 9.0.18: no admin flag.
+        headers = hosted_caller.headers(omit=("is_organization_admin",))
+    elif case == "lists_teams":
+        # The 9.0.18-9.0.31 shape: since 9.0.32 an assertion that lists teams is refused.
+        headers = hosted_caller.headers(team_uids=[CALLER_UID])
     else:
         headers = {"Authorization": "Bearer local-session-token"}
     app = create_app(attach_runtime=False)

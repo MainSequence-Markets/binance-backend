@@ -15,6 +15,12 @@ ms-markets extension-table idiom:
 
 Point-in-time balances/positions are NOT stored here; they are timestamped holdings written to
 ``AccountHoldingsStorage`` (ADR 0007 T5). These tables are one-row-per-account current metadata.
+
+Credentials (ADR 0021): each row also carries the account's Binance API key and secret as
+``EncryptedString`` columns sealed under the application's ``BINANCE_CONNECTORS_DATA_KEY`` Secret
+(MetaTables ADR 0025). Only a process granted that Secret can read them; everyone else, including
+Organization admins of MetaTables, sees envelopes. ``api_key_fingerprint`` stays the plaintext
+identity of the key (equality on an encrypted column is impossible by design).
 """
 
 from __future__ import annotations
@@ -29,8 +35,15 @@ from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, String
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON, Uuid
 
+from metatables import EncryptedString
+
 from ..metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
-from ..settings import PROJECT_NAMESPACE_SLUG
+from ..settings import BINANCE_CONNECTORS_DATA_KEY_SECRET_NAME, PROJECT_NAMESPACE_SLUG
+
+# Columns that hold a Binance credential. They are encrypted in the application process under the
+# keyring in the ``BINANCE_CONNECTORS_DATA_KEY`` Secret (ADR 0021); the API, the Admin, the Analyst,
+# raw SQL and the database only ever see envelopes. Never log, return or index them.
+CREDENTIAL_COLUMNS: tuple[str, ...] = ("api_key", "api_secret")
 
 
 def _account_uid_column() -> Mapped[uuid.UUID]:
@@ -73,6 +86,47 @@ class _BinanceAccountDetailCommon:
         info={
             "label": "API Key Fingerprint",
             "description": "sha256(api_key)[:16]; never the raw key or secret.",
+        },
+    )
+    api_key: Mapped[str | None] = mapped_column(
+        EncryptedString(secret=BINANCE_CONNECTORS_DATA_KEY_SECRET_NAME),
+        nullable=True,
+        info={
+            "label": "API Key",
+            "description": (
+                "Binance API key, encrypted in the application under the "
+                "BINANCE_CONNECTORS_DATA_KEY Secret (ADR 0021). Null until credentials are stored."
+            ),
+        },
+    )
+    api_secret: Mapped[str | None] = mapped_column(
+        EncryptedString(secret=BINANCE_CONNECTORS_DATA_KEY_SECRET_NAME),
+        nullable=True,
+        info={
+            "label": "API Secret",
+            "description": (
+                "Binance API secret, encrypted in the application under the "
+                "BINANCE_CONNECTORS_DATA_KEY Secret (ADR 0021). Null until credentials are stored."
+            ),
+        },
+    )
+    credentials_updated_at: Mapped[dt.datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        info={
+            "label": "Credentials Updated At",
+            "description": "When api_key and api_secret were last stored or replaced (UTC).",
+        },
+    )
+    credentials_updated_by_user_uid: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        info={
+            "label": "Credentials Updated By",
+            "description": (
+                "UID of the person who last stored the credentials: the requester when the "
+                "request worked for one, else the caller. Recorded, not enforced."
+            ),
         },
     )
     account_type: Mapped[str | None] = mapped_column(
@@ -179,6 +233,7 @@ class BinanceFuturesAccountDetail(
 
 
 __all__ = [
+    "CREDENTIAL_COLUMNS",
     "BinanceFuturesAccountDetail",
     "BinanceSpotAccountDetails",
 ]

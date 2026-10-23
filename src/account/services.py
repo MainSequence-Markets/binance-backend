@@ -6,10 +6,15 @@ This is the only layer that performs authenticated Binance access. It:
 - registers/updates the ms-markets ``Account`` and the project detail row,
 - writes a timestamped holdings snapshot through the ``AccountHoldings`` DataNode.
 
-Security: credentials are read from the MainSequence platform ``Secret`` store by default, never from
-environment variables. The API secret is never a function argument that gets logged, never stored in a
-MetaTable, and never placed in ``raw_account_payload``. The public API key is only fingerprinted
-(``sha256[:16]``) for identity.
+Security (ADR 0021): each account's Binance API key and secret live in the ``api_key`` and
+``api_secret`` columns of its detail row, which are ``EncryptedString`` columns sealed in this process
+under the keyring in the ``BINANCE_CONNECTORS_DATA_KEY`` Secret (MetaTables ADR 0025). Writes go
+through the model, so the compiled statement leaves the process encrypted; reads decrypt with the
+client's ``decrypt_values``. A process that cannot read that Secret fails with a clear error and never
+falls back to plaintext, to an environment variable or to a shared Secret. Credentials travel in a
+``BinanceCredentials`` value whose ``repr`` shows only the key's fingerprint, are never logged, and
+are never placed in ``raw_account_payload``. The public API key is also fingerprinted
+(``sha256[:16]``) for the account identity.
 
 Runtime: per ADR 0006 the project MetaTables are registered by the ``metatables`` migration engine;
 this module only *attaches* the runtime (``msm.start_engine`` via the existing runtime helpers). If
@@ -30,17 +35,15 @@ import logging
 import time
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 from ..http_utils import DEFAULT_USER_AGENT, build_ssl_context
 from ..settings import (
-    BINANCE_API_KEY_SECRET_NAME,
-    BINANCE_API_SECRET_SECRET_NAME,
+    BINANCE_CONNECTORS_DATA_KEY_SECRET_NAME,
     BINANCE_SPOT_API_ROOT_URL,
     BINANCE_USDM_FUTURES_API_ROOT_URL,
-    get_platform_secret_value,
 )
 from . import (
     BINANCE_SPOT_ACCOUNT_FAMILY,
@@ -73,71 +76,207 @@ class BinanceAccountSnapshot:
     raw_payload: dict[str, Any]  # full response sans balances/positions
 
 
-def resolve_api_keys(
-    api_keys: Sequence[str] | None,
-    *,
-    secret_lookup: Callable[[str], str | None] | None = None,
-) -> list[str]:
-    """Return the Binance API key(s) to register.
+class CredentialsUnavailableError(RuntimeError):
+    """The account's credentials cannot be read: none stored, or the keyring Secret is unavailable.
 
-    Uses the explicitly supplied ``api_keys`` when any are non-empty; otherwise falls back to the
-    MainSequence platform ``Secret`` named ``BINANCE_API_KEY`` (the shared secret store every other
-    connector uses) — not an environment variable. Raises ``ValueError`` when neither is available.
-
-    ``secret_lookup`` may be injected (``name -> value | None``) for offline testing; it defaults to
-    ``settings.get_platform_secret_value``.
+    The message names the account, the column or the Secret; it never carries a credential value.
     """
 
-    keys = [k.strip() for k in (api_keys or []) if k and k.strip()]
-    if keys:
-        return keys
-    lookup = secret_lookup or get_platform_secret_value
-    secret_key = (lookup(BINANCE_API_KEY_SECRET_NAME) or "").strip()
-    if secret_key:
-        return [secret_key]
-    raise ValueError(
-        "No Binance API key provided. Pass --api-key or create the MainSequence secret "
-        f"{BINANCE_API_KEY_SECRET_NAME!r}."
+
+@dataclass(frozen=True, repr=False)
+class BinanceCredentials:
+    """A Binance API key and secret, held together and redacted everywhere they could be shown."""
+
+    api_key: str
+    api_secret: str
+
+    def __post_init__(self) -> None:
+        key = str(self.api_key or "").strip()
+        secret = str(self.api_secret or "").strip()
+        if not key:
+            raise ValueError("The Binance API key must be non-empty.")
+        if not secret:
+            raise ValueError("The Binance API secret must be non-empty.")
+        object.__setattr__(self, "api_key", key)
+        object.__setattr__(self, "api_secret", secret)
+
+    @property
+    def fingerprint(self) -> str:
+        """``sha256(api_key)[:16]``: the only credential-derived value that may be shown."""
+
+        return api_key_fingerprint(self.api_key)
+
+    def __repr__(self) -> str:
+        return f"BinanceCredentials(fingerprint={self.fingerprint!r})"
+
+    __str__ = __repr__
+
+
+def is_binance_account_row(row: Mapping[str, Any]) -> bool:
+    """True for an ms-markets ``Account`` row this project registered."""
+
+    metadata = row.get("metadata_json") or {}
+    identifier = str(row.get("unique_identifier") or "")
+    return metadata.get("provider") == "binance" or identifier.endswith(
+        ("__BINANCE", "__BINANCE_FUTURES")
     )
 
 
-def resolve_api_key(
-    api_key: str | None = None,
+def account_family_from_row(row: Mapping[str, Any]) -> str:
+    """The account family recorded in the row's metadata, else derived from its identifier."""
+
+    metadata = row.get("metadata_json") or {}
+    family = metadata.get("account_family")
+    if family:
+        return normalize_account_family(str(family))
+    return (
+        BINANCE_USDM_FUTURES_ACCOUNT_FAMILY
+        if str(row.get("unique_identifier") or "").endswith("__BINANCE_FUTURES")
+        else BINANCE_SPOT_ACCOUNT_FAMILY
+    )
+
+
+def detail_model_for_family(account_family: str):
+    from .binance_account_details import (
+        BinanceFuturesAccountDetail,
+        BinanceSpotAccountDetails,
+    )
+
+    family = normalize_account_family(account_family)
+    return (
+        BinanceSpotAccountDetails
+        if family == BINANCE_SPOT_ACCOUNT_FAMILY
+        else BinanceFuturesAccountDetail
+    )
+
+
+def _runtime_context(context: Any = None) -> Any:
+    if context is not None:
+        return context
+    from msm.bootstrap import get_runtime
+
+    return get_runtime().context
+
+
+def detail_row_has_credentials(row: Mapping[str, Any] | None) -> bool:
+    """True when the detail row stores both credential envelopes (no decryption attempted)."""
+
+    if not row:
+        return False
+    return all(bool(row.get(column)) for column in ("api_key", "api_secret"))
+
+
+def credentials_from_detail_row(
+    row: Mapping[str, Any] | None,
     *,
-    secret_lookup: Callable[[str], str | None] | None = None,
-) -> str:
-    """Return one Binance API key, defaulting to the ``BINANCE_API_KEY`` platform secret."""
+    detail_model: Any,
+    account_uid: str,
+) -> BinanceCredentials:
+    """Decrypt the credential columns of a detail row through the MetaTables client.
 
-    api_keys = None if api_key is None else [api_key]
-    return resolve_api_keys(api_keys, secret_lookup=secret_lookup)[0]
-
-
-def resolve_api_secret(
-    api_key: str,
-    *,
-    secret_lookup: Callable[[str], str | None] | None = None,
-) -> str:
-    """Return the API secret for ``api_key`` from the MainSequence platform ``Secret`` store.
-
-    Resolution order (secret **names**, never environment variables): the per-key secret
-    ``BINANCE_API_SECRET__<fingerprint>`` first, then the shared ``BINANCE_API_SECRET`` secret, where
-    ``<fingerprint>`` is ``sha256(api_key)[:16]``. The secret is never a CLI flag, never read from the
-    environment, never logged, and never stored in a MetaTable.
-
-    ``secret_lookup`` may be injected (``name -> value | None``) for offline testing; it defaults to
-    ``settings.get_platform_secret_value``.
+    ``execute_operation`` returns compiled-SQL rows as the API sends them, so the envelopes are
+    opened here with ``decrypt_values`` bound to this table and column (MetaTables ADR 0025). A
+    stored value that is not an envelope is refused: nothing is ever read as plaintext. A missing
+    or unreadable ``BINANCE_CONNECTORS_DATA_KEY`` Secret fails with the Secret's name.
     """
 
-    lookup = secret_lookup or get_platform_secret_value
-    fingerprint = api_key_fingerprint(api_key)
-    per_key_name = f"{BINANCE_API_SECRET_SECRET_NAME}__{fingerprint}"
-    secret = lookup(per_key_name) or lookup(BINANCE_API_SECRET_SECRET_NAME)
-    if not secret:
-        raise RuntimeError(
-            "Missing Binance API secret. Create the MainSequence secret "
-            f"{per_key_name!r} (preferred, per key) or {BINANCE_API_SECRET_SECRET_NAME!r}."
+    from metatables import EncryptionError, decrypt_values
+    from metatables.encryption import is_envelope
+
+    table_name = str(detail_model.__table__.name)
+    if not detail_row_has_credentials(row):
+        raise CredentialsUnavailableError(
+            f"Binance account {account_uid} has no stored credentials in {table_name}. "
+            "Store them with PATCH /v1/accounts/{uid} (api_key and api_secret) or register the "
+            "account again."
         )
-    return secret
+    assert row is not None
+    opened: dict[str, str] = {}
+    for column in ("api_key", "api_secret"):
+        stored = row[column]
+        if not isinstance(stored, str) or not is_envelope(stored):
+            raise CredentialsUnavailableError(
+                f"Column {column!r} of {table_name} for account {account_uid} does not hold an "
+                "encrypted envelope; refusing to use it. Store the credentials again."
+            )
+        try:
+            opened[column] = decrypt_values(
+                [stored],
+                secret=BINANCE_CONNECTORS_DATA_KEY_SECRET_NAME,
+                table=table_name,
+                column=column,
+            )[0]
+        except EncryptionError as exc:
+            raise CredentialsUnavailableError(
+                f"Cannot decrypt {column!r} of {table_name} for account {account_uid}: "
+                f"{exc} (code {exc.code}). This process needs value_reader on the Secret "
+                f"{BINANCE_CONNECTORS_DATA_KEY_SECRET_NAME}."
+            ) from exc
+    return BinanceCredentials(api_key=opened["api_key"], api_secret=opened["api_secret"])
+
+
+def load_account_credentials(
+    *,
+    account_uid: str,
+    account_family: str,
+    context: Any = None,
+) -> BinanceCredentials:
+    """Read and decrypt the credentials of a registered account from its detail row."""
+
+    from msm.api.base import operation_result_rows
+    from msm.repositories.crud import get_model_by_uid
+
+    detail_model = detail_model_for_family(account_family)
+    rows = operation_result_rows(
+        get_model_by_uid(_runtime_context(context), model=detail_model, uid=account_uid)
+    )
+    return credentials_from_detail_row(
+        rows[0] if rows else None, detail_model=detail_model, account_uid=account_uid
+    )
+
+
+def credential_column_values(
+    credentials: BinanceCredentials,
+    *,
+    acting_user_uid: str | None,
+    when: dt.datetime | None = None,
+) -> dict[str, Any]:
+    """The detail-row columns a credential write sets; the model encrypts the two secret ones."""
+
+    return {
+        "api_key": credentials.api_key,
+        "api_secret": credentials.api_secret,
+        "api_key_fingerprint": credentials.fingerprint,
+        "credentials_updated_at": when or dt.datetime.now(dt.timezone.utc).replace(microsecond=0),
+        "credentials_updated_by_user_uid": acting_user_uid,
+    }
+
+
+def store_account_credentials(
+    *,
+    account_uid: str,
+    account_family: str,
+    credentials: BinanceCredentials,
+    acting_user_uid: str | None,
+    context: Any = None,
+) -> None:
+    """Replace the credentials of an already registered account (compiled UPDATE through the model).
+
+    The caller validates the credentials against Binance first and checks that they resolve to this
+    account's identity. The statement's bound values leave the process encrypted; a process without
+    the keyring Secret fails before anything is sent.
+    """
+
+    from msm.repositories.crud import update_model
+
+    detail_model = detail_model_for_family(account_family)
+    update_model(
+        _runtime_context(context),
+        model=detail_model,
+        uid=account_uid,
+        values=credential_column_values(credentials, acting_user_uid=acting_user_uid),
+        returning=False,
+    )
 
 
 def _sign(query: str, secret: str) -> str:
@@ -200,18 +339,19 @@ def _strip_balances(payload: Mapping[str, Any]) -> dict[str, Any]:
 def read_binance_account(
     *,
     account_family: str,
-    api_key: str | None = None,
-    secret_lookup: Callable[[str], str | None] | None = None,
+    credentials: BinanceCredentials,
     now_ms: int | None = None,
 ) -> BinanceAccountSnapshot:
     """Sign and read a Binance account; return parsed balances + raw payload (no secret kept)."""
 
     family = normalize_account_family(account_family)
-    resolved_api_key = resolve_api_key(api_key, secret_lookup=secret_lookup)
-    api_secret = resolve_api_secret(resolved_api_key, secret_lookup=secret_lookup)
     root_url, path = _ACCOUNT_ENDPOINT[family]
     payload = _signed_get(
-        root_url=root_url, path=path, api_key=resolved_api_key, api_secret=api_secret, now_ms=now_ms
+        root_url=root_url,
+        path=path,
+        api_key=credentials.api_key,
+        api_secret=credentials.api_secret,
+        now_ms=now_ms,
     )
     balances = (
         _spot_balances(payload)
@@ -220,7 +360,7 @@ def read_binance_account(
     )
     return BinanceAccountSnapshot(
         account_family=family,
-        api_key_fingerprint=api_key_fingerprint(resolved_api_key),
+        api_key_fingerprint=credentials.fingerprint,
         balances=balances,
         raw_payload=_strip_balances(payload),
     )
@@ -298,74 +438,24 @@ class AccountRegistrationResult:
     holdings_rows: int
 
 
-def _required_named_secret(
-    secret_name: str,
-    *,
-    secret_lookup: Callable[[str], str | None] | None = None,
-) -> str:
-    """Resolve a named platform Secret without exposing its value in errors."""
-
-    name = str(secret_name).strip()
-    if not name:
-        raise ValueError("Secret reference names must be non-empty.")
-    lookup = secret_lookup or get_platform_secret_value
-    value = (lookup(name) or "").strip()
-    if not value:
-        raise LookupError(f"MainSequence Secret {name!r} does not exist or has no value.")
-    return value
-
-
-def _referenced_credential_lookup(
-    *,
-    api_key_secret_name: str,
-    api_secret_secret_name: str,
-    secret_lookup: Callable[[str], str | None] | None = None,
-) -> tuple[str, Callable[[str], str | None]]:
-    """Resolve API credentials and return a lookup compatible with the signed client."""
-
-    api_key = _required_named_secret(api_key_secret_name, secret_lookup=secret_lookup)
-    api_secret = _required_named_secret(api_secret_secret_name, secret_lookup=secret_lookup)
-
-    def lookup(requested_name: str) -> str | None:
-        if requested_name == BINANCE_API_KEY_SECRET_NAME:
-            return api_key
-        if requested_name == BINANCE_API_SECRET_SECRET_NAME or requested_name.startswith(
-            f"{BINANCE_API_SECRET_SECRET_NAME}__"
-        ):
-            return api_secret
-        return None
-
-    return api_key, lookup
-
-
 def plan_binance_account(
     *,
     account_family: str,
-    api_key_secret_name: str,
-    api_secret_secret_name: str,
-    secret_lookup: Callable[[str], str | None] | None = None,
+    credentials: BinanceCredentials,
 ) -> dict[str, Any]:
-    """Validate referenced credentials and return a safe, write-free registration plan."""
+    """Validate credentials against Binance and return a safe, write-free registration plan."""
 
     family = normalize_account_family(account_family)
-    api_key, credential_lookup = _referenced_credential_lookup(
-        api_key_secret_name=api_key_secret_name,
-        api_secret_secret_name=api_secret_secret_name,
-        secret_lookup=secret_lookup,
-    )
-    snapshot = read_binance_account(
-        account_family=family,
-        api_key=api_key,
-        secret_lookup=credential_lookup,
-    )
+    snapshot = read_binance_account(account_family=family, credentials=credentials)
     return {
         "allowed": True,
         "detail": "The Binance credentials are valid and the account can be registered.",
         "account_family": family,
         "account_unique_identifier": build_account_unique_identifier(
             account_family=family,
-            api_key=api_key,
+            api_key=credentials.api_key,
         ),
+        "api_key_fingerprint": credentials.fingerprint,
         "balance_count": len(snapshot.balances),
         "can_trade": snapshot.raw_payload.get("canTrade"),
         "blockers": [],
@@ -376,27 +466,27 @@ def plan_binance_account(
 def register_binance_account(
     *,
     account_family: str,
-    api_key: str | None = None,
-    api_key_secret_name: str | None = None,
-    api_secret_secret_name: str | None = None,
+    credentials: BinanceCredentials,
     account_name: str | None = None,
     is_paper: bool = False,
-    secret_lookup: Callable[[str], str | None] | None = None,
+    acting_user_uid: str | None = None,
+    store_credentials: bool = True,
     snapshot_time: dt.datetime | None = None,
     now_ms: int | None = None,
 ) -> AccountRegistrationResult:
     """Register a Binance account and snapshot its holdings (ADR 0007 contract).
 
     Always: (1) get-or-create the ``Account`` (upsert on ``unique_identifier``) and upsert the
-    project detail row; (2) write one timestamped holdings snapshot. Requires the project MetaTables
-    to have been migrated: locally with
+    project detail row; (2) write one timestamped holdings snapshot. With ``store_credentials`` the
+    detail row also receives the encrypted ``api_key`` and ``api_secret`` columns, the key's
+    fingerprint and who stored them (ADR 0021); a refresh passes ``False`` and leaves them as they
+    are. Requires the project MetaTables to have been migrated: locally with
     ``metatables --local migrations upgrade --provider src.migrations:migration``, in hosted
     environments by the deployment workflow's migration Job.
     """
 
     # Imports are deferred so this module is importable offline; these touch the SDK/runtime.
     from msm.api.accounts import Account, AccountHoldingsSet
-    from msm.api.base import operation_result_rows
     from msm.data_nodes.accounts import AccountHoldings
     from msm.repositories.crud import upsert_model
     from msm.services import build_account_holdings_frame
@@ -404,32 +494,18 @@ def register_binance_account(
     from ..assets.msm_runtime import create_futures_markets_runtime, create_spot_markets_runtime
 
     family = normalize_account_family(account_family)
-    if (api_key_secret_name is None) != (api_secret_secret_name is None):
-        raise ValueError(
-            "api_key_secret_name and api_secret_secret_name must be provided together."
-        )
-    credential_lookup = secret_lookup
-    if api_key_secret_name is not None and api_secret_secret_name is not None:
-        resolved_api_key, credential_lookup = _referenced_credential_lookup(
-            api_key_secret_name=api_key_secret_name,
-            api_secret_secret_name=api_secret_secret_name,
-            secret_lookup=secret_lookup,
-        )
-    else:
-        resolved_api_key = resolve_api_key(api_key, secret_lookup=secret_lookup)
-    snapshot = read_binance_account(
-        account_family=family,
-        api_key=resolved_api_key,
-        secret_lookup=credential_lookup,
-        now_ms=now_ms,
-    )
+    snapshot = read_binance_account(account_family=family, credentials=credentials, now_ms=now_ms)
     unique_identifier = build_account_unique_identifier(
-        account_family=family, api_key=resolved_api_key
+        account_family=family, api_key=credentials.api_key
     )
     when = snapshot_time or dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
     detail_model, values = _detail_table_and_values(
         snapshot, account_unique_identifier=unique_identifier
     )
+    if store_credentials:
+        values.update(
+            credential_column_values(credentials, acting_user_uid=acting_user_uid, when=when)
+        )
 
     # Attach the runtime (attach-only; tables must be migrated). Spot/futures runtime both attach
     # Account*/Asset tables needed below, plus the Binance detail sidecar this function upserts.
@@ -441,23 +517,15 @@ def register_binance_account(
     )
     operation_context = _markets_operation_context(runtime_ctx)
 
-    # (1) get-or-create the account, then upsert the detail row.
-    account_values: dict[str, Any] = {
-        "unique_identifier": unique_identifier,
-        "account_name": account_name or unique_identifier,
-        "is_paper": is_paper,
-        "account_is_active": True,
-    }
-    if api_key_secret_name is not None and api_secret_secret_name is not None:
-        account_values["metadata_json"] = {
-            "provider": "binance",
-            "account_family": family,
-            "credential_references": {
-                "api_key_secret_name": api_key_secret_name,
-                "api_secret_secret_name": api_secret_secret_name,
-            },
-        }
-    account = Account.upsert(**account_values)
+    # (1) get-or-create the account, then upsert the detail row. The account's metadata names the
+    # provider and family only; credentials are columns of the detail row, never metadata.
+    account = Account.upsert(
+        unique_identifier=unique_identifier,
+        account_name=account_name or unique_identifier,
+        is_paper=is_paper,
+        account_is_active=True,
+        metadata_json={"provider": "binance", "account_family": family},
+    )
     upsert_model(
         operation_context,
         model=detail_model,
@@ -499,6 +567,30 @@ def register_binance_account(
         holdings_set_uid=str(holdings_set.uid),
         snapshot_time=when,
         holdings_rows=holdings_written,
+    )
+
+
+def refresh_binance_account(
+    *,
+    account_uid: str,
+    account_family: str,
+    account_name: str | None = None,
+    is_paper: bool = False,
+    context: Any = None,
+    snapshot_time: dt.datetime | None = None,
+) -> AccountRegistrationResult:
+    """Re-read a registered account with its stored credentials and append a holdings snapshot."""
+
+    credentials = load_account_credentials(
+        account_uid=account_uid, account_family=account_family, context=context
+    )
+    return register_binance_account(
+        account_family=account_family,
+        credentials=credentials,
+        account_name=account_name,
+        is_paper=is_paper,
+        store_credentials=False,
+        snapshot_time=snapshot_time,
     )
 
 
@@ -653,11 +745,19 @@ def _holdings_positions(
 __all__ = [
     "AccountRegistrationResult",
     "BinanceAccountSnapshot",
+    "BinanceCredentials",
+    "CredentialsUnavailableError",
+    "account_family_from_row",
     "binance_asset_to_currency_identifier",
+    "credential_column_values",
+    "credentials_from_detail_row",
+    "detail_model_for_family",
+    "detail_row_has_credentials",
+    "is_binance_account_row",
+    "load_account_credentials",
     "plan_binance_account",
     "read_binance_account",
+    "refresh_binance_account",
     "register_binance_account",
-    "resolve_api_key",
-    "resolve_api_keys",
-    "resolve_api_secret",
+    "store_account_credentials",
 ]

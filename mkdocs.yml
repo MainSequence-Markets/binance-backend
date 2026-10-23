@@ -47,4 +47,5 @@ nav:
       - Workflow-Declared Configuration Jobs: adr/0018-workflow-declared-configuration-jobs.md
       - SDK Request Identity: adr/0019-sdk-request-identity.md
       - Workload Access And Table-Owning Team: adr/0020-workload-access-and-table-owning-team.md
+      - Application-Encrypted Account Credentials: adr/0021-application-encrypted-account-credentials.md
   - Documentation Summary: SUMMARY.md

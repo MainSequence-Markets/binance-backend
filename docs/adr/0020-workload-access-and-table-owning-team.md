@@ -4,7 +4,9 @@ Status: Accepted; amends decision 1 of [ADR 0016](0016-deployment-migration-job.
 floors). It adds declared access to the workflow file of
 [ADR 0017](0017-single-deployment-workflow.md) and
 [ADR 0018](0018-workflow-declared-configuration-jobs.md); that file's Jobs stay outside
-`execution.steps`.
+`execution.steps`. Amended by [ADR 0021](0021-application-encrypted-account-credentials.md): the
+consequence "Per-account Secrets are granted by hand" no longer applies. Binance account credentials
+are application-encrypted columns, and the workflow declares the one keyring Secret they need.
 
 Date: 2026-10-11 (floors raised to `mainsequence` 9.0.24 and `mainsequence-metatable` 0.1.35 on
 2026-10-14)

@@ -38,6 +38,7 @@ The workflow (API 2.3.0) declares every resource the project deploys
 |---|---|---|
 | `binance-connectors-api` | `fastapi` | the capability API, `api/app/main.py` |
 | `migrate-binance-connectors` | `job` | the deployment migration Job, `src/jobs/migrate_binance_connectors.py` |
+| `migrate-binance-credentials` | `job` | the one-off credential migration, `src/jobs/migrate_binance_credentials.py`, run by hand ([ADR 0021](../adr/0021-application-encrypted-account-credentials.md)) |
 | `binance-bars-update` | `job` | the manual bars Job, `src/cli/run_bars_datanode_entry.py` |
 | `binance-market-cap-signal` | `job` | the signal Job, `src/jobs/run_binance_market_cap_signal.py`, daily at 00:30 UTC |
 | `binance-market-cap-portfolio` | `job` | the portfolio Job, `src/jobs/run_binance_market_cap_portfolio.py`, daily at 02:00 UTC |
@@ -91,8 +92,8 @@ configuration's `portfolio_uid`, and deleting a Derived Universe deletes its map
 
 The repository pins what the Environment runs. The upgrade run's read-only check on 2026-10-11
 found MetaTables at 0.1.34 and MainSequence Markets at `ms-markets` 2.2.10 in Production and
-development. The lock pins `mainsequence-metatable` 0.1.35 and exactly `ms-markets` 2.2.10, with
-`mainsequence` 9.0.24 ([ADR 0020](../adr/0020-workload-access-and-table-owning-team.md)).
+development. The lock pins `mainsequence-metatable` 0.1.55 and exactly `ms-markets` 2.2.10, with
+`mainsequence` 9.0.32 ([ADR 0020](../adr/0020-workload-access-and-table-owning-team.md), [ADR 0021](../adr/0021-application-encrypted-account-credentials.md)).
 An API older than 0.1.19 still reports the runtime-switch fields that 0.1.19 removed. The client
 rejects its runtime context, so the migration Job fails before it migrates anything and the API does
 not roll out ([ADR 0016](../adr/0016-deployment-migration-job.md#consequences)).
@@ -105,8 +106,9 @@ platform-signed caller assertion, so the Environment needs the backend's caller-
 and key discovery and a gateway that forwards `X-MainSequence-Caller-Assertion`. Without them the
 new revision starts, but every API request answers 401 (503 while key discovery fails); nothing
 falls back to `X-User-UID`. Since `mainsequence` 9.0.18 the assertion also carries the caller's
-`team_uids` and `is_organization_admin`. 9.0.6 rejects an assertion with those claims, so a
-revision built before this upgrade answers 401 to every hosted request.
+`is_organization_admin`; since 9.0.32 it names no teams and the verifier refuses any extra claim.
+A revision built on an SDK with another claim set answers 401 to every hosted request, so the lock
+and the platform must agree ([ADR 0021](../adr/0021-application-encrypted-account-credentials.md)).
 
 Rules:
 
@@ -131,8 +133,9 @@ what each one needs, and the push grants it with the pusher's authority
 
 | Key | Declared access |
 |---|---|
-| `binance-connectors-api` | `view` on the MetaTables branch; `edit` on `binance-market-cap-signal` and `binance-market-cap-portfolio`, whose runs it starts |
+| `binance-connectors-api` | `view` on the MetaTables branch; `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret; `edit` on `binance-market-cap-signal` and `binance-market-cap-portfolio`, whose runs it starts |
 | `migrate-binance-connectors` | `view` on the MetaTables branch |
+| `migrate-binance-credentials` | `view` on the MetaTables branch; `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret |
 | `binance-bars-update` | `view` on the MetaTables branch |
 | `binance-market-cap-signal` | `view` on the MetaTables branch |
 | `binance-market-cap-portfolio` | `view` on the MetaTables branch |
@@ -141,7 +144,7 @@ The MetaTables entries name another repository's branch. The push must therefore
 who manages these workloads and can view that branch, such as an Organization admin. A push by an
 unlinked or bot account fails those resources with `declared_access_not_granted`.
 
-The file declares no table access. All five workloads use tables in two catalog namespaces, and the
+The file declares no table access. All six workloads use tables in two catalog namespaces, and the
 tables belong to one platform Team per Environment:
 
 1. **`binance-connectors`** holds the 15 project tables and the `binance_connectors.alembic_version`
@@ -155,7 +158,7 @@ tables belong to one platform Team per Environment:
    `binance-connectors-production` for the `main` branch. In that Environment's MetaTables, the
    admin creates the `binance-connectors` namespace if it is missing, and in MetaTables Security
    grants the Team Writer on both namespaces, keeping every existing grant.
-4. **Members.** The Team's members are the workload Users of the five resources above
+4. **Members.** The Team's members are the workload Users of the six resources above
    (`workload_user_uid` on each Job and on the API release). A resource's workload User exists once a
    push applies its declaration, and a recreated resource has a new one that needs membership again.
 
@@ -164,10 +167,64 @@ A migration refused with `namespace_not_writable` or `table_not_editable` (403) 
 tables directly to a workload User, and do not run the Job as an Organization admin to get around a
 refusal.
 
-Some access depends on data, so no declaration can name it. A person who manages the API grants it
-to the API's workload User by hand: `view` on the Secrets each Binance account names for its API key
-and secret. Account registration and holdings refresh read them, and a Secret not shared with the
-API answers as not found.
+No access depends on data any more. Binance account credentials are application-encrypted columns
+of the account detail rows, and the only Secret the workloads need for them is the keyring Secret
+below, which the file declares ([ADR 0021](../adr/0021-application-encrypted-account-credentials.md)).
+The per-account Secret grants that ADR 0020 asked for by hand are only needed once more, for the
+one-off migration Job, and are removed with it.
+
+### The Credential Keyring Secret
+
+`BINANCE_CONNECTORS_DATA_KEY` is one Environment Secret per Environment. Its value is a keyring,
+never a Binance credential; the `api_key` and `api_secret` columns of
+`binance_connectors__acct_spot` and `binance_connectors__acct_usdm` are sealed under it in the
+application process (MetaTables ADR 0025). The schema migration and the deployment never need it;
+the first account registration, refresh or credential migration does, and fails with an error naming
+the Secret while it is missing.
+
+1. **Create it once per Environment.** Generate a keyring and store its output as the Secret's
+   value, in Command Center or with the SDK CLI. Never print it into a log, a ticket or a commit:
+
+   ```bash
+   mainsequence secrets create --name BINANCE_CONNECTORS_DATA_KEY --value "$(uv run metatables encryption new-keyring)"
+   ```
+
+2. **Grant it.** The workflow file declares `value_reader` on it for the API and for
+   `migrate-binance-credentials`; the push grants it. A developer who registers accounts with the
+   CLI needs to read it in their own SDK session.
+3. **Rotate it.** Print the ring with a new active key, store it as the Secret's new value,
+   re-encrypt both detail tables, then drop the old key from the ring. Reads keep working at every
+   step, because each envelope names the key it was written under:
+
+   ```bash
+   uv run metatables encryption rotate BINANCE_CONNECTORS_DATA_KEY
+   # store the printed keyring as the Secret's new value, then, for each detail table UID:
+   uv run metatables encryption re-encrypt --table <uid>
+   ```
+
+4. **If it is lost,** the stored credentials are unrecoverable. Create a new keyring and store each
+   account's credentials again with `PATCH /v1/accounts/{uid}`; identities, detail rows and holdings
+   history survive.
+
+### Migrating Accounts Registered Before ADR 0021
+
+Accounts registered before ADR 0021 hold Secret names in `Account.metadata_json.credential_references`
+and no credential columns. `migrate-binance-credentials` copies each one's credentials from its two
+Secrets into the columns, exactly once, and forgets the names. It is declared in the workflow file,
+outside the deployment graph, and run by hand:
+
+1. Create the keyring Secret above and push, so the Job exists with its grant.
+2. Grant the Job's workload User read access to every Secret the accounts reference, by hand, in the
+   platform. The Job reads them as that User; a Secret it cannot read is counted as `secret_missing`.
+3. Run the Job with `--dry-run`: it reads and verifies everything and prints counts
+   (`accounts`, `migrated`, `already_migrated`, `secret_missing`, `fingerprint_mismatch`, …) and
+   never a value. A `fingerprint_mismatch` means the Secret holds a different key than the account
+   was registered with; store the right credentials through `PATCH /v1/accounts/{uid}` instead.
+4. Run it without `--dry-run`. It stores the credentials through the model, reads them back, removes
+   `credential_references` and records `credentials_migrated_at`. It exits non-zero while any account
+   remains `pending`; running it again is safe.
+5. When it reports every account migrated, remove the Job script, its declaration and the
+   per-account Secrets.
 
 ### Cleanup After The Single-Workflow Push
 

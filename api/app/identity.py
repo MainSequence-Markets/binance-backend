@@ -30,3 +30,25 @@ def request_user_uid() -> str:
             code="unauthenticated",
             message="The request has no authenticated caller.",
         ) from exc
+
+
+def acting_user_uid() -> str:
+    """Return the UID of the person a write is recorded for (ADR 0021).
+
+    A requester-bound request, one another application such as an Agent makes while it works for a
+    person, carries that person in the caller assertion; ``User.get_requester()`` returns them and
+    the write is recorded against them. Any other request is recorded against its caller. This
+    records who acted; it authorizes nothing.
+    """
+
+    try:
+        requester = User.get_requester()
+    except RequestIdentityError as exc:
+        raise api_error(
+            status_code=401,
+            code="unauthenticated",
+            message="The request has no authenticated caller.",
+        ) from exc
+    if requester is not None:
+        return requester.uid
+    return request_user_uid()

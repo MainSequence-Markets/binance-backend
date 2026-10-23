@@ -38,9 +38,10 @@ Prerequisites (all real, all required — the script will fail fast with guidanc
         deployment. If they are missing, runtime attachment fails before any workflow rows are
         published.
     Everything runs under your active namespace (`MSM_AUTO_REGISTER_NAMESPACE`).
-  * Provide Binance API credentials as MainSequence **secrets** (never CLI flags, never env vars):
-        - `BINANCE_API_KEY`     (the public key — read by `register_binance_account`)
-        - `BINANCE_API_SECRET`  (the signing secret — read by `resolve_api_secret`, never logged)
+  * Provide the Binance API key with `--api-key` and type the secret at the prompt (or pipe it on
+    stdin with `--api-secret-stdin`). The script validates both against Binance and stores them in
+    the account's detail row as application-encrypted columns (ADR 0021); the process must be able
+    to read the `BINANCE_CONNECTORS_DATA_KEY` Secret. Nothing is read from environment variables.
     The key only needs **read** permission ("Enable Reading"); the snapshot is read-only.
   * Have bars for the universe at the chosen frequency. The portfolio run drives the upstream DataNode
     graph, but the bar **storage table** must already be migrated/attached so its market-data uid
@@ -48,9 +49,9 @@ Prerequisites (all real, all required — the script will fail fast with guidanc
         `run-bars-datanode ohlc --ticker BTC/USDT --frequency-id 1d`
 
 Run it (it first verifies that the project and interpolation tables are registered):
-    python examples/full_account_portfolio_workflow.py
-    python examples/full_account_portfolio_workflow.py --skip-schema-check
-    python examples/full_account_portfolio_workflow.py --top-n 20 --quote-asset USDT --frequency-id 1d
+    python examples/full_account_portfolio_workflow.py --api-key <KEY>
+    python examples/full_account_portfolio_workflow.py --api-key <KEY> --skip-schema-check
+    python examples/full_account_portfolio_workflow.py --api-key <KEY> --top-n 20 --quote-asset USDT --frequency-id 1d
 """
 
 from __future__ import annotations
@@ -73,7 +74,7 @@ if __package__ in {None, ""}:
 EXAMPLE_NAMESPACE_ENV = "MSM_AUTO_REGISTER_NAMESPACE"
 
 from src.account import BINANCE_SPOT_ACCOUNT_FAMILY
-from src.account.services import register_binance_account
+from src.account.services import BinanceCredentials, register_binance_account
 from src.market_universe import build_top_market_cap_asset_category_unique_identifier
 from src.portfolios.builder import (
     build_market_cap_portfolio,
@@ -307,6 +308,7 @@ def start_example_runtime(*, frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID)
 
 def run_full_account_portfolio_workflow(
     *,
+    credentials: BinanceCredentials,
     top_n: int = DEFAULT_TOP_N,
     quote_asset: str = DEFAULT_QUOTE_ASSET,
     frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID,
@@ -342,13 +344,14 @@ def run_full_account_portfolio_workflow(
         _verify_interpolated_prices_schema(frequency_id=frequency_id)
 
     # ── Step 1: snapshot the spot account ────────────────────────────────────────────────────────
-    # Omitting api_key makes register_binance_account read BINANCE_API_KEY from the platform Secret
-    # store. The signing secret is resolved + used inside the service and is never returned, printed,
-    # or stored. We only ever surface the key's fingerprint-derived account identity.
+    # The credentials are validated against Binance and stored encrypted in the account's detail
+    # row (ADR 0021). They are never returned or printed; only the key's fingerprint-derived account
+    # identity is surfaced.
     _print_section("Step 1 — Snapshot the Binance spot account")
-    print("   Reading spot balances using the BINANCE_API_KEY platform secret ...")
+    print(f"   Reading spot balances with {credentials} ...")
     registration = register_binance_account(
         account_family=BINANCE_SPOT_ACCOUNT_FAMILY,
+        credentials=credentials,
         account_name=account_name or "Binance Spot — full workflow example",
         is_paper=is_paper,
     )
@@ -516,6 +519,16 @@ def main() -> None:
         ),
     )
     parser.add_argument(
+        "--api-key",
+        required=True,
+        help="Binance API key of the spot account to snapshot; the secret is prompted for.",
+    )
+    parser.add_argument(
+        "--api-secret-stdin",
+        action="store_true",
+        help="Read the Binance API secret from standard input instead of prompting.",
+    )
+    parser.add_argument(
         "--top-n",
         type=int,
         default=DEFAULT_TOP_N,
@@ -556,7 +569,15 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    if args.api_secret_stdin:
+        api_secret = sys.stdin.readline().rstrip("\r\n")
+    else:
+        import getpass
+
+        api_secret = getpass.getpass("Binance API secret: ")
+
     run_full_account_portfolio_workflow(
+        credentials=BinanceCredentials(api_key=args.api_key, api_secret=api_secret),
         top_n=args.top_n,
         quote_asset=args.quote_asset,
         frequency_id=args.frequency_id,

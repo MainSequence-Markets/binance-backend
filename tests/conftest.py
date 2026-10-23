@@ -167,9 +167,9 @@ def _assertion(
         "iat": now,
         "nbf": now,
         "exp": now + 120,
-        # Since mainsequence 9.0.18 every assertion carries the platform's facts about the
-        # caller: its active team UIDs (sorted, unique) and whether it is an Organization admin.
-        "team_uids": [],
+        # Since mainsequence 9.0.18 every assertion carries the platform's fact about the
+        # caller: whether it is an Organization admin. Since 9.0.32 it names no teams (membership
+        # is checked on demand) and the verifier refuses any claim outside the exact set.
         "is_organization_admin": False,
     }
     claims.update(changes)

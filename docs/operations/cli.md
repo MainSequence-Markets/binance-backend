@@ -87,12 +87,17 @@ run-bars-datanode ohlc --frequency-id 1d --asset-category BINANCE__SPOT_PAIRS__U
 
 ## Accounts
 
-Register a Binance account and snapshot its holdings (API key defaults to the `BINANCE_API_KEY`
-platform secret; the secret is read from the secret store, never passed as a flag):
+Register a Binance account and snapshot its holdings. The command validates the key and secret
+against Binance and stores them encrypted in the account's detail row
+([ADR 0021](../adr/0021-application-encrypted-account-credentials.md)); it reads nothing from
+environment variables or shared Secrets. Pass the key and type the secret at the prompt, or pipe the
+secret on stdin, so it never reaches the shell history:
 ```
-account register --account-family spot
-account register --account-family usdm_futures
+account register --api-key <KEY> --account-family spot
+printf '%s\n' "$SECRET" | account register --api-key <KEY> --account-family usdm_futures --api-secret-stdin
 ```
+The process needs `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret: a developer's SDK
+session that can read it, or a workload that declares it.
 
 ## Portfolios
 

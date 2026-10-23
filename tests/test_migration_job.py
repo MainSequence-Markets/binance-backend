@@ -228,11 +228,37 @@ class DeploymentWorkflowTests(unittest.TestCase):
             [
                 "binance-connectors-api",
                 "migrate-binance-connectors",
+                "migrate-binance-credentials",
                 "binance-bars-update",
                 "binance-market-cap-signal",
                 "binance-market-cap-portfolio",
             ],
         )
+
+    def test_only_credential_readers_hold_the_data_key_secret(self) -> None:
+        # ADR 0021: the API and the one-off credential migration write or read the encrypted
+        # credential columns, so they alone declare the keyring Secret. Nothing declares a
+        # per-account Secret; those were data granted by hand under ADR 0020.
+        grant = [{"name": "BINANCE_CONNECTORS_DATA_KEY", "policy": "value_reader"}]
+        for key, resource in self.resources.items():
+            if key in {"binance-connectors-api", "migrate-binance-credentials"}:
+                self.assertEqual(resource["access"]["secrets"], grant, key)
+            else:
+                self.assertNotIn("secrets", resource["access"], key)
+
+    def test_credential_migration_job_is_manual_and_outside_the_deployment_graph(self) -> None:
+        job = self.resources["migrate-binance-credentials"]
+        self.assertEqual(job["kind"], "job")
+        self.assertEqual(job["spec"]["execution_path"], "src/jobs/migrate_binance_credentials.py")
+        self.assertTrue((PROJECT_ROOT / job["spec"]["execution_path"]).is_file())
+        self.assertNotIn("task_schedule", job["spec"])
+        referenced = {
+            value
+            for step in self.document["execution"]["steps"].values()
+            for operation, value in step.items()
+            if operation in {"prepare_image", "run_job", "deploy"}
+        }
+        self.assertNotIn("migrate-binance-credentials", referenced)
 
     def test_every_api_and_agent_deployment_waits_for_the_migration_job(self) -> None:
         steps = self.document["execution"]["steps"]

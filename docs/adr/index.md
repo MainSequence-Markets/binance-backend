@@ -20,3 +20,4 @@
 - [ADR 0018: Run Signal And Portfolio Configurations On Workflow-Declared Jobs](0018-workflow-declared-configuration-jobs.md)
 - [ADR 0019: Authenticate Every API Caller Through The SDK Request Identity](0019-sdk-request-identity.md)
 - [ADR 0020: Declare Workload Access And Give The Tables To One Team Per Environment](0020-workload-access-and-table-owning-team.md)
+- [ADR 0021: Store Binance Account Credentials In Application-Encrypted Columns](0021-application-encrypted-account-credentials.md)

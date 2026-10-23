@@ -63,10 +63,19 @@ Collection responses use `items` plus `pageInfo`. Discovery responses use
 
 ## Credential Boundary
 
-Account registration accepts only `api_key_secret_name` and `api_secret_secret_name`. The API rejects
-raw credential fields, returns only Secret names, and stores those references in the canonical
-`Account.metadata_json`. Secret values are resolved only inside the authenticated Binance provider
-service and are never written to MetaTables or returned by the API.
+Account registration (`POST /v1/accounts`, its `registration/preflight`) and `PATCH
+/v1/accounts/{uid}` accept the Binance credentials themselves, `api_key` and `api_secret`, as
+`SecretStr` fields; Secret names are rejected (`extra="forbid"`). The API validates them against
+Binance, then stores them in the `api_key` and `api_secret` columns of the account's detail row,
+which are application-encrypted columns sealed under the `BINANCE_CONNECTORS_DATA_KEY` Secret
+([ADR 0021](adr/0021-application-encrypted-account-credentials.md)). A `PATCH` replaces both
+values together and must keep the account's identity. Refresh and holdings capture decrypt them in
+the API process; a process that cannot read the Secret fails with a sanitized 503 and never falls
+back to plaintext or to a shared Secret.
+
+Responses carry `api_key_fingerprint`, `has_credentials`, `credentials_updated_at` and
+`credentials_updated_by_user_uid` (the requester when the request worked for a person, else the
+caller), never a credential or a Secret name. The API lists no Secrets.
 
 The runtime supports Binance live endpoints. It does not label live provider reads as paper trading.
 
@@ -87,7 +96,7 @@ route admits anonymous requests. Platform readiness probes use the launcher's ow
 
 | Where | Caller proof | Rejected |
 | --- | --- | --- |
-| Hosted | The platform-signed caller assertion (`X-MainSequence-Caller-Assertion`) that the gateway forwards, verified against the issuer, key URL, release and Environment the backend sets on the deployment; since `mainsequence` 9.0.18 it must also carry the caller's `team_uids` and `is_organization_admin` | 401 for a missing, invalid, expired or foreign assertion, or one without the caller's facts; 503 while the caller keys cannot be fetched |
+| Hosted | The platform-signed caller assertion (`X-MainSequence-Caller-Assertion`) that the gateway forwards, verified against the issuer, key URL, release and Environment the backend sets on the deployment; since `mainsequence` 9.0.18 it must also carry the caller's `is_organization_admin`, and since 9.0.32 it names no teams and no claim outside the exact set | 401 for a missing, invalid, expired or foreign assertion, or one with a missing or extra claim; 503 while the caller keys cannot be fetched |
 | Local, without deployment markers | `Authorization: Bearer <token>`, checked against `MAINSEQUENCE_ENDPOINT/api/v1/users/me/` | 401 for a missing or rejected token, or an `X-User-UID` that names someone else; 503 when the backend fails or `MAINSEQUENCE_ENDPOINT` is unset |
 
 A rejected request never reaches the application; its body is `{"detail": "<message>"}`.
