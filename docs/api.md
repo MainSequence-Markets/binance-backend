@@ -127,7 +127,7 @@ is the one the request identity verified (see [Authentication](#authentication))
 
 The local API checks each request's Bearer token against the backend at `MAINSEQUENCE_ENDPOINT`.
 Start it with the backend of your `mainsequence login` session, for example
-`http://127.0.0.1:8000`, and call it with a token from that session:
+`http://local-backend:8000`, and call it with a token from that session:
 
 ```bash
 mainsequence refresh-token
