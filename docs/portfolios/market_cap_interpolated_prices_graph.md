@@ -50,15 +50,25 @@ currency identifiers.
 ## Dynamic Storage
 
 The interpolated-price storage identity derives from the source TimeIndexMetaTable UID, cadence,
-upsample frequency, and interpolation rule. Prepare it before the first graph run:
+upsample frequency, and interpolation rule, so every environment has its own table. In local
+development, prepare it before the first graph run:
 
 ```bash
 ./.venv/bin/binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d
 ```
 
-The preparation path creates or applies the dynamic migration (through `metatables migrations`) and
-fails if the configured storage is still absent. Spot and futures rows share the table when those
-storage-defining inputs are the same; market family is row identity, not a table boundary.
+The preparation selects the laptop's running local MetaTables API (`metatables serve --local`,
+started from any checkout), generates the revision when none creates the table, applies it with
+`metatables --local migrations`, and fails if the configured storage is still absent.
+`--check-only` verifies the environment the process selects without writes.
+
+In hosted environments the deployment workflow's migration Job registers the storage of the 1d
+trade-time bars source, configured from that environment's catalog, once a committed revision creates
+its table. When none does, the Job skips this provider and prints the table name and the provider
+variables; author the revision locally with those variables set
+(`metatables --local migrations revision --provider src.portfolios.interpolated_prices_migration:migration`),
+commit it, and deploy. Spot and futures rows share the table when those storage-defining inputs are
+the same; market family is row identity, not a table boundary.
 
 ## Verification
 

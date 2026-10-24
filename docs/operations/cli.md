@@ -4,9 +4,11 @@ All commands are available both under the umbrella `binance-connectors <command>
 console scripts in `pyproject.toml`. Run any command with `--help` for full options.
 
 **Prerequisites for commands that hit the platform** (everything except `--help` and offline parsing):
-authenticate with `mainsequence login`, and ensure the project MetaTables are migrated
-(`metatables migrations upgrade head --provider src.migrations:migration`; see *Migrations* below).
-Commands run in the active namespace (`MSM_AUTO_REGISTER_NAMESPACE`).
+authenticate with `mainsequence login`, and ensure the project MetaTables are migrated in the
+environment the command uses: the local runtime with
+`metatables --local migrations upgrade --provider src.migrations:migration`, hosted environments
+by the deployment workflow's migration Job (see *Migrations* below). Commands run in the active
+namespace (`MSM_AUTO_REGISTER_NAMESPACE`).
 
 ## Console scripts (`pyproject.toml`)
 
@@ -85,21 +87,31 @@ run-bars-datanode ohlc --frequency-id 1d --asset-category BINANCE__SPOT_PAIRS__U
 
 ## Accounts
 
-Register a Binance account and snapshot its holdings (API key defaults to the `BINANCE_API_KEY`
-platform secret; the secret is read from the secret store, never passed as a flag):
+Register a Binance account and snapshot its holdings. The command validates the key and secret
+against Binance and stores them encrypted in the account's detail row
+([ADR 0021](../adr/0021-application-encrypted-account-credentials.md)); it reads nothing from
+environment variables or shared Secrets. Pass the key and type the secret at the prompt, or pipe the
+secret on stdin, so it never reaches the shell history:
 ```
-account register --account-family spot
-account register --account-family usdm_futures
+account register --api-key <KEY> --account-family spot
+printf '%s\n' "$SECRET" | account register --api-key <KEY> --account-family usdm_futures --api-secret-stdin
 ```
+The process needs `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret: a developer's SDK
+session that can read it, or a workload that declares it.
 
 ## Portfolios
 
-The preferred ADR 0013 workflow uses durable resources and dedicated Main Sequence Jobs:
+The preferred ADR 0013 workflow uses durable resources. Two Jobs declared in the workflow file run
+them, one for signals and one for portfolios
+([ADR 0018](../adr/0018-workflow-declared-configuration-jobs.md)). A configuration holds no
+schedule or compute of its own: `--no-scheduled` leaves it out of its Job's daily scheduled run.
 
 ```bash
-binance-connectors signal-job create --name "Top crypto market cap" --universe-uid <UNIVERSE_UID> --schedule-type interval --schedule-every 1 --schedule-period days
+binance-connectors signal-job create --name "Top crypto market cap" --universe-uid <UNIVERSE_UID>
 binance-connectors signal-job list
 binance-connectors signal-job run <SIGNAL_CONFIGURATION_UID>
+binance-connectors signal-job pause <SIGNAL_CONFIGURATION_UID>
+binance-connectors signal-job resume <SIGNAL_CONFIGURATION_UID>
 binance-connectors signal-job observations <SIGNAL_CONFIGURATION_UID>
 
 binance-connectors bars-configuration create --name "Daily Binance bars"
@@ -107,20 +119,28 @@ binance-connectors bars-configuration list
 
 binance-connectors portfolio-rebalance create --name "Daily crypto close"
 
-binance-connectors portfolio create --name "Top crypto in USDT" --signal-configuration-uid <SIGNAL_CONFIGURATION_UID> --bars-configuration-uid <BARS_CONFIGURATION_UID> --rebalance-configuration-uid <REBALANCE_CONFIGURATION_UID> --valuation-quote-asset-uid <USDT_ASSET_UID> --schedule-type interval --schedule-every 1 --schedule-period days
+binance-connectors portfolio create --name "Top crypto in USDT" --signal-configuration-uid <SIGNAL_CONFIGURATION_UID> --bars-configuration-uid <BARS_CONFIGURATION_UID> --rebalance-configuration-uid <REBALANCE_CONFIGURATION_UID> --valuation-quote-asset-uid <USDT_ASSET_UID>
 binance-connectors portfolio preflight <PORTFOLIO_CONFIGURATION_UID>
 binance-connectors portfolio run <PORTFOLIO_CONFIGURATION_UID>
 binance-connectors portfolio runs <PORTFOLIO_CONFIGURATION_UID>
 ```
 
-Prepare persistent interpolated-price storage as an operator migration step, or verify it without writes:
+Prepare persistent interpolated-price storage in the local runtime, or verify it without writes:
 
 ```bash
 binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d
 binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d --check-only
 ```
 
-Portfolio preflight and `--check-only` never register assets, publish data, generate a revision, or apply a migration. Signal and portfolio Job entrypoints resolve their configuration from `JOB_RUN_UID`; they do not accept business arguments.
+Preparation requires the laptop's running local MetaTables API (`metatables serve --local`, started
+from any checkout) in Local mode and runs `metatables --local migrations revision` and `upgrade`.
+When no revision creates the local runtime's table yet, `revision --autogenerate` refuses it
+("cannot see any provider physical tables"). Author that revision with the variables the
+deployment migration Job prints, adding `--sqlalchemy-url sqlite:///<file>` with the local runtime
+file that `metatables --local runtime status` reports, then run the command again
+([Known gaps](index.md#known-gaps)).
+Hosted environments get the storage from the deployment workflow's migration Job once a committed
+revision creates the table. Portfolio preflight and `--check-only` never register assets, publish data, generate a revision, or apply a migration; `--check-only` verifies the environment the process selects. The signal and portfolio Job entry points take `--configuration-uid <uid>` for one configuration or `--scheduled` for the Job's scheduled run, and no other arguments.
 
 The category-based commands below remain available as legacy compatibility paths.
 
@@ -146,22 +166,34 @@ narrow and does not enumerate every Binance bar family/frequency. Scopes: `asset
 `bars:<freq>` / `bars:trade:<freq>` for one
 trade-time bar table, `bars:kline:<freq>` for one kline table, `bars:imbalance`, and `all` for the
 default provider scope; or an explicit table identifier via `--table`. The `--name` becomes the
-Alembic message (revision filename); all scopes share one version table / history.
+Alembic message (revision filename); all scopes share one version table / history. `--local`
+autogenerates against the laptop's running local MetaTables API (`metatables serve --local`, started
+from any checkout). A scope whose tables are all new, such as `bars:kline:1d` before that table
+exists, is refused while the history has heads ("cannot see any provider physical tables"). Write
+such a revision by hand with `--no-autogenerate`; see [Known gaps](index.md#known-gaps).
 ```
-binance-connectors migrations revision --scope portfolio --name "add market cap table"
-binance-connectors migrations revision --scope bars:1d
-binance-connectors migrations revision --scope bars:kline:1d --name "add 1d kline bars"
-binance-connectors migrations revision --scope accounts,assets --name "account + asset tables"
-binance-connectors migrations revision --table BinanceMarketCapTS --name "market cap series"
-binance-connectors migrations revision --scope universes,market-cap --name "ADR 0012 universes and observed market cap"
-binance-connectors migrations revision --scope portfolio-configurations --name "ADR 0013 portfolio configurations"
+binance-connectors migrations revision --local --scope portfolio --name "add market cap table"
+binance-connectors migrations revision --local --scope bars:1d
+binance-connectors migrations revision --local --scope bars:kline:1d --name "add 1d kline bars"
+binance-connectors migrations revision --local --scope accounts,assets --name "account + asset tables"
+binance-connectors migrations revision --local --table BinanceMarketCapTS --name "market cap series"
+binance-connectors migrations revision --local --scope universes,market-cap --name "ADR 0012 universes and observed market cap"
+binance-connectors migrations revision --local --scope portfolio-configurations --name "ADR 0013 portfolio configurations"
 ```
 
-Inspect / apply (`metatables` client commands from `mainsequence-metatable`, full provider):
+Apply and inspect in the local runtime (`metatables` client commands from `mainsequence-metatable`,
+full provider):
 ```
-metatables migrations current --provider src.migrations:migration
-metatables migrations upgrade head --provider src.migrations:migration
+metatables --local migrations upgrade --provider src.migrations:migration head
+metatables --local migrations current --provider src.migrations:migration
 ```
+
+Run `upgrade` and `downgrade` yourself only against the local runtime. Hosted environments are
+migrated by the deployment workflow's migration Job, `src/jobs/migrate_binance_connectors.py`, which
+runs before the API deploys; see [Deployment and migrations](index.md#deployment-and-migrations).
+Revisions applied by the Job must stay usable by the release still serving: add first, and drop or
+rename in a later release. `metatables migrations current --provider src.migrations:migration`
+(read-only) reports the revision of the environment the process selects.
 
 The scoped `binance-connectors migrations revision` wrapper calls the same `metatables migrations
 revision` command in-process. `python -m metatables.cli.app` is the module form of the `metatables`

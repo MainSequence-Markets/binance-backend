@@ -1,7 +1,12 @@
 # ADR 0015: Adopt mainsequence 9, The metatables Client, And ms-markets 2
 
 Status: Accepted (dependency lock pending the `ms-markets` 2.x PyPI release); amends
-[ADR 0006](0006-adopt-sdk-managed-metatable-migration-provider.md)
+[ADR 0006](0006-adopt-sdk-managed-metatable-migration-provider.md); amended by
+[ADR 0016](0016-deployment-migration-job.md), which raises the floors to `mainsequence` 9.0.6,
+`mainsequence-metatable` 0.1.20 and `ms-markets` 2.2.5 and limits `metatables migrations upgrade` and
+`downgrade` to the local runtime: hosted environments are migrated by the deployment workflow's
+migration Job. [ADR 0020](0020-workload-access-and-table-owning-team.md) raises the floors
+to `mainsequence` 9.0.24 and `mainsequence-metatable` 0.1.35 and pins `ms-markets` 2.2.10
 
 Date: 2026-10-01 (floors raised to `mainsequence` 9.0.2 and `mainsequence-metatable` 0.1.6 the
 same day)

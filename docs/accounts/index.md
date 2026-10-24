@@ -15,11 +15,12 @@ mirroring the asset pattern (one-to-one `AccountTable` detail tables, like
   `BinanceFuturesAccountDetail` (`MarketsMetaTableMixin, MarketsBase`; `account_uid` is the primary
   key and the foreign key to `AccountTable.uid`). Current Binance account metadata only; point-in-time
   balances are holdings, not columns here.
-- `src/account/services.py` — the signed Binance client (`read_binance_account`) and the registration
-  service (`register_binance_account`). Both default to the `BINANCE_API_KEY` platform secret when
-  `api_key` is omitted.
-- CLI: `account register --api-key <KEY>` (repeatable; defaults to the `BINANCE_API_KEY` MainSequence
-  platform secret when omitted).
+- `src/account/services.py` — the signed Binance client (`read_binance_account`), the registration
+  service (`register_binance_account`), the refresh service (`refresh_binance_account`) and the
+  credential store (`load_account_credentials`, `store_account_credentials`). Credentials travel as
+  a `BinanceCredentials` value whose `repr` shows only the key's fingerprint.
+- CLI: `account register --api-key <KEY>` (the secret is prompted for, or read from stdin with
+  `--api-secret-stdin`); one account per run.
 
 ## Registration contract
 
@@ -41,58 +42,62 @@ Per [ADR 0006](../adr/0006-adopt-sdk-managed-metatable-migration-provider.md) an
 [ADR 0015](../adr/0015-mainsequence-9-and-metatables-client.md), the project MetaTables — including
 the two account detail tables — are registered by the project migration provider through the
 **`metatables` migration engine**, not at runtime. Runtime only *attaches*. Before any
-`account register` run, migrate:
+`account register` run the tables must be migrated. In local development, apply them to the local
+runtime:
 
 ```bash
-metatables migrations upgrade --provider src.migrations:migration head
+metatables --local migrations upgrade --provider src.migrations:migration
 ```
 
-If the tables are not migrated, registration fails with `CatalogBootstrapError` and the same guidance.
+Hosted environments are migrated by the deployment workflow's migration Job; never run `upgrade`
+against a hosted runtime from a developer session. If the tables are not migrated, registration
+fails with `CatalogBootstrapError` and the same guidance.
 
 ## Credentials (key + secret)
 
-Both credentials default to the **MainSequence platform `Secret` store** — the same secret store every
-other connector uses (`alpaca`, `fmp`, …), resolved by name via the authenticated client
-(`settings.get_platform_secret_value` → `msc.Secret.get_or_none(name=...)`). The secret names are:
+Each account's Binance API key and secret are stored in the `api_key` and `api_secret` columns of
+its detail row (`BinanceSpotAccountDetails` / `BinanceFuturesAccountDetail`). Both are
+`metatables.EncryptedString(secret="BINANCE_CONNECTORS_DATA_KEY")` columns
+([ADR 0021](../adr/0021-application-encrypted-account-credentials.md), MetaTables ADR 0025): the
+value is sealed in the application process with AES-256-GCM under the keyring in the
+`BINANCE_CONNECTORS_DATA_KEY` Environment Secret, and the MetaTables API, the Admin, the Analyst,
+raw SQL and the database only ever see an envelope. Reading a credential needs both the table grant
+and `value_reader` on that Secret; the workflow file declares it for the API and the one-off
+credential migration Job, and a developer's SDK session needs it to run `account register`.
 
-- `BINANCE_API_KEY` — the API key, and
-- `BINANCE_API_SECRET` — the API secret.
+- **Writing.** `register_binance_account(credentials=BinanceCredentials(api_key=..., api_secret=...))`
+  first reads the account from Binance with the supplied values, then upserts the detail row through
+  the model; the compiled statement leaves the process encrypted. The row also records
+  `api_key_fingerprint` (`sha256(api_key)[:16]`, the account identity), `credentials_updated_at` and
+  `credentials_updated_by_user_uid` (the requester when the request worked for a person, else the
+  caller; recorded, not enforced). `store_account_credentials` replaces the two values on an existing
+  row; the API's `PATCH` uses it after checking that the new key resolves to the same identity.
+- **Reading.** `load_account_credentials(account_uid=..., account_family=...)` reads the detail row
+  and opens the envelopes with `metatables.decrypt_values` bound to the table and column. A stored
+  value that is not an envelope is refused; a row without credentials, or a process that cannot read
+  the Secret, raises `CredentialsUnavailableError` naming the account, the column or the Secret.
+  Nothing falls back to plaintext, to an environment variable or to a shared Secret.
+- **Never** log, print or return a value; never put one in `raw_account_payload`, in
+  `Account.metadata_json` or in a platform Secret; never filter or index on the two columns
+  (every write is a fresh random envelope).
 
-**API key** resolution order:
-1. the explicit `api_key` argument in Python or `--api-key <KEY>` on the CLI (repeatable in the CLI;
-   pass several to register multiple accounts), else
-2. the `BINANCE_API_KEY` MainSequence secret.
-
-**API secret** resolution order (secret **names** in the platform store — never an environment
-variable, never a CLI flag, never logged, never stored in a MetaTable or `raw_account_payload`):
-1. the `BINANCE_API_SECRET__<fingerprint>` MainSequence secret (preferred, per key — `<fingerprint>`
-   is `sha256(api_key)[:16]`), else
-2. the `BINANCE_API_SECRET` MainSequence secret (shared).
-
-The API key is only fingerprinted for identity; it is never stored raw.
-
-The HTTP API uses the stricter Secret-reference contract. Its account registration request accepts
-`api_key_secret_name` and `api_secret_secret_name`, resolves both values inside the provider service,
-and stores only those names in `Account.metadata_json` so later refresh/capture actions can resolve
-the same credentials. Raw credential fields are rejected by the API schema.
+The HTTP API takes the values themselves (`api_key` and `api_secret` as `SecretStr`, Secret names
+rejected) on `POST /v1/accounts`, its preflight and `PATCH /v1/accounts/{uid}`, and returns only
+`api_key_fingerprint`, `has_credentials`, `credentials_updated_at` and
+`credentials_updated_by_user_uid`. Refresh and holdings capture read the stored credentials.
 
 ```bash
-# Create the secrets once in the platform store:
-mainsequence secrets create --name BINANCE_API_KEY    --value "<key>"
-mainsequence secrets create --name BINANCE_API_SECRET --value "<secret>"
-# then register (key + secret both resolved from the store):
-account register --account-family spot
-
-# The Python service has the same default:
-python -c 'from src.account.services import register_binance_account; register_binance_account(account_family="spot")'
-
-# Or pass the key explicitly (the secret is still resolved from the store):
+# Register (the secret is prompted for; nothing is read from the environment):
 account register --api-key "<key>" --account-family spot
 
-# Multiple accounts at once — give each key its own per-fingerprint secret
-# (BINANCE_API_SECRET__<fingerprint>) in the store:
-account register --api-key "<key1>" --api-key "<key2>" --account-family usdm_futures
+# The Python service takes the same values:
+python -c 'from src.account.services import BinanceCredentials, register_binance_account; \
+register_binance_account(account_family="spot", credentials=BinanceCredentials(api_key="<key>", api_secret="<secret>"))'
 ```
+
+Creating the `BINANCE_CONNECTORS_DATA_KEY` Secret, rotating it and migrating accounts registered
+before ADR 0021 are described in
+[Operations](../operations/index.md#the-credential-keyring-secret).
 
 ## Balance → asset mapping
 

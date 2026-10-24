@@ -22,39 +22,13 @@ def _page(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--json", action="store_true", help=argparse.SUPPRESS)
 
 
-def _job(parser: argparse.ArgumentParser, *, required: bool) -> None:
-    parser.add_argument("--schedule-type", choices=["interval", "crontab"], required=required)
-    parser.add_argument("--schedule-every", type=int)
-    parser.add_argument("--schedule-period", choices=["seconds", "minutes", "hours", "days"])
-    parser.add_argument("--schedule-expression")
-    parser.add_argument("--schedule-timezone")
-    parser.add_argument("--schedule-start-time")
-    parser.add_argument("--cpu-request", default="0.25" if required else None)
-    parser.add_argument("--memory-request", default="0.5" if required else None)
-    parser.add_argument("--max-runtime-seconds", type=int, default=3600 if required else None)
+def _scheduled(parser: argparse.ArgumentParser, *, create: bool) -> None:
+    # Schedule and compute belong to the kind's Job in the workflow file (ADR 0018).
     parser.add_argument(
-        "--spot", action=argparse.BooleanOptionalAction, default=False if required else None
-    )
-
-
-def _job_settings(args: argparse.Namespace, *, required: bool = False):
-    from src.operations.portfolio_jobs import normalize_job_settings
-
-    if args.schedule_type is None:
-        if required:
-            raise ValueError("--schedule-type is required.")
-        return None
-    return normalize_job_settings(
-        schedule_type=args.schedule_type,
-        schedule_every=args.schedule_every,
-        schedule_period=args.schedule_period,
-        schedule_expression=args.schedule_expression,
-        schedule_timezone=args.schedule_timezone,
-        schedule_start_time=args.schedule_start_time,
-        cpu_request=args.cpu_request or "0.25",
-        memory_request=args.memory_request or "0.5",
-        max_runtime_seconds=args.max_runtime_seconds or 3600,
-        spot=bool(args.spot),
+        "--scheduled",
+        action=argparse.BooleanOptionalAction,
+        default=True if create else None,
+        help="Include the configuration in the Job's scheduled run.",
     )
 
 
@@ -72,7 +46,7 @@ def configure_signal_job_commands(subparsers) -> None:
     create_parser.add_argument("--description")
     create_parser.add_argument("--universe-uid", required=True)
     create_parser.add_argument("--maximum-forward-fill-seconds", type=int, default=172_800)
-    _job(create_parser, required=True)
+    _scheduled(create_parser, create=True)
     create_parser.set_defaults(handler=run_signal_create)
     update_parser = commands.add_parser("update")
     update_parser.add_argument("configuration_uid")
@@ -80,7 +54,7 @@ def configure_signal_job_commands(subparsers) -> None:
     update_parser.add_argument("--description")
     update_parser.add_argument("--universe-uid")
     update_parser.add_argument("--maximum-forward-fill-seconds", type=int)
-    _job(update_parser, required=False)
+    _scheduled(update_parser, create=False)
     update_parser.set_defaults(handler=run_signal_update)
     delete_parser = commands.add_parser("delete")
     delete_parser.add_argument("configuration_uid")
@@ -89,17 +63,12 @@ def configure_signal_job_commands(subparsers) -> None:
     for action, handler in (
         ("run", run_signal_run),
         ("pause", run_signal_pause),
+        ("resume", run_signal_resume),
         ("reconcile", run_signal_reconcile),
     ):
         action_parser = commands.add_parser(action)
         action_parser.add_argument("configuration_uid")
-        if action == "reconcile":
-            _job(action_parser, required=False)
         action_parser.set_defaults(handler=handler)
-    resume_parser = commands.add_parser("resume")
-    resume_parser.add_argument("configuration_uid")
-    _job(resume_parser, required=True)
-    resume_parser.set_defaults(handler=run_signal_resume)
     runs_parser = commands.add_parser("runs")
     runs_parser.add_argument("configuration_uid")
     runs_parser.add_argument("--limit", type=int, default=25)
@@ -162,12 +131,10 @@ def configure_portfolio_resource_commands(commands) -> None:
     get_parser.set_defaults(handler=run_portfolio_get)
     create_parser = commands.add_parser("create")
     _portfolio_fields(create_parser, create=True)
-    _job(create_parser, required=True)
     create_parser.set_defaults(handler=run_portfolio_create)
     update_parser = commands.add_parser("update")
     update_parser.add_argument("configuration_uid")
     _portfolio_fields(update_parser, create=False)
-    _job(update_parser, required=False)
     update_parser.set_defaults(handler=run_portfolio_update)
     delete_parser = commands.add_parser("delete")
     delete_parser.add_argument("configuration_uid")
@@ -204,6 +171,7 @@ def _portfolio_fields(parser: argparse.ArgumentParser, *, create: bool) -> None:
         default=True if create else None,
     )
     parser.add_argument("--commission-fee", type=float, default=0.00018 if create else None)
+    _scheduled(parser, create=create)
 
 
 def _row(row: Any) -> dict[str, Any]:
@@ -232,21 +200,20 @@ def run_signal_get(args: argparse.Namespace) -> int:
 
 
 def run_signal_create(args: argparse.Namespace) -> int:
-    from src.operations.portfolio_jobs import create_signal_job
+    from src.portfolios.configurations import create_signal_configuration
 
-    row = create_signal_job(
-        job_settings=_job_settings(args, required=True),
+    row = create_signal_configuration(
         name=args.name,
         description=args.description,
         universe_uid=args.universe_uid,
         maximum_forward_fill_seconds=args.maximum_forward_fill_seconds,
+        scheduled=args.scheduled,
     )
     _print({"executed": True, "configuration": _row(row)})
     return 0
 
 
 def run_signal_update(args: argparse.Namespace) -> int:
-    from src.operations.portfolio_jobs import provision_configuration_job
     from src.portfolios.configurations import update_signal_configuration
 
     values = {
@@ -254,25 +221,30 @@ def run_signal_update(args: argparse.Namespace) -> int:
         "description": args.description,
         "universe_uid": args.universe_uid,
         "maximum_forward_fill_seconds": args.maximum_forward_fill_seconds,
+        "scheduled": args.scheduled,
     }
     values = {key: value for key, value in values.items() if value is not None}
-    settings = _job_settings(args)
-    if not values and settings is None:
-        raise ValueError("At least one signal or Job setting is required.")
+    if not values:
+        raise ValueError("At least one signal configuration field is required.")
     row = update_signal_configuration(args.configuration_uid, **values)
-    if settings is not None:
-        provision_configuration_job(row, kind="signal", settings=settings)
     _print({"executed": True, "configuration": _row(row)})
     return 0
 
 
 def run_signal_delete(args: argparse.Namespace) -> int:
-    from src.operations.portfolio_jobs import delete_signal_job
+    from src.portfolios.configurations import delete_signal_configuration
 
     if not args.execute:
         _print({"allowed": True, "configuration_uid": args.configuration_uid, "executed": False})
     else:
-        _print(delete_signal_job(args.configuration_uid))
+        storage_result = delete_signal_configuration(args.configuration_uid)
+        _print(
+            {
+                "configuration_uid": args.configuration_uid,
+                "deleted": True,
+                "storage_result": storage_result,
+            }
+        )
     return 0
 
 
@@ -286,35 +258,21 @@ def run_signal_run(args: argparse.Namespace) -> int:
 def run_signal_pause(args: argparse.Namespace) -> int:
     from src.operations.portfolio_jobs import pause_signal_job
 
-    _print({"executed": True, "job": pause_signal_job(args.configuration_uid)})
+    _print({"executed": True, "configuration": _row(pause_signal_job(args.configuration_uid))})
     return 0
 
 
 def run_signal_resume(args: argparse.Namespace) -> int:
     from src.operations.portfolio_jobs import resume_signal_job
 
-    _print(
-        {
-            "executed": True,
-            "job": resume_signal_job(
-                args.configuration_uid, settings=_job_settings(args, required=True)
-            ),
-        }
-    )
+    _print({"executed": True, "configuration": _row(resume_signal_job(args.configuration_uid))})
     return 0
 
 
 def run_signal_reconcile(args: argparse.Namespace) -> int:
     from src.operations.portfolio_jobs import reconcile_signal_job
 
-    _print(
-        {
-            "executed": True,
-            "configuration": _row(
-                reconcile_signal_job(args.configuration_uid, settings=_job_settings(args))
-            ),
-        }
-    )
+    _print({"executed": True, "configuration": _row(reconcile_signal_job(args.configuration_uid))})
     return 0
 
 
@@ -325,7 +283,8 @@ def run_signal_runs(args: argparse.Namespace) -> int:
     row = get_signal_configuration(args.configuration_uid)
     if row is None:
         raise ValueError(f"Signal configuration {args.configuration_uid} does not exist.")
-    _print([asdict(value) for value in list_configuration_runs(row, limit=args.limit)])
+    runs = list_configuration_runs(row, kind="signal", limit=args.limit)
+    _print([asdict(value) for value in runs])
     return 0
 
 
@@ -456,43 +415,45 @@ def _portfolio_values(args: argparse.Namespace) -> dict[str, Any]:
             "valuation_maximum_staleness_seconds": args.valuation_maximum_staleness_seconds,
             "fail_on_missing_prices": args.fail_on_missing_prices,
             "commission_fee": args.commission_fee,
+            "scheduled": args.scheduled,
         }.items()
         if value is not None
     }
 
 
 def run_portfolio_create(args: argparse.Namespace) -> int:
-    from src.operations.portfolio_jobs import create_portfolio_job
+    from src.portfolios.configurations import create_portfolio_configuration
 
-    row = create_portfolio_job(
-        job_settings=_job_settings(args, required=True), **_portfolio_values(args)
-    )
+    row = create_portfolio_configuration(**_portfolio_values(args))
     _print({"executed": True, "configuration": _row(row)})
     return 0
 
 
 def run_portfolio_update(args: argparse.Namespace) -> int:
-    from src.operations.portfolio_jobs import provision_configuration_job
     from src.portfolios.configurations import update_portfolio_configuration
 
     values = _portfolio_values(args)
-    settings = _job_settings(args)
-    if not values and settings is None:
-        raise ValueError("At least one portfolio or Job setting is required.")
+    if not values:
+        raise ValueError("At least one portfolio configuration field is required.")
     row = update_portfolio_configuration(args.configuration_uid, **values)
-    if settings is not None:
-        provision_configuration_job(row, kind="portfolio", settings=settings)
     _print({"executed": True, "configuration": _row(row)})
     return 0
 
 
 def run_portfolio_delete(args: argparse.Namespace) -> int:
-    from src.operations.portfolio_jobs import delete_portfolio_job
+    from src.portfolios.configurations import delete_portfolio_configuration
 
     if not args.execute:
         _print({"allowed": True, "configuration_uid": args.configuration_uid, "executed": False})
     else:
-        _print(delete_portfolio_job(args.configuration_uid))
+        storage_result = delete_portfolio_configuration(args.configuration_uid)
+        _print(
+            {
+                "configuration_uid": args.configuration_uid,
+                "deleted": True,
+                "storage_result": storage_result,
+            }
+        )
     return 0
 
 
@@ -517,7 +478,8 @@ def run_portfolio_runs(args: argparse.Namespace) -> int:
     row = get_portfolio_configuration(args.configuration_uid)
     if row is None:
         raise ValueError(f"Portfolio configuration {args.configuration_uid} does not exist.")
-    _print([asdict(value) for value in list_configuration_runs(row, limit=args.limit)])
+    runs = list_configuration_runs(row, kind="portfolio", limit=args.limit)
+    _print([asdict(value) for value in runs])
     return 0
 
 

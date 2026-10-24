@@ -6,6 +6,74 @@
 > conflicting application-migration execution and credential restrictions;
 > governed API operations and MetaTables system migrations remain separate.
 
+> Amendment (2026-10-02): MetaTables secures only what it owns: its `metatables`
+> schema, the tables it manages and the roles it creates. Database-wide defaults
+> and `PUBLIC` access to other owners' objects, including extensions and other
+> applications sharing the database, are the database administrator's
+> responsibility. The login needs `CREATEROLE` and permission to create the
+> `metatables` schema and tables in the DataSource's default schema; it need not
+> own the database.
+
+> Amendment (2026-10-03): Cascading foreign keys are allowed, and write on a table
+> depends only on that table's own grants. A foreign key's `CASCADE`, `SET NULL` or
+> `SET DEFAULT` action belongs to the referencing table: whoever controls that
+> table's schema decided what happens to its rows when the referenced row changes.
+> A caller who deletes or re-keys a referenced row therefore needs no access to
+> the referencing tables, however long the chain, and no table that references
+> another ever changes who may write it. This withdraws three rules:
+>
+> - foreign keys must use `restrict` or `no action`, which the implementation
+>   applied on every engine, not only where the explorer is enabled;
+> - the MySQL and SQL Server check that refused writes whose cascades reached
+>   other tables (`unscoped_cascade_denied`);
+> - an interim development change that removed write on a table from callers who
+>   could not write every table referencing it.
+>
+> Reconciliation still records each table's cascade targets, but only so the
+> [impact pre-flight](0016-impact-preflight.md) can show their effects.
+
+> Amendment (2026-10-09): On PostgreSQL and TimescaleDB, a catalog change applies
+> only what it changed. Reconciliation used to rebuild every role, re-inspect every
+> table and re-secure every routine on each change, all under the catalog lock, so
+> one registration could hold the lock for minutes and stop every other request.
+> Now a change:
+>
+> - re-inspects the policies of the tables it changed, plus the tables whose
+>   recorded cascade targets they affect;
+> - rebuilds only roles that are new or whose definition changed, and grants or
+>   revokes only the memberships and privileges that differ from the applied
+>   manifest;
+> - re-secures routines only when the owned schemas, routines or `PUBLIC` grants
+>   changed since the last sweep.
+>
+> The full sweep still runs when the runtime DataSource changes, at initialization
+> (the migration Job of every deployment) and from the admin repair action. Those
+> are when grants changed outside MetaTables are repaired, not on every catalog
+> change. MySQL and SQL Server keep the full sweep on every change.
+
+> Amendment (2026-10-10): [ADR 0014](0014-main-sequence-release-jobs-and-production-migrations.md#conditional-system-bootstrap-2026-10-10-amendment)
+> replaces the unconditional deployment sweep on PostgreSQL/TimescaleDB with
+> fresh native-security and login validation under the security-state lock.
+> Every deployment still checks table policies. Unchanged security evidence uses
+> incremental grant application and one conditional write of the complete
+> manifest; drift, credential rotation, pending state or missing evidence retains
+> full repair. An explicit admin repair remains a full sweep. A routine catalog
+> update must not establish a new native baseline for unverified outside drift.
+
+> Amendment (2026-10-09): [ADR 0022](0022-concurrent-requests-and-connection-reuse.md)
+> reuses login-role connections within a pod, only by the login role that opened them
+> and never through `SET ROLE`; no session state carries over from one use to the next.
+
+> Amendment (2026-10-09, [MetaTables #50](https://github.com/mainsequence-projects/MetaTables/issues/50)):
+> Application migrations use the shared `metatables` login ([ADR 0013](0013-application-owned-migrations.md)),
+> whose `"$user"` schema is the catalog. The invariant that they cannot accidentally create
+> tables in the catalog therefore rests on the migration connection, not on a separate login:
+>
+> - the connection is pinned to `search_path=public`, and the client verifies that path;
+> - the API refuses a provider whose tables are in `metatables`.
+>
+> This guards against accidents, not misuse: the login keeps its privileges.
+
 
 Date: 2026-09-29
 
@@ -132,7 +200,7 @@ Client upgrade clarification, 2026-10-01: removing `MetaTableOperationScopeTable
 select a DataSource and remove scope-only helpers and checks; they must not rebuild
 this layer through client SQL parsing or per-query catalog lookups. Table lifecycle
 registration remains separate. The [legacy application upgrade guide](../../client/upgrade-legacy-app.md)
-and packaged `metatables-upgrade-legacy-app` skill document the conversion.
+documents the conversion.
 
 The API removes every check of what the SQL means:
 
@@ -142,8 +210,8 @@ The API removes every check of what the SQL means:
   statement the role lacks privileges for.
 - No declared table scope. A request names only its DataSource.
 - No checks for views, triggers or cascades before query execution. Registration
-  and schema management establish and preserve the safeguards and foreign-key
-  rule below, without inspecting each submitted query.
+  and schema management establish and preserve the safeguards below, without
+  inspecting each submitted query.
 - One statement per request comes from the extended query protocol, and row limits
   from fetching at most `max_rows` rows, not from rewriting the query.
 
@@ -160,12 +228,14 @@ client.
 - **Ownership.** Tables are owned by `mt_owner`, a role that cannot log in, because
   an owner holds every privilege. The API's own role manages grants and schema
   changes and never runs caller SQL.
-- **Defaults.** PostgreSQL's default `PUBLIC` privileges are revoked: connecting,
-  creating objects and temporary tables, and executing new functions.
+- **Defaults.** On objects MetaTables owns, PostgreSQL's default `PUBLIC`
+  privileges are revoked, including for future tables and routines. Database-wide
+  defaults (connecting, creating objects and temporary tables) and other owners'
+  objects belong to the database administrator.
 - **Privileged routines.** Restricted caller roles must not be able to execute
   application routines with elevated owner privileges, including
   `SECURITY DEFINER` routines. Initialization establishes this restriction for
-  existing routines as well as future defaults, covering direct grants, inherited
+  the routines MetaTables owns, existing and future, covering direct grants, inherited
   roles and `PUBLIC`. Revoking a direct User grant alone is insufficient if
   another grant still permits execution. Schema changes and extension installation
   preserve the restriction before exposing new or changed routines to callers.
@@ -183,8 +253,9 @@ client.
 - Any role can see the names, columns and row counts of every table in PostgreSQL's
   system catalogs, but not their data. MetaTables accepts this where the explorer
   is enabled. Role names are opaque, because table permissions are visible too.
-- PostgreSQL runs foreign-key cascades as the table owner. Where the explorer is
-  enabled, foreign keys must use `restrict` or `no action`.
+- Databases run foreign-key cascades as the table owner. The referencing table's
+  own foreign key authorizes them, so they need no access from the caller
+  (amendment 2026-10-03). SQLite is the exception described below.
 - Heavy queries still consume resources. Per-role connection limits, time limits
   and, optionally, a read replica bound them.
 
@@ -195,6 +266,10 @@ runtimes: reads on the caller's Reader and Writer tables, writes on Writer table
 only, and nothing else, including catalog tables, schema changes, transaction
 control and `PRAGMA`. The callback responds to SQLite's own authorization events
 inside the backend adapter; the API does not parse the query to infer its access.
+SQLite also asks it about the reads and writes of foreign-key actions, which it
+cannot tell apart from the caller's own. A local delete or key update on a
+referenced table therefore fails unless the caller can access every referencing
+table.
 
 ### Engine-specific enforcement
 
@@ -261,11 +336,17 @@ and [MySQL implicit commits](https://dev.mysql.com/doc/refman/8.4/en/implicit-co
 
 - The explorer can run any PostgreSQL query, and the API has no SQL parser left
   to get wrong.
-- The DataSource login needs `CREATEROLE`.
+- The DataSource login needs `CREATEROLE` and the right to create the `metatables`
+  schema; it does not need to own the database.
 - Physical table names become visible to explorer users.
-- Cascading foreign keys are unavailable where the explorer is enabled.
-- Team membership reaches the database at the pace of the existing one-hour
-  platform-fact cache.
+- Cascading foreign keys are allowed. Tables that reference a table never change
+  who may write it.
+- Team membership reaches the database on the caller's next query. Each SQL
+  admission compares the caller's current Teams with the ones its role was last
+  given and reconciles the roles first when they differ. A hosted caller's Teams
+  come from its signed assertion on every request
+  ([ADR 0017](0017-hosted-request-identity.md), 2026-10-05 amendment); only the
+  developer's own facts in Local and developer mode are cached for up to an hour.
 
 ## Implementation
 

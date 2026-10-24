@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from functools import lru_cache
-
 # Canonical project namespace. Used for the SDK MetaTable migration provider namespace and to derive
 # stable project-owned MetaTable identifiers (e.g. the Alembic version table). Single source of truth
 # — do not hardcode "binance-connectors"/"binance_connectors" elsewhere.
@@ -78,48 +76,15 @@ BINANCE_BARS_HARD_RSS_MB_ENV = "BINANCE_BARS_HARD_RSS_MB"
 BINANCE_TRADES_BATCH_UPDATE_DAYS_ENV = "BINANCE_TRADES_DATES_LIMIT_UPDATE"
 BINANCE_TRADES_READ_CHUNK_ROWS_ENV = "BINANCE_TRADES_READ_CHUNK_ROWS"
 
-# Names of the MainSequence platform secrets that hold the Binance API credentials. These are
-# org-level `Secret` entries (the same secret store every other connector uses), NOT environment
-# variables. `account register` reads the API key from here when no --api-key is passed.
-BINANCE_API_KEY_SECRET_NAME = "BINANCE_API_KEY"
-BINANCE_API_SECRET_SECRET_NAME = "BINANCE_API_SECRET"
-
-
-@lru_cache(maxsize=8)
-def get_platform_secret_value(secret_name: str) -> str | None:
-    """Return a MainSequence platform `Secret` value by name, or None if absent.
-
-    Mirrors the resolution pattern shared across the connector projects: look the secret up by name
-    via the authenticated MainSequence client and unwrap its (possibly `SecretStr`) value. Raises
-    `RuntimeError` only on client/transport failures, not when the secret simply does not exist.
-    """
-
-    name = str(secret_name).strip()
-    if not name:
-        raise ValueError("secret_name must be non-empty")
-
-    try:
-        import mainsequence.client as msc
-    except Exception as exc:  # pragma: no cover - depends on runtime env
-        raise RuntimeError(
-            f"Failed to import MainSequence client while resolving secret {name!r}."
-        ) from exc
-
-    try:
-        secret = msc.Secret.get_or_none(name=name)
-    except Exception as exc:
-        raise RuntimeError(f"Failed to retrieve MainSequence secret {name!r}.") from exc
-
-    if secret is None or secret.value is None:
-        return None
-    if hasattr(secret.value, "get_secret_value"):
-        return secret.value.get_secret_value()
-    return str(secret.value)
+# The one Environment Secret that holds this application's encryption keyring (ADR 0021, MetaTables
+# ADR 0025). Every `EncryptedString` column of the project names it; the workflow file grants it
+# `value_reader` to the workloads that write or read Binance account credentials. Its value is a
+# keyring made with `metatables encryption new-keyring`, never a Binance credential.
+BINANCE_CONNECTORS_DATA_KEY_SECRET_NAME = "BINANCE_CONNECTORS_DATA_KEY"
 
 
 __all__ = [
-    "BINANCE_API_KEY_SECRET_NAME",
-    "BINANCE_API_SECRET_SECRET_NAME",
+    "BINANCE_CONNECTORS_DATA_KEY_SECRET_NAME",
     "BINANCE_BARS_HARD_RSS_MB_ENV",
     "BINANCE_BARS_MAX_MEMORY_MB_ENV",
     "BINANCE_BARS_MAX_PENDING_FRAMES_ENV",
@@ -172,5 +137,4 @@ __all__ = [
     "PROJECT_NAMESPACE_SLUG",
     "PROJECT_TABLE_APP",
     "USDM_DELIVERY_CONTRACT_TYPES",
-    "get_platform_secret_value",
 ]

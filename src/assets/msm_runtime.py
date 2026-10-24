@@ -21,11 +21,12 @@ def _ensure_markets_engine(models: Sequence[Any], **schema_kwargs: Any) -> Any:
 
     Under mainsequence 4.2.x / ms-markets 0.0.26 (ADR 0006), ``msm.start_engine(...)`` is
     **attach-only**: it attaches the requested models from the finalized MetaTable catalog and does
-    **not** register/create tables. Tables must already be migrated into the catalog via the
-    ``metatables`` migration engine
-    (``metatables migrations upgrade --provider src.migrations:migration head``, using this
-    project's ``migrations:migration`` provider). If a requested model has no catalog row,
-    ``start_engine`` raises ``CatalogBootstrapError`` telling you to run migrations first.
+    **not** register/create tables. Tables must already be migrated into the catalog by the
+    ``metatables`` migration engine with this project's ``src.migrations:migration`` provider:
+    locally with ``metatables --local migrations upgrade --provider src.migrations:migration``, in
+    hosted environments by the deployment workflow's migration Job. If a requested model has no
+    catalog row, ``start_engine`` raises ``CatalogBootstrapError`` telling you to run migrations
+    first.
 
     ``start_engine`` is also startup-scoped: it raises if called again in the same process with a
     *different* schema configuration. This helper makes attachment re-entrant: if a runtime is
@@ -253,9 +254,10 @@ def attach_bars_runtime(
 
     Under ADR 0006 this only **attaches** already-migrated MetaTables; it does not register them.
     The bar StorageTables (and the ``BinanceAssetCharacteristics`` sidecar) are registered by the
-    ``metatables`` migration engine via this project's ``migrations:migration`` provider
-    (``metatables migrations upgrade --provider src.migrations:migration head``). If they are not
-    migrated yet, ``start_engine`` raises ``CatalogBootstrapError`` with migrate-first guidance.
+    ``metatables`` migration engine via this project's ``src.migrations:migration`` provider
+    (locally ``metatables --local migrations upgrade --provider src.migrations:migration``; hosted
+    environments through the deployment workflow's migration Job). If they are not migrated yet,
+    ``start_engine`` raises ``CatalogBootstrapError`` with migrate-first guidance.
 
     The bars updater resolves its asset scope through the spot (and optionally futures) row APIs
     (``AssetCategory``, ``CurrencySpot``, ``AssetCategoryMembership``), whose tables must be attached

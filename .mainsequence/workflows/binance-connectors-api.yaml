@@ -1,14 +1,165 @@
-api_version: 2.2.0
+api_version: "2.3.0"
 name: binance-connectors-api
+# Every workload discovers the Environment's MetaTables API, so each declares view on the MetaTables
+# branch. Table access comes from the Environment's Team that owns this application's tables, not
+# from this file (ADR 0020). Binance account credentials are application-encrypted columns sealed
+# under the BINANCE_CONNECTORS_DATA_KEY Secret; the workloads that write or read them declare
+# value_reader on it here, and no workload reads per-account Secrets any more (ADR 0021).
 resources:
-- key: binance-connectors-api
-  kind: resource_release
-  spec:
-    release_kind: fastapi
-    resource_uid: c75b59fd-314a-430a-90a5-a7a615e03390
-    automatic_redeployment:
-      enabled: true
-      tag_regex: null
-    revision_retention_count: 3
-    cors_allowed_origins:
-    - https://*.site-dev.main-sequence.app
+  - key: binance-connectors-api
+    kind: fastapi
+    spec:
+      source_path: api/app/main.py
+      automatic_deployment: true
+      automatic_redeployment:
+        enabled: true
+        tag_regex: null
+      revision_retention_count: 3
+      cors_allowed_origins:
+        - https://*.site-dev.main-sequence.app
+    access:
+      branches:
+        - repository: MetaTables
+          level: view
+      # The API stores and reads account credentials in encrypted columns (ADR 0021).
+      secrets:
+        - name: BINANCE_CONNECTORS_DATA_KEY
+          policy: value_reader
+      # The API starts per-configuration runs (`--configuration-uid <uid>`) of these Jobs and reads
+      # their runs (ADR 0018). Starting a run needs edit on the Job.
+      resources:
+        - key: binance-market-cap-signal
+          level: edit
+        - key: binance-market-cap-portfolio
+          level: edit
+
+  - key: migrate-binance-connectors
+    kind: job
+    spec:
+      name: binance-connectors migrations
+      description: Apply the binance-connectors MetaTables migrations before the API rolls out.
+      execution_path: src/jobs/migrate_binance_connectors.py
+      cpu_request: "1"
+      memory_request: "1"
+      max_runtime_seconds: 1800
+      spot: false
+      automatic_redeployment:
+        enabled: true
+        tag_regex: null
+    access:
+      branches:
+        - repository: MetaTables
+          level: view
+
+  # One-off credential migration (ADR 0021): copies each account's credentials from its referenced
+  # Secrets into the encrypted columns, idempotently. Manual runs only; no step references it. Its
+  # workload User also needs read access to each per-account Secret, granted by hand before the
+  # run. Remove this declaration, the Job script and the per-account Secrets once it reports every
+  # account migrated.
+  - key: migrate-binance-credentials
+    kind: job
+    spec:
+      name: binance-connectors credential migration
+      description: Move Binance account credentials from per-account Secrets into the encrypted detail-row columns (ADR 0021).
+      execution_path: src/jobs/migrate_binance_credentials.py
+      cpu_request: "0.25"
+      memory_request: "0.5"
+      max_runtime_seconds: 1800
+      spot: false
+      automatic_redeployment:
+        enabled: true
+        tag_regex: null
+    access:
+      branches:
+        - repository: MetaTables
+          level: view
+      secrets:
+        - name: BINANCE_CONNECTORS_DATA_KEY
+          policy: value_reader
+
+  # Manual bars Job (per-run CLI arguments, no schedule). Its promotion stays disabled, so no step
+  # may reference it: every target of a connected group must admit the push. It keeps the image it
+  # was created with until someone promotes it deliberately.
+  - key: binance-bars-update
+    kind: job
+    spec:
+      name: Binance Bars Update
+      description: Execute a Binance OHLCV bar update selected by per-run CLI arguments.
+      execution_path: src/cli/run_bars_datanode_entry.py
+      cpu_request: "1"
+      memory_request: "4"
+      max_runtime_seconds: 7200
+      spot: false
+      automatic_redeployment:
+        enabled: false
+        tag_regex: null
+    access:
+      branches:
+        - repository: MetaTables
+          level: view
+
+  # One shared Job per configuration kind (ADR 0018). The API starts a manual run with
+  # `--configuration-uid <uid>`; the scheduled run (`--scheduled`) starts one such run for every
+  # configuration whose `scheduled` flag is set. No step references them: a push promotes their
+  # image independently of the migration, so revisions must stay backward compatible (ADR 0020).
+  # A push re-applies the declared schedule.
+  - key: binance-market-cap-signal
+    kind: job
+    spec:
+      name: Binance Market Cap Signal
+      description: Run one signal configuration (--configuration-uid) or start a run per scheduled one (--scheduled).
+      execution_path: src/jobs/run_binance_market_cap_signal.py
+      cpu_request: "0.25"
+      memory_request: "0.5"
+      max_runtime_seconds: 3600
+      spot: false
+      task_schedule:
+        schedule:
+          type: crontab
+          expression: "30 0 * * *"
+          timezone: UTC
+      scheduled_command_args: ["--scheduled"]
+      automatic_redeployment:
+        enabled: true
+        tag_regex: null
+    access:
+      branches:
+        - repository: MetaTables
+          level: view
+
+  - key: binance-market-cap-portfolio
+    kind: job
+    spec:
+      name: Binance Market Cap Portfolio
+      description: Run one portfolio configuration (--configuration-uid) or start a run per scheduled one (--scheduled).
+      execution_path: src/jobs/run_binance_market_cap_portfolio.py
+      cpu_request: "0.25"
+      memory_request: "0.5"
+      max_runtime_seconds: 3600
+      spot: false
+      task_schedule:
+        schedule:
+          type: crontab
+          expression: "0 2 * * *"
+          timezone: UTC
+      scheduled_command_args: ["--scheduled"]
+      automatic_redeployment:
+        enabled: true
+        tag_regex: null
+    access:
+      branches:
+        - repository: MetaTables
+          level: view
+
+execution:
+  steps:
+    image:
+      prepare_image: binance-connectors-api
+    migrate:
+      run_job: migrate-binance-connectors
+      image_from: image
+      needs: [image]
+    deploy_api:
+      deploy: binance-connectors-api
+      image_from: image
+      needs: [migrate]

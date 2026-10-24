@@ -35,8 +35,9 @@ identity and Git source facts use SDK imports. Table operations use the client's
 with SQLite behind it; ordinary clients never open local table files. Local
 workspaces use one persistent SQLite database for system and user tables per
 checkout; Git branches share it.
-Settings explicitly initializes or selects the runtime DataSource in both modes;
-startup never runs Alembic. See `docs/operations/catalog-migrations.md`.
+A hosted API's deployment declares and initializes its runtime DataSource; Local
+Settings explicitly initializes or selects the SQLite file. Startup never runs
+Alembic. See `docs/operations/catalog-migrations.md`.
 
 ## Authoring decisions
 
@@ -63,10 +64,12 @@ are fingerprints, not table identity. See `docs/concepts/identity-and-scope.md`.
 ## SQLAlchemy contract rules
 
 Use `src/metatables/examples/tables.py` as the tested pattern. Declare an explicit
-application-prefixed physical name with `schema_table_name(app, concept)`, a
-stable logical identifier, and an intention-rich `__metatable_description__`.
-Give columns useful `info={"label": ..., "description": ...}` metadata. Explain
-row grain and downstream meaning rather than repeating types.
+application-prefixed physical name with `schema_table_name(app, concept)` and a
+stable logical identifier. Write the table description, labels and every column's
+`info={"label": ..., "description": ...}` by the rules in the
+[table discovery skill](../metatables-table-discovery/SKILL.md), which is
+authoritative for that metadata. Before authoring a new table, search for an
+existing one with that skill.
 
 Keep foreign keys and indexes in SQLAlchemy metadata. Reference explicit physical
 names using `ForeignKey`/`ForeignKeyConstraint`; do not ask users to hand-author
@@ -78,6 +81,25 @@ full observation grain, and a timezone-aware time column. Prefer `time_index` as
 the time name for updater compatibility. The mixin automatically creates the
 unique index for the full grain; add only additional lookup indexes. Declare
 `__cadence__` when the stable observation interval is known.
+
+The default storage layout names its lookup index by joining the identity
+columns (`__index_names__[1:]`) with `_`. MetaTables never shortens that name: if
+it exceeds 63 characters, registration raises and names the model. Declare an
+explicit `__storage_layout__` with a short `secondary_indexes[0].name` (at most
+59 characters, leaving room for the `_idx` suffix); the other fields must restate
+the grain:
+
+```python
+__storage_layout__ = {
+    "version": 1,
+    "time_index": {"name": "time_index"},
+    "identity_dimensions": DIMENSIONS,  # __index_names__[1:]
+    "index_progress": {"grain": DIMENSIONS},
+    "uniqueness": {"columns": ["time_index", *DIMENSIONS]},
+    "tail_delete": {"scope_dimensions": DIMENSIONS},
+    "secondary_indexes": [{"name": "portfolio_event_lookup", "columns": DIMENSIONS}],
+}
+```
 
 Physical names remain stable across schema changes. Evolve through new Alembic
 revisions; do not recompute identity from columns or rewrite applied history.
@@ -96,9 +118,7 @@ There is no declared table list: `MetaTableOperationScopeTable`,
 `MetaTableOperationScope` and `scope_tables` were intentionally removed. Do not
 recreate them, add per-query registration checks, or parse SQL to enforce a client
 scope. Use existing physical bindings in SQLAlchemy models. Registration and
-schema evolution belong to their lifecycle workflows. For older applications,
-use the [legacy upgrade skill](../metatables-upgrade-legacy-app/SKILL.md) and
-`docs/client/upgrade-legacy-app.md`.
+schema evolution belong to their lifecycle workflows.
 
 `operation="select"` selects read execution; the other labels select write
 execution. The label does not classify the SQL. Database permissions enforce
@@ -106,8 +126,9 @@ access; row/time limits and transaction handling remain in the API. Refer to the
 query guide for engine-specific statement/batch behavior. Application DDL belongs
 to the separate migration-provider workflow.
 
-Column search is supported. Description search, search-index refresh, and
-legacy convenience sharing/label actions are not supported API workflows.
+To find tables, use `MetaTable.search` as described in the
+[table discovery skill](../metatables-table-discovery/SKILL.md). Legacy convenience
+sharing/label actions are not supported API workflows.
 Use `get_access`, `set_access` and `revoke_access` for supported Reader/Writer
 sharing. Labels can be changed through the documented table PATCH path. Authorization is
 owned by the API catalog; see `docs/concepts/permissions-namespaces-labels.md`.
@@ -117,6 +138,20 @@ inclusive time cutoff and explicit dimension/coordinate scope when appropriate.
 A null cutoff requires a scope. Do not replace that workflow with ad hoc SQL.
 Deletion/cascade requires edit access, relevant protection checks, and explicit
 cascade intent; it is not an administrator-role bypass or migration repair.
+
+Before a destructive action, or to show impact in an application UI, call
+`table.get_impact(action=...)` with `delete_rows`, `update_keys` or `drop_table`.
+The API returns whether the caller may run it, every blocker, and a graph of
+affected tables, foreign-key effects and reading updates; render that result
+rather than re-deriving foreign-key or permission rules in the client. Cascading
+foreign keys are allowed. Write on a table depends only on its own grants; the
+cascade effects in the result are information, never a reason the action is blocked.
+
+On a TimescaleDB DataSource, time-index tables are hypertables. Their compression
+and retention policies are set only through `TimeIndexMetaTable.set_timescale_policies`
+(Writer) and read with `get_timescale_policies`. Do not add policies to table
+contracts or Alembic revisions; to keep them in code, call the client from a
+bootstrap Job. Retention permanently drops older chunks, including backfills.
 
 ## Validation
 
@@ -141,3 +176,7 @@ for restart recovery. On an uncertain outcome, inspect `upload_receipt()` before
 resubmitting; do not assign a fresh key to bypass uncertainty. Administrator
 reconciliation requires verified physical evidence. This workflow uses the Main
 Sequence API and has no Artifact or temporary-URL dependency.
+
+A 429 `transfer_capacity_exceeded` or 503 `database_connections_busy` means the
+API was at capacity and nothing ran. Retry after `Retry-After`, including SQL and
+writes; it is not an uncertain outcome.

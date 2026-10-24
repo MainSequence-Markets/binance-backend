@@ -1,46 +1,61 @@
-"""Dedicated Main Sequence Job lifecycle for ADR 0013 configurations."""
+"""Workflow-declared signal and portfolio Jobs for ADR 0013 configurations (ADR 0018).
+
+`.mainsequence/workflows/binance-connectors-api.yaml` declares one Job per kind. A manual run
+carries ``--configuration-uid <uid>`` and executes that configuration. The scheduled run carries
+``--scheduled`` and starts one ``--configuration-uid`` run for every scheduled configuration, so
+each configuration run is its own JobRun. The backend cannot filter JobRuns by their arguments,
+so runs map back to their configuration through ``JobRun.command_args`` over a bounded scan of
+the Job's newest runs.
+"""
 
 from __future__ import annotations
 
-import datetime as dt
+import argparse
 import os
 import uuid
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from src.portfolios.configurations import (
-    assert_signal_configuration_deletable,
-    create_portfolio_configuration,
-    create_signal_configuration,
-    delete_portfolio_configuration,
-    delete_signal_configuration,
     ensure_signal_metadata,
     get_portfolio_configuration,
-    get_portfolio_configuration_by_job_uid,
     get_signal_configuration,
-    get_signal_configuration_by_job_uid,
-    update_portfolio_configuration,
+    scheduled_portfolio_configurations,
+    scheduled_signal_configurations,
     update_signal_configuration,
 )
 
+ConfigurationKind = Literal["signal", "portfolio"]
+
+WORKFLOW_PATH = ".mainsequence/workflows/binance-connectors-api.yaml"
+SIGNAL_JOB_NAME = "Binance Market Cap Signal"
+PORTFOLIO_JOB_NAME = "Binance Market Cap Portfolio"
 SIGNAL_EXECUTION_PATH = "src/jobs/run_binance_market_cap_signal.py"
 PORTFOLIO_EXECUTION_PATH = "src/jobs/run_binance_market_cap_portfolio.py"
+CONFIGURATION_UID_ARGUMENT = "--configuration-uid"
+SCHEDULED_ARGUMENT = "--scheduled"
 RUNNING_JOB_STATUSES = frozenset({"PENDING", "QUEUED", "RUNNING", "STARTED"})
+# Newest runs read when mapping runs to configurations; the backend lists newest first.
+RUN_SCAN_LIMIT = 500
 
 
 @dataclass(frozen=True, slots=True)
-class JobSettings:
-    schedule_type: Literal["interval", "crontab"]
-    schedule_every: int | None
-    schedule_period: str | None
-    schedule_expression: str | None
-    schedule_timezone: str | None
-    schedule_start_time: dt.datetime | None
-    cpu_request: str
-    memory_request: str
-    max_runtime_seconds: int
-    spot: bool
+class ConfigurationJobSpec:
+    kind: ConfigurationKind
+    workflow_key: str
+    name: str
+    execution_path: str
+
+
+JOB_SPECS: dict[str, ConfigurationJobSpec] = {
+    "signal": ConfigurationJobSpec(
+        "signal", "binance-market-cap-signal", SIGNAL_JOB_NAME, SIGNAL_EXECUTION_PATH
+    ),
+    "portfolio": ConfigurationJobSpec(
+        "portfolio", "binance-market-cap-portfolio", PORTFOLIO_JOB_NAME, PORTFOLIO_EXECUTION_PATH
+    ),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,14 +71,24 @@ class ConfigurationJobRun:
     uid: str
     job_uid: str
     job_name: str
+    configuration_uid: str | None
     status: str
     execution_start: Any | None
     execution_end: Any | None
     commit_hash: str | None
     runtime_image_uid: str | None
     runtime_image_digest: str | None
+    command_args: list[str]
     logs_url: str | None
     failure_message: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ConfigurationJobState:
+    """The kind's declared Job (None before a push creates it) and latest run per configuration."""
+
+    job: Any | None
+    latest_runs: dict[str, ConfigurationJobRun]
 
 
 def _canonical_uid(value: Any, *, label: str) -> str:
@@ -73,295 +98,144 @@ def _canonical_uid(value: Any, *, label: str) -> str:
         raise ValueError(f"{label} must be a valid UUID.") from exc
 
 
-def _current_environment_uid() -> str:
-    from mainsequence.code_repository_context import resolve_organization_environment_uid
-
-    return resolve_organization_environment_uid("Binance market-cap portfolio Job operation")
-
-
-def normalize_job_settings(
-    *,
-    schedule_type: str,
-    schedule_every: int | None = None,
-    schedule_period: str | None = None,
-    schedule_expression: str | None = None,
-    schedule_timezone: str | None = None,
-    schedule_start_time: dt.datetime | None = None,
-    cpu_request: str | int | float = "0.25",
-    memory_request: str | int | float = "0.5",
-    max_runtime_seconds: int = 3600,
-    spot: bool = False,
-) -> JobSettings:
-    from mainsequence.client.compute_validation import validate_and_normalize_compute_fields
-    from mainsequence.client.models_helpers import CrontabSchedule, IntervalSchedule
-
-    kind = str(schedule_type).strip().lower()
-    start = schedule_start_time
-    if start is not None:
-        if start.tzinfo is None:
-            raise ValueError("schedule_start_time must include a timezone.")
-        start = start.astimezone(dt.UTC)
-    if kind == "interval":
-        if schedule_timezone is not None or schedule_expression is not None:
-            raise ValueError("Interval schedules do not accept cron expression or timezone.")
-        schedule = IntervalSchedule(
-            every=schedule_every,
-            period=str(schedule_period or "").strip().lower(),
-            start_time=start,
-        )
-        every, period, expression, timezone = schedule.every, schedule.period, None, None
-    elif kind == "crontab":
-        expression = " ".join(str(schedule_expression or "").split())
-        schedule = CrontabSchedule(expression=expression, start_time=start)
-        timezone = str(schedule_timezone or "UTC").strip()
-        try:
-            ZoneInfo(timezone)
-        except (ZoneInfoNotFoundError, ValueError) as exc:
-            raise ValueError("schedule_timezone must be a valid IANA timezone.") from exc
-        every, period = None, None
-    else:
-        raise ValueError("schedule_type must be interval or crontab.")
-    compute = validate_and_normalize_compute_fields(
-        cpu_request=cpu_request,
-        memory_request=memory_request,
-        gpu_request=None,
-        gpu_type=None,
-        require_cpu_and_memory=True,
-        output_format="decimal",
-    )
-    if int(max_runtime_seconds) <= 0:
-        raise ValueError("max_runtime_seconds must be positive.")
-    return JobSettings(
-        schedule_type=kind,  # type: ignore[arg-type]
-        schedule_every=every,
-        schedule_period=period,
-        schedule_expression=expression,
-        schedule_timezone=timezone,
-        schedule_start_time=start,
-        cpu_request=str(compute["cpu_request"]),
-        memory_request=str(compute["memory_request"]),
-        max_runtime_seconds=int(max_runtime_seconds),
-        spot=bool(spot),
-    )
-
-
-def _schedule_patch(settings: JobSettings) -> dict[str, Any]:
-    if settings.schedule_type == "interval":
-        payload: dict[str, Any] = {
-            "schedule_type": "interval",
-            "every": settings.schedule_every,
-            "period": settings.schedule_period,
-        }
-    else:
-        minute, hour, day_of_month, month_of_year, day_of_week = str(
-            settings.schedule_expression
-        ).split()
-        payload = {
-            "schedule_type": "crontab",
-            "minute": minute,
-            "hour": hour,
-            "day_of_month": day_of_month,
-            "month_of_year": month_of_year,
-            "day_of_week": day_of_week,
-            "timezone": settings.schedule_timezone,
-        }
-    if settings.schedule_start_time is not None:
-        payload["start_time"] = settings.schedule_start_time.isoformat()
-    payload["one_off"] = False
-    return payload
-
-
-def _job(configuration: Any, *, kind: str) -> Any | None:
-    from mainsequence.client import Job
-
-    if configuration.job_uid is None:
-        return None
-    rows = list(Job.filter(uid=str(configuration.job_uid), timeout=60))
-    if len(rows) > 1:
-        raise RuntimeError(f"Job {configuration.job_uid!s} resolved more than once.")
-    job = rows[0] if rows else None
-    if job is not None:
-        expected = SIGNAL_EXECUTION_PATH if kind == "signal" else PORTFOLIO_EXECUTION_PATH
-        if job.execution_path != expected:
-            raise RuntimeError(f"Linked Job {job.uid!s} does not use {expected!r}.")
-    return job
-
-
-def _job_name(configuration: Any, *, kind: str) -> str:
-    prefix = "Binance Market Cap Signal" if kind == "signal" else "Binance Market Cap Portfolio"
-    suffix = str(configuration.uid).split("-", 1)[0]
-    return f"{prefix} — {configuration.name}"[:205] + f" [{suffix}]"
-
-
-def _job_description(configuration: Any, *, kind: str) -> str:
-    detail = configuration.description or f"Dedicated Binance {kind} update."
-    return f"{detail} Configuration UID: {configuration.uid!s}."
-
-
-def provision_configuration_job(
-    configuration: Any,
-    *,
-    kind: Literal["signal", "portfolio"],
-    settings: JobSettings | None,
-) -> Any:
-    from mainsequence.client import Job
-
-    _current_environment_uid()
-    job = _job(configuration, kind=kind)
-    if job is None:
-        execution_path = SIGNAL_EXECUTION_PATH if kind == "signal" else PORTFOLIO_EXECUTION_PATH
-        job = Job.create(
-            name=_job_name(configuration, kind=kind),
-            description=_job_description(configuration, kind=kind),
-            execution_path=execution_path,
-            task_schedule=None,
-            cpu_request=settings.cpu_request if settings else "0.25",
-            memory_request=settings.memory_request if settings else "0.5",
-            spot=settings.spot if settings else False,
-            max_runtime_seconds=settings.max_runtime_seconds if settings else 3600,
-            automatic_deployment=True,
-            timeout=60,
-        )
-        if kind == "signal":
-            configuration = update_signal_configuration(configuration.uid, job_uid=job.uid)
-        else:
-            configuration = update_portfolio_configuration(configuration.uid, job_uid=job.uid)
-    patch: dict[str, Any] = {
-        "name": _job_name(configuration, kind=kind),
-        "description": _job_description(configuration, kind=kind),
-        "automatic_deployment": True,
-    }
-    if settings is not None:
-        patch.update(
-            {
-                "cpu_request": settings.cpu_request,
-                "memory_request": settings.memory_request,
-                "spot": settings.spot,
-                "max_runtime_seconds": settings.max_runtime_seconds,
-                "create_schedule": True,
-                "schedule": _schedule_patch(settings),
-            }
-        )
-    return job.patch(**patch)
-
-
-def create_signal_job(*, job_settings: JobSettings, **configuration_values: Any) -> Any:
-    configuration = create_signal_configuration(**configuration_values)
-    provision_configuration_job(configuration, kind="signal", settings=job_settings)
-    return get_signal_configuration(configuration.uid)
-
-
-def create_portfolio_job(*, job_settings: JobSettings, **configuration_values: Any) -> Any:
-    configuration = create_portfolio_configuration(**configuration_values)
-    provision_configuration_job(configuration, kind="portfolio", settings=job_settings)
-    return get_portfolio_configuration(configuration.uid)
-
-
-def reconcile_signal_job(configuration_uid: Any, *, settings: JobSettings | None = None) -> Any:
-    configuration = get_signal_configuration(configuration_uid)
-    if configuration is None:
-        raise LookupError(f"Signal configuration {configuration_uid!s} does not exist.")
-    ensure_signal_metadata(configuration)
-    provision_configuration_job(configuration, kind="signal", settings=settings)
-    return get_signal_configuration(configuration.uid)
-
-
-def pause_signal_job(configuration_uid: Any) -> Any:
-    configuration = get_signal_configuration(configuration_uid)
-    if configuration is None:
-        raise LookupError(f"Signal configuration {configuration_uid!s} does not exist.")
-    job = _job(configuration, kind="signal")
-    if job is None:
-        raise ValueError("Signal configuration has no linked Job.")
-    return job.patch(create_schedule=False)
-
-
-def resume_signal_job(configuration_uid: Any, *, settings: JobSettings) -> Any:
-    configuration = get_signal_configuration(configuration_uid)
-    if configuration is None:
-        raise LookupError(f"Signal configuration {configuration_uid!s} does not exist.")
-    return provision_configuration_job(configuration, kind="signal", settings=settings)
-
-
-def delete_signal_job(configuration_uid: Any) -> dict[str, Any]:
-    configuration = get_signal_configuration(configuration_uid)
-    if configuration is None:
-        raise LookupError(f"Signal configuration {configuration_uid!s} does not exist.")
-    assert_signal_configuration_deletable(configuration)
-    job = _job(configuration, kind="signal")
-    if job is not None:
-        job.delete(timeout=60)
-    storage_result = delete_signal_configuration(configuration.uid)
-    return {
-        "configuration_uid": str(configuration.uid),
-        "job_uid": str(configuration.job_uid) if configuration.job_uid else None,
-        "deleted": True,
-        "storage_result": storage_result,
-    }
-
-
-def delete_portfolio_job(configuration_uid: Any) -> dict[str, Any]:
-    configuration = get_portfolio_configuration(configuration_uid)
-    if configuration is None:
-        raise LookupError(f"Portfolio configuration {configuration_uid!s} does not exist.")
-    job = _job(configuration, kind="portfolio")
-    if job is not None:
-        job.delete(timeout=60)
-    storage_result = delete_portfolio_configuration(configuration.uid)
-    return {
-        "configuration_uid": str(configuration.uid),
-        "job_uid": str(configuration.job_uid) if configuration.job_uid else None,
-        "deleted": True,
-        "storage_result": storage_result,
-    }
-
-
 def _status(value: Any) -> str:
     raw = getattr(value, "value", value)
     status = str(raw or "QUEUED").upper()
-    return {"COMPLETE": "SUCCEEDED", "COMPLETED": "SUCCEEDED", "ERROR": "FAILED"}.get(
-        status, status
+    return {
+        "COMPLETE": "SUCCEEDED",
+        "COMPLETED": "SUCCEEDED",
+        "SUCCESS": "SUCCEEDED",
+        "ERROR": "FAILED",
+    }.get(status, status)
+
+
+def _image_ready(job: Any) -> bool:
+    value = getattr(job.image_status, "value", job.image_status)
+    return str(value or "").strip().lower() == "ready"
+
+
+def resolve_configuration_job(kind: ConfigurationKind) -> Any | None:
+    """Return this branch's declared Job for ``kind``, or None until a push creates it."""
+    from mainsequence.client import Job
+
+    spec = JOB_SPECS[kind]
+    jobs = list(Job.filter(name=spec.name, timeout=60))
+    if not jobs:
+        return None
+    if len(jobs) > 1:
+        raise RuntimeError(f"More than one branch Job is named {spec.name!r}.")
+    job = jobs[0]
+    if job.execution_path != spec.execution_path:
+        raise RuntimeError(f"The {spec.name!r} Job does not run {spec.execution_path!r}.")
+    return job
+
+
+def require_configuration_job(kind: ConfigurationKind) -> Any:
+    """Return the declared Job for ``kind`` once it exists and its image is ready."""
+    spec = JOB_SPECS[kind]
+    job = resolve_configuration_job(kind)
+    if job is None:
+        raise ValueError(
+            f"The {spec.name!r} Job does not exist on this branch yet; a push of "
+            f"{WORKFLOW_PATH} creates it."
+        )
+    if not _image_ready(job):
+        raise ValueError(f"The {spec.name!r} Job image is not ready.")
+    return job
+
+
+def configuration_command_args(configuration_uid: Any) -> list[str]:
+    """Return the per-run arguments that select one configuration."""
+    return [
+        CONFIGURATION_UID_ARGUMENT,
+        _canonical_uid(configuration_uid, label="Configuration UID"),
+    ]
+
+
+def configuration_uid_from_command_args(command_args: Sequence[Any] | None) -> str | None:
+    """Return the configuration a JobRun's arguments select, or None."""
+    values = [str(value) for value in (command_args or [])]
+    try:
+        value = values[values.index(CONFIGURATION_UID_ARGUMENT) + 1]
+    except (ValueError, IndexError):
+        return None
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        return None
+
+
+def _shape_run(run: Any) -> ConfigurationJobRun:
+    command_args = [str(value) for value in (run.command_args or [])]
+    observability = run.observability
+    status = _status(run.status)
+    return ConfigurationJobRun(
+        uid=str(run.uid),
+        job_uid=str(run.job_uid),
+        job_name=str(run.job_name or ""),
+        configuration_uid=configuration_uid_from_command_args(command_args),
+        status=status,
+        execution_start=run.execution_start,
+        execution_end=run.execution_end,
+        commit_hash=run.commit_hash,
+        runtime_image_uid=str(run.runtime_image_uid) if run.runtime_image_uid else None,
+        runtime_image_digest=run.runtime_image_digest,
+        command_args=command_args,
+        logs_url=observability.application_logs_url if observability else None,
+        failure_message=(
+            f"The {status.lower()} JobRun did not complete." if status == "FAILED" else None
+        ),
     )
 
 
-def list_configuration_runs(configuration: Any, *, limit: int = 25) -> list[ConfigurationJobRun]:
+def _recent_job_runs(job_uid: Any) -> Iterator[Any]:
     from mainsequence.client import JobRun
 
-    if configuration.job_uid is None:
+    return JobRun.iter_filter(job__uid=str(job_uid), max_items=RUN_SCAN_LIMIT, timeout=60)
+
+
+def _latest_runs(job: Any, wanted: set[str]) -> dict[str, ConfigurationJobRun]:
+    latest: dict[str, ConfigurationJobRun] = {}
+    if not wanted:
+        return latest
+    for run in _recent_job_runs(job.uid):
+        configuration_uid = configuration_uid_from_command_args(run.command_args)
+        if configuration_uid in wanted and configuration_uid not in latest:
+            latest[configuration_uid] = _shape_run(run)
+            if len(latest) == len(wanted):
+                break
+    return latest
+
+
+def configuration_job_state(
+    kind: ConfigurationKind, configuration_uids: Iterable[Any]
+) -> ConfigurationJobState:
+    """Resolve the kind's Job and the newest run of each listed configuration."""
+    wanted = {_canonical_uid(value, label="Configuration UID") for value in configuration_uids}
+    job = resolve_configuration_job(kind)
+    latest = _latest_runs(job, wanted) if job is not None else {}
+    return ConfigurationJobState(job=job, latest_runs=latest)
+
+
+def list_configuration_runs(
+    configuration: Any, *, kind: ConfigurationKind, limit: int = 25
+) -> list[ConfigurationJobRun]:
+    """Return the configuration's newest runs, newest first."""
+    job = resolve_configuration_job(kind)
+    if job is None:
         return []
-    rows = list(JobRun.filter(job__uid=str(configuration.job_uid), timeout=60))
-    rows.sort(
-        key=lambda run: run.execution_start or dt.datetime.min.replace(tzinfo=dt.UTC),
-        reverse=True,
-    )
+    target = _canonical_uid(configuration.uid, label="Configuration UID")
     result: list[ConfigurationJobRun] = []
-    for run in rows[:limit]:
-        observability = run.observability
-        status = _status(run.status)
-        result.append(
-            ConfigurationJobRun(
-                uid=str(run.uid),
-                job_uid=str(run.job_uid),
-                job_name=str(run.job_name or ""),
-                status=status,
-                execution_start=run.execution_start,
-                execution_end=run.execution_end,
-                commit_hash=run.commit_hash,
-                runtime_image_uid=str(run.runtime_image_uid) if run.runtime_image_uid else None,
-                runtime_image_digest=run.runtime_image_digest,
-                logs_url=observability.application_logs_url if observability else None,
-                failure_message=(
-                    f"The {status.lower()} JobRun did not complete." if status == "FAILED" else None
-                ),
-            )
-        )
+    for run in _recent_job_runs(job.uid):
+        if configuration_uid_from_command_args(run.command_args) == target:
+            result.append(_shape_run(run))
+            if len(result) >= limit:
+                break
     return result
 
 
-def get_configuration_job_run(
-    job_run_uid: Any,
-) -> tuple[str, ConfigurationJobRun] | None:
-    """Return an owned Signal or Portfolio JobRun and its configuration UID."""
+def get_configuration_job_run(job_run_uid: Any) -> ConfigurationJobRun | None:
+    """Return a run of this branch's signal or portfolio Job, or None for any other run."""
     from mainsequence.client import JobRun
 
     rows = list(JobRun.filter(uid=_canonical_uid(job_run_uid, label="JobRun UID"), timeout=60))
@@ -370,56 +244,33 @@ def get_configuration_job_run(
     if len(rows) > 1:
         raise RuntimeError(f"JobRun {job_run_uid!s} resolved more than once.")
     run = rows[0]
-    if not run.job_uid:
+    spec = next((value for value in JOB_SPECS.values() if value.name == run.job_name), None)
+    if spec is None or not run.job_uid:
         return None
-    signal = get_signal_configuration_by_job_uid(run.job_uid)
-    portfolio = get_portfolio_configuration_by_job_uid(run.job_uid)
-    matches = [value for value in (signal, portfolio) if value is not None]
-    if not matches:
+    job = resolve_configuration_job(spec.kind)
+    if job is None or str(job.uid) != str(run.job_uid):
         return None
-    if len(matches) > 1:
-        raise RuntimeError(f"Job {run.job_uid!s} owns multiple workflow configurations.")
-    observability = run.observability
-    status = _status(run.status)
-    shaped = ConfigurationJobRun(
-        uid=str(run.uid),
-        job_uid=str(run.job_uid),
-        job_name=str(run.job_name or ""),
-        status=status,
-        execution_start=run.execution_start,
-        execution_end=run.execution_end,
-        commit_hash=run.commit_hash,
-        runtime_image_uid=(str(run.runtime_image_uid) if run.runtime_image_uid else None),
-        runtime_image_digest=run.runtime_image_digest,
-        logs_url=(observability.application_logs_url if observability else None),
-        failure_message=(
-            f"The {status.lower()} JobRun did not complete." if status == "FAILED" else None
-        ),
-    )
-    return str(matches[0].uid), shaped
+    return _shape_run(run)
 
 
-def launch_configuration_job(
-    configuration: Any, *, kind: Literal["signal", "portfolio"]
-) -> JobSubmission:
-    job = _job(configuration, kind=kind)
-    if job is None:
-        raise ValueError(f"{kind.title()} configuration has no linked Job.")
-    image_status = getattr(
-        getattr(job, "image_status", None), "value", getattr(job, "image_status", None)
-    )
-    if str(image_status or "").lower() != "ready":
-        raise ValueError(f"{kind.title()} Job image is not ready.")
-    recent = list_configuration_runs(configuration, limit=1)
-    if recent and recent[0].status in RUNNING_JOB_STATUSES:
-        raise ValueError(f"{kind.title()} Job already has a pending or running execution.")
-    payload = job.run_job(timeout=60)
+def _start_run(job: Any, configuration_uid: str) -> JobSubmission:
+    payload = job.run_job(timeout=60, command_args=configuration_command_args(configuration_uid))
     run_uid = payload.get("uid") or payload.get("job_run_uid")
     if not run_uid:
         raise RuntimeError("Main Sequence accepted the Job without returning a JobRun UID.")
     return JobSubmission(
-        str(configuration.uid), str(job.uid), str(run_uid), _status(payload.get("status"))
+        configuration_uid, str(job.uid), str(run_uid), _status(payload.get("status"))
     )
+
+
+def launch_configuration_job(configuration: Any, *, kind: ConfigurationKind) -> JobSubmission:
+    """Start one run of the kind's Job for ``configuration``."""
+    job = require_configuration_job(kind)
+    configuration_uid = _canonical_uid(configuration.uid, label="Configuration UID")
+    latest = _latest_runs(job, {configuration_uid}).get(configuration_uid)
+    if latest is not None and latest.status in RUNNING_JOB_STATUSES:
+        raise ValueError(f"{kind.title()} configuration already has a pending or running JobRun.")
+    return _start_run(job, configuration_uid)
 
 
 def launch_signal_job(configuration_uid: Any) -> JobSubmission:
@@ -429,77 +280,185 @@ def launch_signal_job(configuration_uid: Any) -> JobSubmission:
     return launch_configuration_job(configuration, kind="signal")
 
 
+def _require_portfolio_preflight(configuration_uid: Any) -> None:
+    from src.portfolios.execution import preflight_portfolio_configuration
+
+    preflight = preflight_portfolio_configuration(configuration_uid)
+    if not preflight.allowed:
+        raise ValueError("Portfolio preflight is blocked: " + "; ".join(preflight.blockers))
+
+
 def launch_portfolio_job(configuration_uid: Any) -> JobSubmission:
     configuration = get_portfolio_configuration(configuration_uid)
     if configuration is None:
         raise LookupError(f"Portfolio configuration {configuration_uid!s} does not exist.")
+    _require_portfolio_preflight(configuration.uid)
     return launch_configuration_job(configuration, kind="portfolio")
 
 
-def _resolve_current_configuration(
-    *, kind: Literal["signal", "portfolio"], job_run_uid: Any = None
-) -> tuple[Any, Any]:
-    from mainsequence.client import JobRun
-
-    raw_uid = str(job_run_uid or os.getenv("JOB_RUN_UID") or "").strip()
-    if not raw_uid:
-        raise RuntimeError("JOB_RUN_UID is required for this Job launcher.")
-    rows = list(JobRun.filter(uid=_canonical_uid(raw_uid, label="JOB_RUN_UID"), timeout=60))
-    if len(rows) != 1 or not rows[0].job_uid:
-        raise RuntimeError("JOB_RUN_UID did not resolve exactly one owned JobRun.")
-    run = rows[0]
-    configuration = (
-        get_signal_configuration_by_job_uid(run.job_uid)
-        if kind == "signal"
-        else get_portfolio_configuration_by_job_uid(run.job_uid)
-    )
+def _set_signal_scheduled(configuration_uid: Any, *, scheduled: bool) -> Any:
+    configuration = get_signal_configuration(configuration_uid)
     if configuration is None:
-        raise RuntimeError(f"Job {run.job_uid!s} has no {kind} configuration.")
-    if (
-        run.organization_environment_uid
-        and str(run.organization_environment_uid) != _current_environment_uid()
-    ):
-        raise RuntimeError(
-            "The JobRun Environment does not match the runtime repository Environment."
+        raise LookupError(f"Signal configuration {configuration_uid!s} does not exist.")
+    return update_signal_configuration(configuration.uid, scheduled=scheduled)
+
+
+def pause_signal_job(configuration_uid: Any) -> Any:
+    """Leave the configuration out of the signal Job's scheduled run."""
+    return _set_signal_scheduled(configuration_uid, scheduled=False)
+
+
+def resume_signal_job(configuration_uid: Any) -> Any:
+    """Include the configuration in the signal Job's scheduled run again."""
+    return _set_signal_scheduled(configuration_uid, scheduled=True)
+
+
+def reconcile_signal_job(configuration_uid: Any) -> Any:
+    """Ensure the configuration's signal metadata; the Job itself is workflow-owned."""
+    configuration = get_signal_configuration(configuration_uid)
+    if configuration is None:
+        raise LookupError(f"Signal configuration {configuration_uid!s} does not exist.")
+    ensure_signal_metadata(configuration)
+    return get_signal_configuration(configuration.uid)
+
+
+def _active_configuration_uids(job: Any) -> set[str]:
+    active: set[str] = set()
+    for run in _recent_job_runs(job.uid):
+        configuration_uid = configuration_uid_from_command_args(run.command_args)
+        if configuration_uid is not None and _status(run.status) in RUNNING_JOB_STATUSES:
+            active.add(configuration_uid)
+    return active
+
+
+def dispatch_scheduled_configurations(kind: ConfigurationKind) -> dict[str, Any]:
+    """Start one run per scheduled configuration of ``kind``: all the scheduled run does.
+
+    A configuration with a pending or running run is skipped, and so is a portfolio whose
+    preflight is blocked. One failed start does not stop the others.
+    """
+    job = require_configuration_job(kind)
+    configurations = (
+        scheduled_signal_configurations()
+        if kind == "signal"
+        else scheduled_portfolio_configurations()
+    )
+    active = _active_configuration_uids(job)
+    launched: list[dict[str, str]] = []
+    skipped: list[dict[str, str]] = []
+    failed: list[dict[str, str]] = []
+    for configuration in configurations:
+        configuration_uid = _canonical_uid(configuration.uid, label="Configuration UID")
+        if configuration_uid in active:
+            skipped.append(
+                {"configuration_uid": configuration_uid, "reason": "pending or running JobRun"}
+            )
+            continue
+        # One configuration's failure must not stop the others.
+        try:
+            if kind == "portfolio":
+                _require_portfolio_preflight(configuration_uid)
+        except ValueError as exc:
+            skipped.append({"configuration_uid": configuration_uid, "reason": str(exc)})
+            continue
+        except Exception as exc:
+            failed.append({"configuration_uid": configuration_uid, "error": repr(exc)})
+            continue
+        try:
+            submission = _start_run(job, configuration_uid)
+        except Exception as exc:
+            failed.append({"configuration_uid": configuration_uid, "error": repr(exc)})
+            continue
+        launched.append(
+            {"configuration_uid": configuration_uid, "job_run_uid": submission.job_run_uid}
         )
-    return configuration, run
+    return {
+        "kind": kind,
+        "job_uid": str(job.uid),
+        "scheduled_configurations": len(configurations),
+        "launched": launched,
+        "skipped": skipped,
+        "failed": failed,
+    }
 
 
-def execute_current_signal_job(*, job_run_uid: Any = None) -> dict[str, Any]:
-    from src.portfolios.signal_execution import execute_signal_configuration
+def _configuration_uid_argument(value: str) -> str:
+    try:
+        return str(uuid.UUID(value))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("configuration UID must be a valid UUID") from exc
 
-    configuration, run = _resolve_current_configuration(kind="signal", job_run_uid=job_run_uid)
-    result = execute_signal_configuration(configuration.uid)
-    return {**result.summary(), "job_run_uid": str(run.uid)}
+
+def build_job_argument_parser(kind: ConfigurationKind) -> argparse.ArgumentParser:
+    spec = JOB_SPECS[kind]
+    parser = argparse.ArgumentParser(
+        prog=spec.execution_path,
+        description=f"Run {kind} configurations as the {spec.name!r} Job.",
+    )
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
+        CONFIGURATION_UID_ARGUMENT,
+        dest="configuration_uid",
+        type=_configuration_uid_argument,
+        help=f"Execute this {kind} configuration.",
+    )
+    mode.add_argument(
+        SCHEDULED_ARGUMENT,
+        action="store_true",
+        help=f"Start one run per scheduled {kind} configuration (the Job's scheduled run).",
+    )
+    return parser
 
 
-def execute_current_portfolio_job(*, job_run_uid: Any = None) -> dict[str, Any]:
-    from src.portfolios.execution import execute_portfolio_configuration
+def run_configuration_job(
+    kind: ConfigurationKind, argv: Sequence[str] | None = None
+) -> dict[str, Any]:
+    """Entry point of both Jobs: one configuration, or the scheduled dispatch."""
+    args = build_job_argument_parser(kind).parse_args(argv)
+    if args.scheduled:
+        return dispatch_scheduled_configurations(kind)
+    if kind == "signal":
+        from src.portfolios.signal_execution import execute_signal_configuration
 
-    configuration, run = _resolve_current_configuration(kind="portfolio", job_run_uid=job_run_uid)
-    result = execute_portfolio_configuration(configuration.uid)
-    return {**result.summary(), "job_run_uid": str(run.uid)}
+        result = execute_signal_configuration(args.configuration_uid)
+    else:
+        from src.portfolios.execution import execute_portfolio_configuration
+
+        result = execute_portfolio_configuration(args.configuration_uid)
+    return {
+        **result.summary(),
+        "configuration_uid": args.configuration_uid,
+        "job_run_uid": os.getenv("JOB_RUN_UID"),
+    }
 
 
 __all__ = [
+    "CONFIGURATION_UID_ARGUMENT",
     "ConfigurationJobRun",
-    "JobSettings",
+    "ConfigurationJobSpec",
+    "ConfigurationJobState",
+    "JOB_SPECS",
     "JobSubmission",
     "PORTFOLIO_EXECUTION_PATH",
+    "PORTFOLIO_JOB_NAME",
+    "SCHEDULED_ARGUMENT",
     "SIGNAL_EXECUTION_PATH",
-    "create_portfolio_job",
-    "create_signal_job",
-    "delete_portfolio_job",
-    "delete_signal_job",
-    "execute_current_portfolio_job",
-    "execute_current_signal_job",
+    "SIGNAL_JOB_NAME",
+    "WORKFLOW_PATH",
+    "build_job_argument_parser",
+    "configuration_command_args",
+    "configuration_job_state",
+    "configuration_uid_from_command_args",
+    "dispatch_scheduled_configurations",
     "get_configuration_job_run",
+    "launch_configuration_job",
     "launch_portfolio_job",
     "launch_signal_job",
     "list_configuration_runs",
-    "normalize_job_settings",
     "pause_signal_job",
-    "provision_configuration_job",
     "reconcile_signal_job",
+    "require_configuration_job",
+    "resolve_configuration_job",
     "resume_signal_job",
+    "run_configuration_job",
 ]

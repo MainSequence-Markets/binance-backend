@@ -30,7 +30,7 @@ Project documentation lives under `docs/`:
 - `docs/assets/markets.md`: Binance asset identity rules and the ms-markets storage model of each asset family
 - `docs/assets/instruments.md`: pricing configuration details
 - `docs/accounts/index.md`: Binance account registration and holdings snapshots
-- `docs/api.md`: Alpaca-compatible capability API, credential boundary, and local serving
+- `docs/api.md`: Alpaca-compatible capability API, caller authentication, credential boundary, and local serving
 - `docs/data_nodes/index.md`: current DataNode implementation, supported asset metadata, and raw-file mirror workflow
 - `docs/universes/index.md`: CoinLore-backed base-currency Universe lifecycle and observed market cap
 - `docs/portfolios/index.md`: market-cap portfolio workflow and portfolio task notes
@@ -50,7 +50,13 @@ mainsequence login
 
 The repository now tracks a commit-safe `.env.example` with optional raw-file mirror settings and Binance bar runtime controls. MainSequence credentials are not kept in `.env`: `mainsequence login` stores the session in the operating system credential store and `mainsequence refresh-token` renews it. Keep any other real credentials (for example S3 mirror keys) only in the local `.env`.
 
-The project runs on `mainsequence` 9, the `mainsequence-metatable` client (imported as `metatables`), and `ms-markets` 2 ([ADR 0015](docs/adr/0015-mainsequence-9-and-metatables-client.md)). Project MetaTables are migrated with `metatables migrations upgrade --provider src.migrations:migration head`; scoped revisions use `binance-connectors migrations revision` (see `docs/operations/cli.md`).
+The project runs on `mainsequence` 9, the `mainsequence-metatable` client (imported as `metatables`), and `ms-markets` 2 ([ADR 0015](docs/adr/0015-mainsequence-9-and-metatables-client.md)). Schema changes follow the MetaTables workflow ([ADR 0016](docs/adr/0016-deployment-migration-job.md)): author the revision (scoped revisions use `binance-connectors migrations revision --local`), apply it to the local runtime with `metatables --local migrations upgrade --provider src.migrations:migration`, and commit it with the code that needs it. Hosted environments are migrated only by the deployment workflow's migration Job, `src/jobs/migrate_binance_connectors.py`, which `.mainsequence/workflows/binance-connectors-api.yaml` runs before the API deploys (see `docs/operations/index.md`).
+
+`git push` publishes a branch, and the single workflow file, `.mainsequence/workflows/binance-connectors-api.yaml`, decides what deploys: the API behind its migration Job, the manual bars Job ([ADR 0017](docs/adr/0017-single-deployment-workflow.md)), and the daily signal and portfolio Jobs that run every configuration ([ADR 0018](docs/adr/0018-workflow-declared-configuration-jobs.md)). Only the API waits for the migration: the signal and portfolio Jobs promote with every push, independently of it, so revisions stay backward compatible. `mainsequence code-repository sync` (since SDK 9.0.5) only refreshes the local dependency files (`uv lock`, `uv sync`, `uv export --locked --no-dev --no-hashes`); it does not bump, tag, commit or push.
+
+Every workload in that file declares `view` on the MetaTables branch, and the API declares `edit` on the signal and portfolio Jobs whose runs it starts. Table access comes from one platform Team per Environment, with Writer on the `binance-connectors` and `mainsequence.markets` namespaces and the workloads' Users as members. An Organization admin sets it up before the first hosted migration ([ADR 0020](docs/adr/0020-workload-access-and-table-owning-team.md); see `docs/operations/index.md`). The lock pins `mainsequence` 9.0.24, `mainsequence-metatable` 0.1.35 and exactly `ms-markets` 2.2.10; push only once the Environment runs MetaTables 0.1.35. The Environment runs MainSequence Markets on `ms-markets` 2.2.10.
+
+The capability API authenticates every request through the Main Sequence SDK request identity, which `create_app()` installs once and the platform launcher requires ([ADR 0019](docs/adr/0019-sdk-request-identity.md)). Hosted, the gateway forwards a platform-signed caller assertion. Locally, the API checks a direct Bearer token against `MAINSEQUENCE_ENDPOINT`, so give the API and the CLI the same backend and call it as `curl -H "Authorization: Bearer $(uv run mainsequence auth token)" http://127.0.0.1:8321/health`. See [Authentication](docs/api.md#authentication).
 
 ## Code Areas
 
@@ -66,7 +72,8 @@ The project runs on `mainsequence` 9, the `mainsequence-metatable` client (impor
 - Observed base-currency market cap: `src/data_nodes/base_currency_market_cap.py`
 - Durable Universe-backed signal and portfolio configurations: `src/portfolios/configurations.py`
 - Market-cap signal and canonical portfolio graph: `src/portfolios/universe_market_cap_signal.py`, `src/portfolios/execution.py`
-- Signal and portfolio Job lifecycle: `src/operations/portfolio_jobs.py`, `src/jobs/`
+- Signal and portfolio runs on the workflow-declared Jobs: `src/operations/portfolio_jobs.py`, `src/jobs/`
+- Deployment migration Job: `src/jobs/migrate_binance_connectors.py`, gated in `.mainsequence/workflows/binance-connectors-api.yaml`
 - Top-market-cap universe and asset categories: `src/market_universe.py`
 - Asset-category workflows: `src/categories/`
 - Packaged CLI entrypoints: `src/cli/`
@@ -81,7 +88,7 @@ The project runs on `mainsequence` 9, the `mainsequence-metatable` client (impor
 - Raw-file sync script: `scripts/sync_binance_raw_files.py`
 - Shared settings: `src/settings.py`
 - Repo-local MainSequence skill: `.agents/skills/mainsequence-project/SKILL.md`
-- SDK-owned Main Sequence skills: `.agents/skills/mainsequence/` (refreshed offline from the installed SDK with `mainsequence code-repository update-agent-skills --path .`; the managed `AGENTS.md` section with `mainsequence code-repository update AGENTS.md --path .`)
+- SDK-owned Main Sequence skills: `.agents/skills/mainsequence/` (refreshed offline from the installed SDK with `mainsequence code-repository update-agent-skills --path .`; the SDK no longer writes `AGENTS.md`, which holds only this repository's own instructions)
 - Version-matched MetaTables client skills: `.agents/skills/metatables/` (refresh with `metatables copy-metatables-skills --path .`)
 - Version-matched ms-markets skills: `.agents/skills/ms_markets/` (refresh with `msm copy-msm-skills --path .`)
 

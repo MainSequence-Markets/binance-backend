@@ -42,4 +42,10 @@ nav:
       - Universe-Backed Market-Cap Portfolios: adr/0013-universe-backed-market-cap-portfolios.md
       - Binance Perpetual Funding In Portfolio Accounting: adr/0014-binance-perpetual-funding-portfolio-accounting.md
       - mainsequence 9, metatables Client, And ms-markets 2: adr/0015-mainsequence-9-and-metatables-client.md
+      - Deployment Migration Job: adr/0016-deployment-migration-job.md
+      - Single Deployment Workflow: adr/0017-single-deployment-workflow.md
+      - Workflow-Declared Configuration Jobs: adr/0018-workflow-declared-configuration-jobs.md
+      - SDK Request Identity: adr/0019-sdk-request-identity.md
+      - Workload Access And Table-Owning Team: adr/0020-workload-access-and-table-owning-team.md
+      - Application-Encrypted Account Credentials: adr/0021-application-encrypted-account-credentials.md
   - Documentation Summary: SUMMARY.md

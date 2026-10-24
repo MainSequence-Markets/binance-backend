@@ -4,7 +4,10 @@ Status: Proposed
 
 Implementation note: the portfolio execution contract in this record is superseded by
 [ADR 0010](0010-ms-markets-1-0-13-and-capability-api.md). The market-cap domain decision remains
-useful historical context.
+useful historical context. Migrations now follow [ADR 0016](0016-deployment-migration-job.md):
+local development applies them with `metatables --local migrations upgrade --provider
+src.migrations:migration`, and hosted runtimes are migrated only by the deployment workflow's
+migration Job.
 
 Date: 2026-06-07
 

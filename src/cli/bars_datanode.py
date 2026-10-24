@@ -113,9 +113,10 @@ def _attach_ohlc_runtime(
         )
     except CatalogBootstrapError as exc:  # type: ignore[misc]
         raise RuntimeError(
-            "Binance bar MetaTables are not migrated for this data source. Run "
-            "`metatables migrations upgrade --provider src.migrations:migration head` "
-            "before running bars DataNodes. "
+            "Binance bar MetaTables are not migrated for this data source. In local development, "
+            "run `metatables --local migrations upgrade --provider src.migrations:migration` "
+            "before running bars DataNodes; hosted environments are migrated by the deployment "
+            "workflow's migration Job. "
             f"Underlying error: {exc}"
         ) from exc
 

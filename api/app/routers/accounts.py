@@ -13,14 +13,12 @@ from ..schemas import (
     BulkActionRequest,
     ResourceCollection,
     ResourceDiscoveryResponse,
-    SecretReferenceCollectionResponse,
 )
 from ..services.accounts import (
     capture_holdings,
     create_account_registration,
     get_account,
     list_accounts,
-    list_secret_references,
     preflight_account_registration,
     preflight_holdings,
     refresh_account_registration,
@@ -52,20 +50,6 @@ def accounts_list(
             is_paper=is_paper,
             ordering=ordering,
         )
-    except Exception as exc:
-        raise api_http_error(exc) from exc
-
-
-@router.get("/secret-references", response_model=SecretReferenceCollectionResponse)
-def account_secret_references_list(
-    limit: int = Query(default=100, ge=1, le=100),
-    offset: int = Query(default=0, ge=0),
-    search: str | None = None,
-) -> SecretReferenceCollectionResponse:
-    validate_page_window(limit=limit, offset=offset)
-    try:
-        response = list_secret_references(limit=limit, offset=offset, search=search)
-        return SecretReferenceCollectionResponse.model_validate(response.model_dump(mode="json"))
     except Exception as exc:
         raise api_http_error(exc) from exc
 

@@ -1,4 +1,11 @@
-"""Dynamic migration provider for Binance portfolio interpolated-price storage."""
+"""Dynamic migration provider for Binance portfolio interpolated-price storage.
+
+The storage class is built at import from ``BINANCE_PORTFOLIO_SOURCE_TIME_INDEX_META_TABLE_UID`` and
+``BINANCE_PORTFOLIO_SOURCE_CADENCE`` (plus the optional upsample frequency and interpolation rule).
+``binance-connectors portfolio prepare-interpolated-prices`` sets them for the local runtime, and
+the deployment migration Job (``src/jobs/migrate_binance_connectors.py``) sets them for hosted
+environments. The provider shares the ``src.migrations:migration`` history and version table.
+"""
 
 from __future__ import annotations
 

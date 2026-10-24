@@ -25,7 +25,9 @@ MetaTable registration:
 - the project-local migration provider, when the project defines one
 
 This skill does not own schema migration commands, migration engines, registry
-rows, DDL apply behavior, or built-in ms-markets table registration.
+rows, DDL apply behavior, or built-in ms-markets table registration. Built-in
+ms-markets tables are migrated by the package provider
+`msm_migrations:migration` (compatibility alias `msm.migrations:migration`).
 
 ## Core Rule
 
@@ -57,7 +59,29 @@ Before changing project extension migration wiring, inspect:
 5. the project code that defines project table specs, if present
 
 Run provider commands with the project's Python provider reference, for example
-`metatables migrations upgrade --provider my_project.migrations:migration head`.
+`metatables --local migrations upgrade --provider my_project.migrations:migration head`.
+Run `upgrade` and `downgrade` from a developer or agent session only against a
+local runtime.
+
+Hosted runtimes are migrated only by the deployment workflow's migration Job,
+as `.agents/skills/metatables/metatables-migrations/SKILL.md` describes. The
+ms-markets schema is migrated only by the ms-markets deployment's
+`migrate-markets` Job. A project that installs ms-markets to read or write its
+tables does not apply `msm_migrations:migration`; its own migration Job applies
+only its own providers. Do not migrate at application startup.
+
+Required in every Environment: the `migrate-markets` Job and the `markets-api`
+release run as their own workload Users, which have no MetaTables grants until an
+Organization admin runs `scripts/bootstrap_metatables_access.py` from a checkout
+of the branch deployed there. The script creates the Team that owns the tables in
+that Environment (`ms-markets-<environment>`), as
+`.agents/skills/metatables/metatables-migrations/SKILL.md` prescribes. Without it the
+Job fails with `403` `table_not_editable` or `namespace_not_writable` (`422 MetaTable
+is not editable` from a MetaTables API before 0.1.27), and the API is not deployed.
+Do not work around a failed migration by changing revisions or table definitions,
+asking for direct table grants or running the Job as an admin. Check the Job run
+logs, then have an admin run the bootstrap. `docs/releasing.md` ("MetaTables access
+in each Environment") has the steps.
 The MetaTables API needs no provider code, allowlist, or
 `application_migration_providers` alias. Keep the provider package, namespace,
 model registry, version-table binding, revision IDs, and applied revision
@@ -85,7 +109,8 @@ ProjectAlembicVersion = build_alembic_version_metatable(
 migration = build_metatable_migration_provider(
     package="my_project",
     migration_namespace="my-project",
-    script_location="my_project:migrations",
+    script_location="my_project.migrations:",
+    version_location_prefix="my_project.migrations:versions",
     target_metadata=Base.metadata,
     alembic_registry=ProjectAlembicVersion,
     metatable_models=[
@@ -94,6 +119,13 @@ migration = build_metatable_migration_provider(
     after_register_metatables=refresh_project_market_specs,
 )
 ```
+
+Always pass both `script_location` and `version_location_prefix`, pointing at
+the provider's own module the way
+`metatables migrations scaffold --module my_project.migrations` derives them.
+The client default is `migrations:versions`, which resolves to whichever
+top-level `migrations` package is first on `sys.path`, including one installed
+by another distribution.
 
 `refresh_project_market_specs` should refresh only specs for project tables
 registered by that provider.
@@ -104,6 +136,8 @@ or mutate schema. The MetaTables provider already owns schema work.
 ## Review Checklist
 
 - The provider is a `metatables.migrations.AlembicMetaTableMigration`.
+- The provider sets `script_location` and `version_location_prefix` inside the
+  project's own package, never a bare top-level `migrations` package.
 - Provider construction uses `metatables.migrations` helpers unless a
   documented helper gap requires a direct constructor.
 - Project tables are listed in the project provider.

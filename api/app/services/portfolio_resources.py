@@ -1,28 +1,30 @@
-"""HTTP shaping for ADR 0013 signal, rebalance, portfolio, and Job resources."""
+"""HTTP shaping for ADR 0013 signal, rebalance, portfolio, and Job resources.
+
+Each configuration kind runs on one workflow-declared Job (ADR 0018). Responses report that
+Job as `job_uid` and `job`, both null until a push creates it on the branch.
+"""
 
 from __future__ import annotations
 
-import datetime as dt
 import json
 from dataclasses import asdict
 from typing import Any, Mapping
 
 from src.operations.portfolio_jobs import (
-    create_portfolio_job,
-    create_signal_job,
-    delete_portfolio_job,
-    delete_signal_job,
+    configuration_job_state,
     launch_portfolio_job,
     launch_signal_job,
     list_configuration_runs,
-    normalize_job_settings,
     pause_signal_job,
-    provision_configuration_job,
     reconcile_signal_job,
     resume_signal_job,
 )
 from src.portfolios.configurations import (
+    create_portfolio_configuration,
     create_rebalance_configuration,
+    create_signal_configuration,
+    delete_portfolio_configuration,
+    delete_signal_configuration,
     get_portfolio_configuration,
     get_rebalance_configuration,
     get_signal_configuration,
@@ -40,7 +42,6 @@ from src.portfolios.signal_history import read_signal_observation_matrix
 from src.portfolios.universe_market_cap_signal import build_universe_market_cap_signal
 
 from ..portfolio_schemas import (
-    JobSettingsRequest,
     PortfolioCreateRequest,
     PortfolioUpdateRequest,
     RebalanceCreateRequest,
@@ -93,17 +94,6 @@ def _schedule_payload(job: Any) -> dict[str, Any]:
     }
 
 
-def _job_by_uid(job_uid: Any) -> Any | None:
-    if job_uid is None:
-        return None
-    from mainsequence.client import Job
-
-    rows = list(Job.filter(uid=str(job_uid), timeout=60))
-    if len(rows) > 1:
-        raise RuntimeError(f"Job {job_uid!s} resolved more than once.")
-    return rows[0] if rows else None
-
-
 def _job_payload(job: Any | None) -> dict[str, Any] | None:
     if job is None:
         return None
@@ -121,58 +111,36 @@ def _job_payload(job: Any | None) -> dict[str, Any] | None:
     }
 
 
-def _runtime_maps(rows: list[Any]) -> tuple[dict[str, Any], dict[str, Any]]:
-    from mainsequence.client import Job, JobRun
-
-    job_uids = list(dict.fromkeys(str(row.job_uid) for row in rows if row.job_uid is not None))
-    if not job_uids:
-        return {}, {}
-    jobs = list(Job.filter(uid__in=job_uids, timeout=60))
-    runs = list(JobRun.filter(job__uid__in=job_uids, timeout=60))
-    jobs_by_uid = {str(job.uid): job for job in jobs}
-    latest: dict[str, Any] = {}
-    minimum = dt.datetime.min.replace(tzinfo=dt.UTC)
-    for run in runs:
-        key = str(run.job_uid or "")
-        current = latest.get(key)
-        if current is None or (run.execution_start or minimum) > (
-            current.execution_start or minimum
-        ):
-            latest[key] = run
-    return jobs_by_uid, latest
+def _lifecycle_state(job: Any | None, row: Any) -> str:
+    if job is None:
+        return "provisioning"
+    if row.scheduled and getattr(job, "task_schedule", None):
+        return "ready"
+    return "paused"
 
 
-def _status(value: Any) -> str:
-    raw = getattr(value, "value", value)
-    status = str(raw or "").upper()
+def _job_fields(job: Any | None, run: Any | None) -> dict[str, Any]:
     return {
-        "COMPLETE": "SUCCEEDED",
-        "COMPLETED": "SUCCEEDED",
-        "SUCCESS": "SUCCEEDED",
-        "ERROR": "FAILED",
-    }.get(status, status)
+        "job_uid": str(job.uid) if job is not None else None,
+        "job": _job_payload(job),
+        "latest_run_status": run.status if run is not None else None,
+        "latest_run_at": run.execution_start if run is not None else None,
+    }
 
 
 def _signal_responses(rows: list[Any]) -> list[dict[str, Any]]:
-    jobs, latest = _runtime_maps(rows)
+    state = configuration_job_state("signal", [row.uid for row in rows])
     result = []
     for row in rows:
-        job = jobs.get(str(row.job_uid))
-        run = latest.get(str(row.job_uid))
+        run = state.latest_runs.get(str(row.uid))
         signal_uid = build_universe_market_cap_signal(row).signal_uid
         result.append(
             json_safe(
                 {
                     **row.model_dump(mode="json"),
                     "signal_uid": signal_uid,
-                    "job": _job_payload(job),
-                    "lifecycle_state": (
-                        "provisioning"
-                        if job is None
-                        else ("ready" if getattr(job, "task_schedule", None) else "paused")
-                    ),
-                    "latest_run_status": _status(run.status) if run is not None else None,
-                    "latest_run_at": run.execution_start if run is not None else None,
+                    **_job_fields(state.job, run),
+                    "lifecycle_state": _lifecycle_state(state.job, row),
                 }
             )
         )
@@ -193,51 +161,45 @@ def get_signal(configuration_uid: str) -> dict[str, Any] | None:
     return _signal_responses([row])[0] if row is not None else None
 
 
-def _settings(request: JobSettingsRequest):
-    return normalize_job_settings(**request.model_dump())
-
-
 def create_signal(request: SignalJobCreateRequest) -> dict[str, Any]:
-    payload = request.model_dump()
-    settings = normalize_job_settings(**payload.pop("job"))
-    return _signal_responses([create_signal_job(job_settings=settings, **payload)])[0]
+    return _signal_responses([create_signal_configuration(**request.model_dump())])[0]
 
 
 def update_signal(configuration_uid: str, request: SignalJobUpdateRequest) -> dict[str, Any]:
-    payload = request.model_dump(exclude_unset=True)
-    job_payload = payload.pop("job", None)
-    row = update_signal_configuration(configuration_uid, **payload)
-    if job_payload is not None:
-        provision_configuration_job(
-            row, kind="signal", settings=normalize_job_settings(**job_payload)
-        )
-        row = get_signal_configuration(configuration_uid)
+    row = update_signal_configuration(configuration_uid, **request.model_dump(exclude_unset=True))
     return _signal_responses([row])[0]
 
 
+def _deleted(configuration_uid: str, storage_result: Any) -> dict[str, Any]:
+    return {
+        "configuration_uid": str(configuration_uid),
+        "deleted": True,
+        "storage_result": storage_result,
+    }
+
+
 def delete_signal(configuration_uid: str) -> dict[str, Any]:
-    return delete_signal_job(configuration_uid)
+    return _deleted(configuration_uid, delete_signal_configuration(configuration_uid))
 
 
-def signal_action(configuration_uid: str, action: str, job: JobSettingsRequest | None = None):
+def _accepted_run(submission: Any) -> dict[str, Any]:
+    payload = asdict(submission)
+    return {
+        **payload,
+        "status_url": "/v1/operations/job-runs/{}".format(payload["job_run_uid"]),
+        "poll_after_ms": 1000,
+    }
+
+
+def signal_action(configuration_uid: str, action: str):
     if action == "run":
-        submission = asdict(launch_signal_job(configuration_uid))
-        return {
-            **submission,
-            "status_url": "/v1/operations/job-runs/{}".format(submission["job_run_uid"]),
-            "poll_after_ms": 1000,
-        }
+        return _accepted_run(launch_signal_job(configuration_uid))
     if action == "pause":
         pause_signal_job(configuration_uid)
     elif action == "resume":
-        if job is None:
-            raise ValueError("Resume requires Job settings because paused schedules are detached.")
-        resume_signal_job(configuration_uid, settings=_settings(job))
+        resume_signal_job(configuration_uid)
     elif action == "reconcile":
-        reconcile_signal_job(
-            configuration_uid,
-            settings=_settings(job) if job is not None else None,
-        )
+        reconcile_signal_job(configuration_uid)
     else:
         raise ValueError(f"Unsupported signal action {action!r}.")
     return get_signal(configuration_uid)
@@ -247,7 +209,8 @@ def signal_runs(configuration_uid: str, *, limit: int) -> list[dict[str, Any]]:
     row = get_signal_configuration(configuration_uid)
     if row is None:
         raise LookupError(f"Signal configuration {configuration_uid} does not exist.")
-    return [json_safe(asdict(run)) for run in list_configuration_runs(row, limit=limit)]
+    runs = list_configuration_runs(row, kind="signal", limit=limit)
+    return [json_safe(asdict(run)) for run in runs]
 
 
 def signal_observations(configuration_uid: str, *, limit: int) -> dict[str, Any]:
@@ -302,7 +265,7 @@ def delete_rebalance(configuration_uid: str) -> dict[str, Any]:
 def _portfolio_responses(rows: list[Any]) -> list[dict[str, Any]]:
     if not rows:
         return []
-    jobs, latest = _runtime_maps(rows)
+    state = configuration_job_state("portfolio", [row.uid for row in rows])
     signal_rows = signal_configurations_by_uids([row.signal_configuration_uid for row in rows])
     rebalance_rows = rebalance_configurations_by_uids(
         [row.rebalance_configuration_uid for row in rows]
@@ -313,8 +276,7 @@ def _portfolio_responses(rows: list[Any]) -> list[dict[str, Any]]:
         rebalance = rebalance_rows.get(str(row.rebalance_configuration_uid))
         if signal is None or rebalance is None:
             raise RuntimeError(f"Portfolio configuration {row.uid} has unresolved relationships.")
-        job = jobs.get(str(row.job_uid))
-        run = latest.get(str(row.job_uid))
+        run = state.latest_runs.get(str(row.uid))
         source_signal_uid = build_universe_market_cap_signal(signal).signal_uid
         result.append(
             json_safe(
@@ -334,9 +296,7 @@ def _portfolio_responses(rows: list[Any]) -> list[dict[str, Any]]:
                         else None
                     ),
                     "rebalance_strategy": rebalance.strategy,
-                    "job": _job_payload(job),
-                    "latest_run_status": _status(run.status) if run is not None else None,
-                    "latest_run_at": run.execution_start if run is not None else None,
+                    **_job_fields(state.job, run),
                 }
             )
         )
@@ -358,25 +318,18 @@ def get_portfolio(configuration_uid: str) -> dict[str, Any] | None:
 
 
 def create_portfolio(request: PortfolioCreateRequest) -> dict[str, Any]:
-    payload = request.model_dump()
-    settings = normalize_job_settings(**payload.pop("job"))
-    return _portfolio_responses([create_portfolio_job(job_settings=settings, **payload)])[0]
+    return _portfolio_responses([create_portfolio_configuration(**request.model_dump())])[0]
 
 
 def update_portfolio(configuration_uid: str, request: PortfolioUpdateRequest) -> dict[str, Any]:
-    payload = request.model_dump(exclude_unset=True)
-    job_payload = payload.pop("job", None)
-    row = update_portfolio_configuration(configuration_uid, **payload)
-    if job_payload is not None:
-        provision_configuration_job(
-            row, kind="portfolio", settings=normalize_job_settings(**job_payload)
-        )
-        row = get_portfolio_configuration(configuration_uid)
+    row = update_portfolio_configuration(
+        configuration_uid, **request.model_dump(exclude_unset=True)
+    )
     return _portfolio_responses([row])[0]
 
 
 def delete_portfolio(configuration_uid: str) -> dict[str, Any]:
-    return delete_portfolio_job(configuration_uid)
+    return _deleted(configuration_uid, delete_portfolio_configuration(configuration_uid))
 
 
 def portfolio_capabilities() -> dict[str, Any]:
@@ -432,22 +385,15 @@ def portfolio_preflight(configuration_uid: str) -> dict[str, Any]:
 
 
 def portfolio_run(configuration_uid: str) -> dict[str, Any]:
-    preflight = preflight_portfolio_configuration(configuration_uid)
-    if not preflight.allowed:
-        raise ValueError("Portfolio preflight is blocked: " + "; ".join(preflight.blockers))
-    submission = asdict(launch_portfolio_job(configuration_uid))
-    return {
-        **submission,
-        "status_url": "/v1/operations/job-runs/{}".format(submission["job_run_uid"]),
-        "poll_after_ms": 1000,
-    }
+    return _accepted_run(launch_portfolio_job(configuration_uid))
 
 
 def portfolio_runs(configuration_uid: str, *, limit: int) -> list[dict[str, Any]]:
     row = get_portfolio_configuration(configuration_uid)
     if row is None:
         raise LookupError(f"Portfolio configuration {configuration_uid} does not exist.")
-    return [json_safe(asdict(run)) for run in list_configuration_runs(row, limit=limit)]
+    runs = list_configuration_runs(row, kind="portfolio", limit=limit)
+    return [json_safe(asdict(run)) for run in runs]
 
 
 def _projection_records(frame: Any, *, limit: int | None = None) -> list[dict[str, Any]]:

@@ -30,6 +30,14 @@ def upgrade() -> None:
         ["source_universe_uid", "target_type", "valuation_quote_asset_uid"],
         unique=True,
     )
+    if op.get_bind().dialect.name == "sqlite":
+        # PostgreSQL drops the column's CHECK constraint together with the column. The SQLite
+        # batch copy recreates every named CHECK constraint, so drop this one explicitly first.
+        op.drop_constraint(
+            op.f("ck__binance_connectors__derived_universe__valid_target_size"),
+            "binance_connectors__derived_universe",
+            type_="check",
+        )
     op.drop_column("binance_connectors__derived_universe", "target_size")
 
 
@@ -42,9 +50,23 @@ def downgrade() -> None:
         table_name,
         sa.Column("target_size", sa.Integer(), nullable=True),
     )
-    op.execute(
-        sa.text(
-            f"""
+    if op.get_bind().dialect.name == "sqlite":
+        # The MetaTables local runtime: SQLite has no GREATEST or ``::`` cast. Its two-argument
+        # MAX is the scalar maximum, and COUNT(*) is already an integer.
+        restore_target_size = f"""
+            UPDATE {table_name} AS derived
+            SET target_size = MAX(
+                1,
+                (
+                    SELECT COUNT(*)
+                    FROM {mapping_table_name} AS mapping
+                    WHERE mapping.derived_universe_uid = derived.uid
+                      AND mapping.is_active
+                )
+            )
+            """
+    else:
+        restore_target_size = f"""
             UPDATE {table_name} AS derived
             SET target_size = GREATEST(
                 1,
@@ -56,8 +78,7 @@ def downgrade() -> None:
                 )
             )
             """
-        )
-    )
+    op.execute(sa.text(restore_target_size))
     op.alter_column(
         table_name,
         "target_size",

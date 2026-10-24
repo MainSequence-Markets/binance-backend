@@ -287,27 +287,44 @@ def build_parser() -> argparse.ArgumentParser:
     account_register_parser = account_subparsers.add_parser(
         "register",
         help=(
-            "Register one or more Binance accounts from API keys and snapshot holdings. "
-            "API keys may be passed with --api-key or default to the BINANCE_API_KEY MainSequence "
-            "secret. The API secret is never passed as a flag — it is read from the "
-            "BINANCE_API_SECRET__<fingerprint> (per key) or BINANCE_API_SECRET MainSequence secret."
+            "Register one Binance account from its API key and secret and snapshot its holdings. "
+            "The credentials are validated against Binance and stored encrypted in the account's "
+            "detail row (ADR 0021); nothing is read from environment variables or shared Secrets. "
+            "Prefer prompting for the secret: pass --api-key only and type the secret when asked, "
+            "or pipe it on stdin with --api-secret-stdin, so it never reaches the shell history."
         ),
     )
     account_register_parser.add_argument(
         "--api-key",
-        dest="api_keys",
-        action="append",
+        dest="api_key",
+        required=True,
         metavar="KEY",
-        help=(
-            "Binance API key. Repeat the flag to register multiple accounts. "
-            "If omitted, defaults to the BINANCE_API_KEY MainSequence platform secret."
-        ),
+        help="Binance API key of the account to register.",
+    )
+    account_secret_group = account_register_parser.add_mutually_exclusive_group()
+    account_secret_group.add_argument(
+        "--api-secret",
+        dest="api_secret",
+        metavar="SECRET",
+        help="Binance API secret. Visible in the process list and shell history; prefer a prompt.",
+    )
+    account_secret_group.add_argument(
+        "--api-secret-stdin",
+        dest="api_secret_stdin",
+        action="store_true",
+        help="Read the Binance API secret from standard input (first line).",
+    )
+    account_register_parser.add_argument(
+        "--account-name",
+        dest="account_name",
+        default=None,
+        help="Display name of the account; defaults to its unique identifier.",
     )
     account_register_parser.add_argument(
         "--account-family",
         choices=[BINANCE_SPOT_ACCOUNT_FAMILY, BINANCE_USDM_FUTURES_ACCOUNT_FAMILY],
         default=BINANCE_SPOT_ACCOUNT_FAMILY,
-        help="Binance account family to read for each key.",
+        help="Binance account family to read.",
     )
     account_register_parser.add_argument(
         "--is-paper",
@@ -364,9 +381,15 @@ def build_parser() -> argparse.ArgumentParser:
     portfolio_subparsers = portfolio_parser.add_subparsers(dest="portfolio_command", required=True)
     configure_portfolio_resource_commands(portfolio_subparsers)
 
+    prepare_prices_help = (
+        "Create, migrate, and verify the dynamic ms-markets portfolio price storage in the "
+        "local MetaTables runtime. Hosted environments are migrated by the deployment "
+        "workflow's migration Job."
+    )
     portfolio_prepare_prices_parser = portfolio_subparsers.add_parser(
         "prepare-interpolated-prices",
-        help="Create, migrate, and verify the dynamic ms-markets portfolio price storage.",
+        help=prepare_prices_help,
+        description=prepare_prices_help,
     )
     portfolio_prepare_prices_parser.add_argument(
         "--frequency-id",
@@ -381,7 +404,10 @@ def build_parser() -> argparse.ArgumentParser:
     portfolio_prepare_prices_parser.add_argument(
         "--check-only",
         action="store_true",
-        help="Verify source and dynamic storage registration without writes or migrations.",
+        help=(
+            "Verify source and dynamic storage registration in the selected environment without "
+            "writes or migrations."
+        ),
     )
     portfolio_prepare_prices_parser.set_defaults(handler=_run_prepare_interpolated_prices)
 
@@ -499,6 +525,15 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Create an empty revision instead of autogenerating from the scoped tables.",
     )
+    migrations_revision_parser.add_argument(
+        "--local",
+        action="store_true",
+        help=(
+            "Autogenerate against the laptop's running local MetaTables API "
+            "(`metatables serve --local`, started from any checkout) instead of the selected "
+            "environment."
+        ),
+    )
     migrations_revision_parser.set_defaults(handler=_run_migrations_revision)
 
     return parser
@@ -562,33 +597,59 @@ def _run_ohlc_bars_datanode(args: argparse.Namespace) -> int:
     return 0
 
 
-def _run_account_register(args: argparse.Namespace) -> int:
-    from ..account.services import register_binance_account, resolve_api_keys
+def _read_api_secret(args: argparse.Namespace) -> str:
+    """The API secret from the flag, stdin or an interactive prompt; never from the environment."""
 
-    try:
-        api_keys = resolve_api_keys(args.api_keys)
-    except ValueError as exc:
-        raise CliError(str(exc), exit_code=2) from exc
+    import getpass
+    import sys
 
-    results = []
-    try:
-        for api_key in api_keys:
-            result = register_binance_account(
-                account_family=args.account_family,
-                api_key=api_key,
-                is_paper=args.is_paper,
-            )
-            results.append(result)
-    except ValueError as exc:
-        raise CliError(str(exc), exit_code=2) from exc
-
-    for result in results:
-        # Never print the API key/secret; only the fingerprint-derived identity.
-        print(
-            f"Registered account {result.account_unique_identifier} "
-            f"(uid={result.account_uid}, family={result.account_family}, "
-            f"detail={result.detail_table}, holdings_rows={result.holdings_rows})"
+    if args.api_secret is not None:
+        return args.api_secret
+    if args.api_secret_stdin:
+        return sys.stdin.readline().rstrip("\r\n")
+    if not sys.stdin.isatty():
+        raise CliError(
+            "No Binance API secret: pass --api-secret-stdin when stdin is not a terminal.",
+            exit_code=2,
         )
+    return getpass.getpass("Binance API secret: ")
+
+
+def _cli_acting_user_uid() -> str | None:
+    """The person running this command, as the SDK session knows them; None when unknown.
+
+    Recorded on the stored credentials (ADR 0021), not used to authorize anything.
+    """
+
+    try:
+        from mainsequence.client import User
+
+        return str(User.get_logged_user().uid)
+    except Exception:
+        return None
+
+
+def _run_account_register(args: argparse.Namespace) -> int:
+    from ..account.services import BinanceCredentials, register_binance_account
+
+    try:
+        credentials = BinanceCredentials(api_key=args.api_key, api_secret=_read_api_secret(args))
+        result = register_binance_account(
+            account_family=args.account_family,
+            credentials=credentials,
+            account_name=args.account_name,
+            is_paper=args.is_paper,
+            acting_user_uid=_cli_acting_user_uid(),
+        )
+    except ValueError as exc:
+        raise CliError(str(exc), exit_code=2) from exc
+
+    # Never print the API key/secret; only the fingerprint-derived identity.
+    print(
+        f"Registered account {result.account_unique_identifier} "
+        f"(uid={result.account_uid}, family={result.account_family}, "
+        f"detail={result.detail_table}, holdings_rows={result.holdings_rows})"
+    )
     return 0
 
 
@@ -680,6 +741,11 @@ def _run_migrations_revision(args: argparse.Namespace) -> int:
         models = scopes.resolve_scope(selection)
     except ValueError as exc:
         raise CliError(str(exc), exit_code=2) from exc
+
+    if args.local:
+        from metatables import configure_local_client
+
+        configure_local_client()
 
     # `metatables migrations revision` resolves a provider reference to an object (not a factory),
     # so stash the scoped provider in this same process and point --provider at it.

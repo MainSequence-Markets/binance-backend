@@ -42,46 +42,131 @@ Derived Universe, and USD-M perpetual exposure requires a positive initial NAV. 
 the persisted Future mappings plus the one canonical
 `BinancePerpetualFundingRateTS` dataset. Neither workflow accepts a TimeIndexMetaTable UID.
 
+Signal and portfolio configurations run on the two Jobs declared in
+`.mainsequence/workflows/binance-connectors-api.yaml`, one per kind
+([ADR 0018](adr/0018-workflow-declared-configuration-jobs.md)).
+
+- **Requests.** Create and update requests accept `scheduled` (default true). It decides whether
+  the kind's daily scheduled run includes the configuration. A request that still sends nested
+  `job` settings gets 422, because the schedule and compute belong to the workflow file.
+- **Signal actions.** `pause` and `resume` set `scheduled`. `reconcile` only ensures the signal's
+  metadata.
+- **Responses.** They report the kind's Job as `job_uid` and `job` (its schedule, compute and
+  image). Both are null until a push creates the Job on the branch.
+- **Runs.** A run returns 202 with the JobRun UID and a `status_url`. Run lists and
+  `/v1/operations/job-runs/{job_run_uid}` find a configuration's runs by their
+  `--configuration-uid` argument.
+
 Collection responses use `items` plus `pageInfo`. Discovery responses use
 `command-center.resource_discovery@v1`, and account bulk preflights use
 `command-center.bulk_action_preflight@v1`.
 
 ## Credential Boundary
 
-Account registration accepts only `api_key_secret_name` and `api_secret_secret_name`. The API rejects
-raw credential fields, returns only Secret names, and stores those references in the canonical
-`Account.metadata_json`. Secret values are resolved only inside the authenticated Binance provider
-service and are never written to MetaTables or returned by the API.
+Account registration (`POST /v1/accounts`, its `registration/preflight`) and `PATCH
+/v1/accounts/{uid}` accept the Binance credentials themselves, `api_key` and `api_secret`, as
+`SecretStr` fields; Secret names are rejected (`extra="forbid"`). The API validates them against
+Binance, then stores them in the `api_key` and `api_secret` columns of the account's detail row,
+which are application-encrypted columns sealed under the `BINANCE_CONNECTORS_DATA_KEY` Secret
+([ADR 0021](adr/0021-application-encrypted-account-credentials.md)). A `PATCH` replaces both
+values together and must keep the account's identity. Refresh and holdings capture decrypt them in
+the API process; a process that cannot read the Secret fails with a sanitized 503 and never falls
+back to plaintext or to a shared Secret.
+
+Responses carry `api_key_fingerprint`, `has_credentials`, `credentials_updated_at` and
+`credentials_updated_by_user_uid` (the requester when the request worked for a person, else the
+caller), never a credential or a Secret name. The API lists no Secrets.
 
 The runtime supports Binance live endpoints. It does not label live provider reads as paper trading.
+
+## Authentication
+
+`create_app()` in `api/app/main.py` mounts the routers and then calls
+`mainsequence.server.fastapi.install_request_identity(app)` once
+([ADR 0019](adr/0019-sdk-request-identity.md)). The platform's FastAPI launcher
+(PodDeploymentOrchestrator since `3057764`) serves an application only when
+`app.state.mainsequence_request_identity` declares that installation with the deployment's caller
+mode and public routes. Without it every new revision fails at startup with `Application request
+identity is not installed`, and the previous revision keeps serving.
+
+Every route needs an authenticated caller, `/health` and the OpenAPI document included. The
+workflow declares no `public_ingress`, so the deployment's `FASTAPI_PUBLIC_INGRESS` is empty and no
+route admits anonymous requests. Platform readiness probes use the launcher's own
+`/ms-health-deployment`, which answers outside the application.
+
+| Where | Caller proof | Rejected |
+| --- | --- | --- |
+| Hosted | The platform-signed caller assertion (`X-MainSequence-Caller-Assertion`) that the gateway forwards, verified against the issuer, key URL, release and Environment the backend sets on the deployment; since `mainsequence` 9.0.18 it must also carry the caller's `is_organization_admin`, and since 9.0.32 it names no teams and no claim outside the exact set | 401 for a missing, invalid, expired or foreign assertion, or one with a missing or extra claim; 503 while the caller keys cannot be fetched |
+| Local, without deployment markers | `Authorization: Bearer <token>`, checked against `MAINSEQUENCE_ENDPOINT/api/v1/users/me/` | 401 for a missing or rejected token, or an `X-User-UID` that names someone else; 503 when the backend fails or `MAINSEQUENCE_ENDPOINT` is unset |
+
+A rejected request never reaches the application; its body is `{"detail": "<message>"}`.
+`X-User-UID` alone never names a caller, and `X-User-ID` is rejected. `OPTIONS` requests, CORS
+preflights included, need no caller. The application's CORS middleware wraps the request identity,
+so an allowed browser origin can read a 401 or 503.
+
+Routes read the caller with `request_user_uid()` in `api/app/identity.py`, which calls
+`mainsequence.client.User.get_logged_user()`. Nothing reads identity headers, `request.state` or the
+process's own SDK user to identify a caller. A route reached without a bound caller, which only a
+route the deployment declares public could be, answers 401 with the `unauthenticated` error code.
+The caller is used in three places:
+
+- `/v1/project-state/configuration` reports it as `request_user_uid`;
+- an asset registration operation belongs to the caller that started it, and anyone else polling it
+  gets 404;
+- discovery responses are private, and their `ETag` is scoped to the caller.
+
+The identity says who called, not what the caller may do; authorization is unchanged. These
+guarantees cover HTTP. The API serves no WebSocket route, and the SDK takes a WebSocket caller from
+the gateway's `X-User-UID` header, which nothing verifies in a local run: review that contract
+before adding one.
 
 ## Runtime And Errors
 
 The FastAPI lifespan attaches one complete `ms-markets` model union through
-`create_api_markets_runtime()`. Runtime startup is attach-only: apply the repository migration
-provider before starting the API.
+`create_api_markets_runtime()`. Runtime startup is attach-only and never migrates. In hosted
+environments the deployment workflow runs the `migrate-binance-connectors` Job before the API
+deploys (`.mainsequence/workflows/binance-connectors-api.yaml`); a failed migration keeps the
+previous release serving.
 
 Unhandled dependency errors cross the HTTP boundary as a sanitized 503 response. Discovery responses
-are caller-scoped, private, and revalidated; operation polling responses are not cached. Request-bound
-identity is read from `request.state.user_uid`, as injected by the Main Sequence platform.
+are caller-scoped, private, and revalidated; operation polling responses are not cached. The caller
+is the one the request identity verified (see [Authentication](#authentication)).
 
 ## Local Serve
 
-After authentication and migrations:
+The local API checks each request's Bearer token against the backend at `MAINSEQUENCE_ENDPOINT`.
+Start it with the backend of your `mainsequence login` session, for example
+`http://local-backend:8000`, and call it with a token from that session:
 
 ```bash
 mainsequence refresh-token
-metatables migrations upgrade --provider src.migrations:migration head
-uv run uvicorn api.app.main:app --host 127.0.0.1 --port 8321 --reload
+MAINSEQUENCE_ENDPOINT=<backend URL> uv run uvicorn api.app.main:app --host 127.0.0.1 --port 8321 --reload
+curl -H "Authorization: Bearer $(uv run mainsequence auth token)" http://127.0.0.1:8321/health
 ```
+
+Development-backend access tokens last five minutes, so ask `mainsequence auth token` again for each
+call. A request without a token gets 401, and one the backend does not accept gets 401 too.
+
+The served API attaches to the tables of the MetaTables API its process selects. The Environment's
+hosted API is migrated by the deployment workflow's migration Job; never migrate it from a developer
+session. For schema work, apply the revisions to the local runtime with
+`metatables --local migrations upgrade --provider src.migrations:migration`.
 
 From VS Code, select **Local: Binance API + monitor** to start this API and the sibling Binance
 monitor Vite site together. The compound launch uses `http://127.0.0.1:8321` for the API,
 `http://127.0.0.1:5174` for the site, and stops both processes when the debug session ends. The API
-allows both `http://localhost:5174` and `http://127.0.0.1:5174` by default for local development;
-set `BINANCE_CONNECTORS_CORS_ORIGINS` to override that comma-separated allowlist.
+launch reads `MAINSEQUENCE_ENDPOINT` from `.env`. The site's dev server forwards the page's API
+requests to this API through its local API proxy, which adds your access token from
+`mainsequence --json auth token` and renews it before it expires; the launch points
+`MAINSEQUENCE_CLI` at this repository's `.venv/bin/mainsequence`. The CLI session and `.env` must
+name the same backend, or the API answers 401. The API allows both `http://localhost:5174` and
+`http://127.0.0.1:5174` by default for direct local calls; set `BINANCE_CONNECTORS_CORS_ORIGINS` to
+override that comma-separated allowlist.
 
-For offline contract tests, `create_app(attach_runtime=False)` skips platform attachment.
+For offline contract tests, `create_app(attach_runtime=False)` skips platform attachment. Tests
+authenticate the way callers do, through the fixtures in `tests/conftest.py`: `local_caller` sends
+Bearer tokens that a loopback stand-in for `users/me` accepts, and `hosted_caller` sends caller
+assertions signed by a test key under the environment the backend gives a deployment.
 
 ## Shared Package Boundary
 

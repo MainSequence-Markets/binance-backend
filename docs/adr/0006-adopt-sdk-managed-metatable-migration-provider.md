@@ -2,7 +2,10 @@
 
 Status: Accepted (Option 1; live migration apply pending auth); amended by
 [ADR 0015](0015-mainsequence-9-and-metatables-client.md) (the migration engine and CLI moved to the
-`metatables` client: `metatables migrations ...` replaces `mainsequence migrations ...`)
+`metatables` client: `metatables migrations ...` replaces `mainsequence migrations ...`) and by
+[ADR 0016](0016-deployment-migration-job.md) (local development applies migrations with
+`metatables --local migrations upgrade --provider src.migrations:migration`; hosted runtimes are
+migrated only by the deployment workflow's migration Job)
 
 Date: 2026-06-02
 

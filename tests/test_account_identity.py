@@ -185,17 +185,12 @@ class SignedClientAndParsingTests(unittest.TestCase):
         )
         self.assertEqual(stripped, {"canTrade": True})
 
-    def test_read_account_defaults_key_and_secret_from_platform_secrets(self) -> None:
-        from unittest.mock import Mock, patch
+    def test_read_account_signs_with_the_supplied_credentials(self) -> None:
+        from unittest.mock import patch
 
         from src.account import api_key_fingerprint, services
-        from src.settings import BINANCE_API_KEY_SECRET_NAME, BINANCE_API_SECRET_SECRET_NAME
 
         calls: dict[str, object] = {}
-        store = {
-            BINANCE_API_KEY_SECRET_NAME: "KEY123",
-            BINANCE_API_SECRET_SECRET_NAME: "SECRET123",
-        }
 
         def _signed_get(**kwargs):
             calls.update(kwargs)
@@ -204,100 +199,323 @@ class SignedClientAndParsingTests(unittest.TestCase):
                 "balances": [{"asset": "USDT", "free": "1.0", "locked": "2.0"}],
             }
 
+        credentials = services.BinanceCredentials(api_key="KEY123", api_secret="SECRET123")
         with patch.object(services, "_signed_get", side_effect=_signed_get):
             snapshot = services.read_binance_account(
-                account_family="spot",
-                secret_lookup=store.get,
-                now_ms=123,
+                account_family="spot", credentials=credentials, now_ms=123
             )
 
         self.assertEqual(calls["api_key"], "KEY123")
         self.assertEqual(calls["api_secret"], "SECRET123")
         self.assertEqual(snapshot.api_key_fingerprint, api_key_fingerprint("KEY123"))
         self.assertEqual(snapshot.balances, [{"asset": "USDT", "quantity": 3.0}])
+        self.assertNotIn("SECRET123", repr(snapshot))
 
-    def test_secret_resolves_per_fingerprint_then_shared_then_errors(self) -> None:
-        from src.account import api_key_fingerprint, services
-        from src.settings import BINANCE_API_SECRET_SECRET_NAME
+    def test_services_never_read_secrets_or_the_environment_for_credentials(self) -> None:
+        # ADR 0021: the only credential sources are the request and the encrypted columns.
+        import inspect
 
-        fp = api_key_fingerprint("KEY123")
-        per_key_name = f"{BINANCE_API_SECRET_SECRET_NAME}__{fp}"
+        from src.account import services
 
-        # per-key secret NAME wins over the shared secret name
-        store = {per_key_name: "perkey", BINANCE_API_SECRET_SECRET_NAME: "shared"}
-        self.assertEqual(services.resolve_api_secret("KEY123", secret_lookup=store.get), "perkey")
-        # falls back to the shared secret name when there is no per-key secret
-        self.assertEqual(
-            services.resolve_api_secret(
-                "OTHER", secret_lookup={BINANCE_API_SECRET_SECRET_NAME: "shared"}.get
-            ),
-            "shared",
-        )
-        # neither secret present -> error guiding the user to create the MainSequence secret
-        with self.assertRaises(RuntimeError):
-            services.resolve_api_secret("X", secret_lookup=lambda n: None)
-
-    def test_secret_is_never_read_from_the_environment(self) -> None:
-        import os
-
-        from src.account import api_key_fingerprint, services
-        from src.settings import BINANCE_API_SECRET_SECRET_NAME
-
-        # Even with env vars set, resolution must ignore them: secret store only.
-        fp = api_key_fingerprint("KEY123")
-        os.environ[f"{BINANCE_API_SECRET_SECRET_NAME}__{fp}"] = "from-env"
-        os.environ[BINANCE_API_SECRET_SECRET_NAME] = "from-env-shared"
-        try:
-            with self.assertRaises(RuntimeError):
-                services.resolve_api_secret("KEY123", secret_lookup=lambda n: None)
-        finally:
-            os.environ.pop(f"{BINANCE_API_SECRET_SECRET_NAME}__{fp}", None)
-            os.environ.pop(BINANCE_API_SECRET_SECRET_NAME, None)
+        source = inspect.getsource(services)
+        for forbidden in ("Secret.get", "os.environ", "getenv", "BINANCE_API_KEY", "lru_cache"):
+            self.assertNotIn(forbidden, source, forbidden)
 
 
-class ApiKeyResolutionTests(unittest.TestCase):
-    """`account register` defaults to the BINANCE_API_KEY MainSequence secret when no --api-key."""
+class BinanceCredentialsTests(unittest.TestCase):
+    """ADR 0021: credentials travel together and are redacted everywhere they could be shown."""
 
-    def test_explicit_keys_take_precedence_over_secret(self) -> None:
-        from src.account.services import resolve_api_keys
+    def test_values_are_stripped_and_required(self) -> None:
+        from src.account.services import BinanceCredentials
 
-        def _boom(name: str) -> str:  # pragma: no cover - must not be called
-            raise AssertionError("secret store must not be queried when --api-key is given")
-
-        self.assertEqual(resolve_api_keys(["A", "B"], secret_lookup=_boom), ["A", "B"])
-
-    def test_falls_back_to_platform_secret_when_no_keys_given(self) -> None:
-        from src.account.services import resolve_api_key, resolve_api_keys
-        from src.settings import BINANCE_API_KEY_SECRET_NAME
-
-        seen: dict[str, str] = {}
-
-        def _lookup(name: str) -> str:
-            seen["name"] = name
-            return "SECRETKEY"
-
-        self.assertEqual(resolve_api_keys(None, secret_lookup=_lookup), ["SECRETKEY"])
-        self.assertEqual(resolve_api_keys([], secret_lookup=_lookup), ["SECRETKEY"])
-        self.assertEqual(resolve_api_key(secret_lookup=_lookup), "SECRETKEY")
-        # resolved by the canonical secret name, not an env var
-        self.assertEqual(seen["name"], BINANCE_API_KEY_SECRET_NAME)
-
-    def test_whitespace_is_stripped_from_both_sources(self) -> None:
-        from src.account.services import resolve_api_keys
-
-        self.assertEqual(resolve_api_keys(["  A  "], secret_lookup=lambda n: None), ["A"])
-        self.assertEqual(
-            resolve_api_keys(None, secret_lookup=lambda n: "  SECRETKEY  "), ["SECRETKEY"]
-        )
-
-    def test_errors_when_no_key_anywhere(self) -> None:
-        from src.account.services import resolve_api_keys
-
+        credentials = BinanceCredentials(api_key="  KEY  ", api_secret=" SECRET ")
+        self.assertEqual((credentials.api_key, credentials.api_secret), ("KEY", "SECRET"))
         with self.assertRaises(ValueError):
-            resolve_api_keys(None, secret_lookup=lambda n: None)
-        # whitespace-only flag is dropped, then the secret store is empty -> error
+            BinanceCredentials(api_key="   ", api_secret="SECRET")
         with self.assertRaises(ValueError):
-            resolve_api_keys(["   "], secret_lookup=lambda n: None)
+            BinanceCredentials(api_key="KEY", api_secret="")
+
+    def test_repr_and_str_show_only_the_fingerprint(self) -> None:
+        from src.account import api_key_fingerprint
+        from src.account.services import BinanceCredentials
+
+        credentials = BinanceCredentials(api_key=_API_KEY, api_secret="the-secret-value")
+        for text in (repr(credentials), str(credentials), f"{credentials}"):
+            self.assertIn(api_key_fingerprint(_API_KEY), text)
+            self.assertNotIn(_API_KEY, text)
+            self.assertNotIn("the-secret-value", text)
+        self.assertEqual(credentials.fingerprint, api_key_fingerprint(_API_KEY))
+
+
+class _KeyringTestCase(unittest.TestCase):
+    """Injects a keyring for ``BINANCE_CONNECTORS_DATA_KEY`` without the platform (ADR 0025)."""
+
+    SECRET = "BINANCE_CONNECTORS_DATA_KEY"
+
+    def setUp(self) -> None:
+        from metatables.encryption import Keyring, set_keyring_source
+
+        self.keyring = Keyring.new("2026-10")
+        self.available = True
+
+        def source(name: str) -> str:
+            from metatables.encryption import EncryptionError
+
+            if name != self.SECRET or not self.available:
+                raise EncryptionError(
+                    f"The Secret {name} cannot be read by this identity: Forbidden.",
+                    code="secret_unavailable",
+                    secret=name,
+                )
+            return self.keyring.render()
+
+        set_keyring_source(source)
+        self.addCleanup(set_keyring_source, None)
+
+    def envelope(self, plaintext: str, *, table: str, column: str) -> str:
+        from metatables.encryption import column_context, encrypt_value
+
+        return encrypt_value(plaintext, keyring=self.keyring, context=column_context(table, column))
+
+
+class EncryptedCredentialColumnTests(_KeyringTestCase):
+    """ADR 0021 write path: the model's EncryptedString columns seal values before they leave."""
+
+    def test_detail_tables_declare_encrypted_credential_columns_bound_to_their_own_table(
+        self,
+    ) -> None:
+        from metatables import EncryptedString
+        from src.account.binance_account_details import (
+            CREDENTIAL_COLUMNS,
+            BinanceFuturesAccountDetail,
+            BinanceSpotAccountDetails,
+        )
+
+        self.assertEqual(CREDENTIAL_COLUMNS, ("api_key", "api_secret"))
+        for model in (BinanceSpotAccountDetails, BinanceFuturesAccountDetail):
+            table = model.__table__
+            for name in CREDENTIAL_COLUMNS:
+                column = table.c[name]
+                self.assertIsInstance(column.type, EncryptedString, f"{table.name}.{name}")
+                self.assertEqual(column.type.secret, self.SECRET)
+                self.assertEqual(column.type.context, f"{table.name}.{name}")
+                self.assertTrue(column.nullable)
+                self.assertFalse(column.index or column.unique or column.primary_key)
+            self.assertIn("credentials_updated_at", table.c)
+            self.assertIn("credentials_updated_by_user_uid", table.c)
+            self.assertIn("api_key_fingerprint", table.c)
+
+    def test_compiled_writes_carry_envelopes_and_no_plaintext(self) -> None:
+        import re
+
+        from sqlalchemy import update
+        from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+
+        from metatables.compiled_sql.v1 import compile_sqlalchemy_statement
+        from metatables.encryption import is_envelope
+        from src.account.binance_account_details import BinanceSpotAccountDetails as Model
+        from src.account.services import BinanceCredentials, credential_column_values
+
+        credentials = BinanceCredentials(api_key="AKIAEXAMPLEKEY", api_secret="hunter2-secret")
+        values = credential_column_values(credentials, acting_user_uid="user-1")
+        statements = {
+            "update": update(Model).where(Model.account_uid == "u").values(**values),
+            "insert": postgresql_insert(Model).values(account_uid="u", **values),
+        }
+        for label, statement in statements.items():
+            operation = compile_sqlalchemy_statement(
+                statement, operation=label, data_source_uid="ds", dialect="postgresql"
+            )
+            serialized = operation.model_dump_json()
+            sealed = [v for v in re.findall(r"mt1\.[^\"]+", serialized) if is_envelope(v)]
+            self.assertEqual(len(sealed), 2, label)
+            self.assertTrue(all(v.startswith("mt1.2026-10.") for v in sealed), label)
+            self.assertNotIn("AKIAEXAMPLEKEY", serialized, label)
+            self.assertNotIn("hunter2-secret", serialized, label)
+            self.assertIn(credentials.fingerprint, serialized, label)
+
+    def test_a_write_fails_closed_when_the_keyring_secret_is_unavailable(self) -> None:
+        from sqlalchemy import update
+
+        from metatables import EncryptionError
+        from metatables.compiled_sql.v1 import compile_sqlalchemy_statement
+        from metatables.encryption import forget_keyrings
+        from src.account.binance_account_details import BinanceSpotAccountDetails as Model
+
+        self.available = False
+        forget_keyrings()
+        with self.assertRaises(EncryptionError) as refused:
+            compile_sqlalchemy_statement(
+                update(Model).where(Model.account_uid == "u").values(api_key="AKIAEXAMPLEKEY"),
+                operation="update",
+                data_source_uid="ds",
+                dialect="postgresql",
+            )
+        self.assertEqual(refused.exception.code, "secret_unavailable")
+        self.assertIn(self.SECRET, str(refused.exception))
+        self.assertNotIn("AKIAEXAMPLEKEY", str(refused.exception))
+
+
+class CredentialReadPathTests(_KeyringTestCase):
+    """ADR 0021 read path: decrypt through the client, refuse plaintext, fail closed."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        from src.account.binance_account_details import BinanceSpotAccountDetails
+
+        self.model = BinanceSpotAccountDetails
+        self.table = BinanceSpotAccountDetails.__table__.name
+
+    def row(self, api_key: str = "AKIAEXAMPLEKEY", api_secret: str = "hunter2-secret") -> dict:
+        return {
+            "account_uid": "account-uid",
+            "api_key_fingerprint": "fp",
+            "api_key": self.envelope(api_key, table=self.table, column="api_key"),
+            "api_secret": self.envelope(api_secret, table=self.table, column="api_secret"),
+        }
+
+    def test_envelopes_decrypt_into_credentials(self) -> None:
+        from src.account.services import credentials_from_detail_row, detail_row_has_credentials
+
+        row = self.row()
+        self.assertTrue(detail_row_has_credentials(row))
+        credentials = credentials_from_detail_row(
+            row, detail_model=self.model, account_uid="account-uid"
+        )
+        self.assertEqual((credentials.api_key, credentials.api_secret), ("AKIAEXAMPLEKEY", "hunter2-secret"))
+
+    def test_a_row_without_credentials_is_reported_not_guessed(self) -> None:
+        from src.account.services import (
+            CredentialsUnavailableError,
+            credentials_from_detail_row,
+            detail_row_has_credentials,
+        )
+
+        for row in (None, {}, {"api_key": self.row()["api_key"], "api_secret": None}):
+            self.assertFalse(detail_row_has_credentials(row))
+            with self.assertRaises(CredentialsUnavailableError) as refused:
+                credentials_from_detail_row(row, detail_model=self.model, account_uid="account-uid")
+            self.assertIn("no stored credentials", str(refused.exception))
+            self.assertIn("account-uid", str(refused.exception))
+
+    def test_plaintext_in_the_column_is_refused_never_used(self) -> None:
+        from src.account.services import CredentialsUnavailableError, credentials_from_detail_row
+
+        row = self.row()
+        row["api_secret"] = "hunter2-secret"
+        with self.assertRaises(CredentialsUnavailableError) as refused:
+            credentials_from_detail_row(row, detail_model=self.model, account_uid="account-uid")
+        self.assertIn("api_secret", str(refused.exception))
+        self.assertNotIn("hunter2-secret", str(refused.exception))
+
+    def test_an_envelope_from_another_column_or_table_does_not_open(self) -> None:
+        from src.account.binance_account_details import BinanceFuturesAccountDetail
+        from src.account.services import CredentialsUnavailableError, credentials_from_detail_row
+
+        row = self.row()
+        row["api_key"] = self.envelope(
+            "AKIAEXAMPLEKEY", table=BinanceFuturesAccountDetail.__table__.name, column="api_key"
+        )
+        with self.assertRaises(CredentialsUnavailableError) as refused:
+            credentials_from_detail_row(row, detail_model=self.model, account_uid="account-uid")
+        self.assertIn("invalid_envelope", str(refused.exception))
+
+    def test_without_the_secret_the_read_fails_and_names_it(self) -> None:
+        from metatables.encryption import forget_keyrings
+        from src.account.services import CredentialsUnavailableError, credentials_from_detail_row
+
+        row = self.row()
+        self.available = False
+        forget_keyrings()
+        with self.assertRaises(CredentialsUnavailableError) as refused:
+            credentials_from_detail_row(row, detail_model=self.model, account_uid="account-uid")
+        message = str(refused.exception)
+        self.assertIn(self.SECRET, message)
+        self.assertIn("secret_unavailable", message)
+        self.assertNotIn("AKIAEXAMPLEKEY", message)
+        self.assertNotIn("BINANCE_API_KEY", message.replace(self.SECRET, ""))
+
+    def test_load_reads_the_detail_row_by_account_uid(self) -> None:
+        from unittest.mock import patch
+
+        from msm.repositories import crud
+
+        from src.account import services
+
+        captured: dict[str, object] = {}
+
+        def fake_get_model_by_uid(context, *, model, uid):
+            captured.update(context=context, model=model, uid=uid)
+            return {"rows": [self.row()]}
+
+        context = object()
+        with patch.object(crud, "get_model_by_uid", fake_get_model_by_uid):
+            credentials = services.load_account_credentials(
+                account_uid="account-uid", account_family="spot", context=context
+            )
+
+        self.assertEqual(captured, {"context": context, "model": self.model, "uid": "account-uid"})
+        self.assertEqual(credentials.api_key, "AKIAEXAMPLEKEY")
+
+    def test_store_updates_only_the_credential_columns_through_the_model(self) -> None:
+        from unittest.mock import patch
+
+        from msm.repositories import crud
+
+        from src.account import services
+
+        captured: dict[str, object] = {}
+
+        def fake_update_model(context, *, model, uid, values, returning):
+            captured.update(context=context, model=model, uid=uid, values=values, returning=returning)
+            return {"rows": []}
+
+        credentials = services.BinanceCredentials(api_key="AKIAEXAMPLEKEY", api_secret="s")
+        with patch.object(crud, "update_model", fake_update_model):
+            services.store_account_credentials(
+                account_uid="account-uid",
+                account_family="usdm_futures",
+                credentials=credentials,
+                acting_user_uid="person-1",
+                context="ctx",
+            )
+
+        from src.account.binance_account_details import BinanceFuturesAccountDetail
+
+        self.assertEqual(captured["model"], BinanceFuturesAccountDetail)
+        self.assertEqual((captured["uid"], captured["returning"], captured["context"]), ("account-uid", False, "ctx"))
+        values = captured["values"]
+        self.assertEqual(
+            set(values),
+            {"api_key", "api_secret", "api_key_fingerprint", "credentials_updated_at", "credentials_updated_by_user_uid"},
+        )
+        self.assertEqual(values["credentials_updated_by_user_uid"], "person-1")
+        self.assertEqual(values["api_key_fingerprint"], credentials.fingerprint)
+
+    def test_refresh_uses_the_stored_credentials_and_keeps_them(self) -> None:
+        from unittest.mock import patch
+
+        from src.account import services
+
+        credentials = services.BinanceCredentials(api_key="AKIAEXAMPLEKEY", api_secret="s")
+        captured: dict[str, object] = {}
+
+        def fake_register(**kwargs):
+            captured.update(kwargs)
+            return "result"
+
+        with (
+            patch.object(services, "load_account_credentials", return_value=credentials) as load,
+            patch.object(services, "register_binance_account", side_effect=fake_register),
+        ):
+            result = services.refresh_binance_account(
+                account_uid="account-uid", account_family="spot", account_name="n", context="ctx"
+            )
+
+        self.assertEqual(result, "result")
+        load.assert_called_once_with(account_uid="account-uid", account_family="spot", context="ctx")
+        self.assertIs(captured["credentials"], credentials)
+        self.assertFalse(captured["store_credentials"])
 
 
 class AccountRegistrationServiceTests(unittest.TestCase):
@@ -305,7 +523,6 @@ class AccountRegistrationServiceTests(unittest.TestCase):
         from unittest.mock import Mock, patch
 
         from src.account import services
-        from src.settings import BINANCE_API_KEY_SECRET_NAME, BINANCE_API_SECRET_SECRET_NAME
 
         calls: dict[str, object] = {}
         runtime_context = object()
@@ -390,10 +607,7 @@ class AccountRegistrationServiceTests(unittest.TestCase):
             "src.assets": src_assets_module,
             "src.assets.msm_runtime": src_assets_runtime_module,
         }
-        store = {
-            BINANCE_API_KEY_SECRET_NAME: "KEY123",
-            BINANCE_API_SECRET_SECRET_NAME: "SECRET123",
-        }
+        credentials = services.BinanceCredentials(api_key="KEY123", api_secret="SECRET123")
         snapshot = services.BinanceAccountSnapshot(
             account_family="spot",
             api_key_fingerprint="fingerprint",
@@ -419,7 +633,8 @@ class AccountRegistrationServiceTests(unittest.TestCase):
         ):
             result = services.register_binance_account(
                 account_family="spot",
-                secret_lookup=store.get,
+                credentials=credentials,
+                acting_user_uid="person-1",
                 now_ms=123,
             )
 
@@ -433,6 +648,37 @@ class AccountRegistrationServiceTests(unittest.TestCase):
         self.assertEqual(calls["upsert_values"]["account_uid"], "account-uid")
         self.assertEqual(calls["upsert_conflict_columns"], ("account_uid",))
         self.assertEqual(result.account_uid, "account-uid")
+        # ADR 0021: the credentials go to the detail row through the model, with who stored them;
+        # the Account's metadata carries no Secret names.
+        values = calls["upsert_values"]
+        self.assertEqual((values["api_key"], values["api_secret"]), ("KEY123", "SECRET123"))
+        self.assertEqual(values["api_key_fingerprint"], credentials.fingerprint)
+        self.assertEqual(values["credentials_updated_by_user_uid"], "person-1")
+        self.assertIsNotNone(values["credentials_updated_at"])
+        self.assertEqual(
+            calls["account_upsert"]["metadata_json"],
+            {"provider": "binance", "account_family": "spot"},
+        )
+        self.assertNotIn("credential_references", str(calls["account_upsert"]))
+
+        # A refresh re-reads with the stored credentials and leaves the columns alone.
+        calls.clear()
+        with (
+            patch.dict(sys.modules, fake_modules),
+            patch.object(services, "read_binance_account", return_value=snapshot),
+            patch.object(
+                services,
+                "_detail_table_and_values",
+                return_value=(fake_detail_model, {"account_unique_identifier": "uid"}),
+            ),
+            patch.object(services, "_ensure_currency_assets_registered", return_value=set()),
+            patch.object(services, "_holdings_positions", return_value=[]),
+        ):
+            services.register_binance_account(
+                account_family="spot", credentials=credentials, store_credentials=False
+            )
+        for column in ("api_key", "api_secret", "credentials_updated_at", "credentials_updated_by_user_uid"):
+            self.assertNotIn(column, calls["upsert_values"], column)
 
     def test_operation_context_accepts_a_repository_context_directly(self) -> None:
         from msm.repositories.base import MarketsRepositoryContext

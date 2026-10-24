@@ -81,12 +81,13 @@ export METATABLES_API_URL=http://127.0.0.1:18473
 ```
 
 In Settings, check the runtime DataSource and explicitly choose **Run MetaTables
-migrations**, or select an already initialized database. Startup does not migrate.
+migrations**, or select an already initialized database. Startup does not migrate;
+a hosted API's deployment applies these before it rolls out.
 These are system migrations only. The tutorial's application migrations run
 in the application's Python process through the client in both modes:
 
 ```bash
-python -m metatables.examples.scripts.setup_metatables --development-client .local/development-client.json
+python -m metatables.examples.scripts.setup_metatables --development-client ~/.local/share/metatables/server.json
 ```
 
 Omit `--development-client` to use hosted deployment discovery. The application

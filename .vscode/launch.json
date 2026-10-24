@@ -31,7 +31,8 @@
       "command": "npm run dev -- --host 127.0.0.1 --port 5174",
       "cwd": "${workspaceFolder}/../binanceconnectorsmonitor-9bb7022a-7932-4a99-9c8f-07173aec8b1f",
       "env": {
-        "VITE_API_BASE_URL": "http://127.0.0.1:8321"
+        "VITE_API_BASE_URL": "http://127.0.0.1:8321",
+        "MAINSEQUENCE_CLI": "${workspaceFolder}/.venv/bin/mainsequence"
       }
     },
     {
@@ -61,7 +62,7 @@
     },
 
     {
-      "name": "Example: full account+portfolio workflow (spot, top 20 — migrates + runs)",
+      "name": "Example: full account+portfolio workflow (spot, top 20 — verifies schema + runs)",
       "type": "python",
       "request": "launch",
       "program": "${workspaceFolder}/examples/full_account_portfolio_workflow.py",
@@ -75,11 +76,11 @@
       "justMyCode": false
     },
     {
-      "name": "Example: full account+portfolio workflow (skip setup — project tables already migrated)",
+      "name": "Example: full account+portfolio workflow (skip schema check)",
       "type": "python",
       "request": "launch",
       "program": "${workspaceFolder}/examples/full_account_portfolio_workflow.py",
-      "args": ["--skip-setup", "--top-n", "20", "--quote-asset", "USDT", "--frequency-id", "1d"],
+      "args": ["--skip-schema-check", "--top-n", "20", "--quote-asset", "USDT", "--frequency-id", "1d"],
       "console": "integratedTerminal",
       "cwd": "${workspaceFolder}",
       "envFile": "${workspaceFolder}/.env",
@@ -258,11 +259,11 @@
       "justMyCode": false
     },
     {
-      "name": "CLI: migrations revision (scope portfolio)",
+      "name": "CLI: migrations revision (scope portfolio, local runtime)",
       "type": "python",
       "request": "launch",
       "module": "src.cli.main",
-      "args": ["migrations", "revision", "--scope", "portfolio", "--name", "add market cap table"],
+      "args": ["migrations", "revision", "--local", "--scope", "portfolio", "--name", "add market cap table"],
       "console": "integratedTerminal",
       "cwd": "${workspaceFolder}",
       "envFile": "${workspaceFolder}/.env",
@@ -272,11 +273,11 @@
       "justMyCode": false
     },
     {
-      "name": "migrations: current",
+      "name": "migrations: current (local runtime)",
       "type": "python",
       "request": "launch",
       "module": "metatables.cli.app",
-      "args": ["migrations", "current", "--provider", "src.migrations:migration"],
+      "args": ["--local", "migrations", "current", "--provider", "src.migrations:migration"],
       "console": "integratedTerminal",
       "cwd": "${workspaceFolder}",
       "envFile": "${workspaceFolder}/.env",
@@ -286,11 +287,11 @@
       "justMyCode": false
     },
     {
-      "name": "migrations: revision",
+      "name": "migrations: revision (local runtime)",
       "type": "python",
       "request": "launch",
       "module": "metatables.cli.app",
-      "args": ["migrations", "revision", "--provider", "src.migrations:migration"],
+      "args": ["--local", "migrations", "revision", "--provider", "src.migrations:migration"],
       "console": "integratedTerminal",
       "cwd": "${workspaceFolder}",
       "envFile": "${workspaceFolder}/.env",
@@ -300,11 +301,11 @@
       "justMyCode": false
     },
     {
-      "name": "migrations: upgrade",
+      "name": "migrations: upgrade (local runtime)",
       "type": "python",
       "request": "launch",
       "module": "metatables.cli.app",
-      "args": ["migrations", "upgrade", "--provider", "src.migrations:migration", "head"],
+      "args": ["--local", "migrations", "upgrade", "--provider", "src.migrations:migration", "head"],
       "console": "integratedTerminal",
       "cwd": "${workspaceFolder}",
       "envFile": "${workspaceFolder}/.env",

@@ -43,7 +43,6 @@ EXPECTED_CAPABILITY_OPERATIONS = {
     ("GET", "/v1/assets/{asset_uid}"),
     ("GET", "/v1/accounts"),
     ("POST", "/v1/accounts"),
-    ("GET", "/v1/accounts/secret-references"),
     ("GET", "/v1/accounts/discovery"),
     ("POST", "/v1/accounts/registration/preflight"),
     ("POST", "/v1/accounts/actions/remove/preflight"),
@@ -159,8 +158,8 @@ def test_derived_universe_size_is_derived_from_live_eligibility() -> None:
         )
 
 
-def test_health_and_discovery_work_without_platform_io() -> None:
-    with TestClient(create_app(attach_runtime=False)) as client:
+def test_health_and_discovery_work_without_platform_io(local_caller) -> None:
+    with TestClient(create_app(attach_runtime=False), headers=local_caller.headers) as client:
         health = client.get("/health")
         asset_discovery = client.get("/v1/assets/discovery")
         account_discovery = client.get("/v1/accounts/discovery")
@@ -223,10 +222,10 @@ def test_health_and_discovery_work_without_platform_io() -> None:
     ResourceDiscovery.model_validate(universe_discovery.json())
 
 
-def test_local_vite_origins_can_reach_the_local_api() -> None:
+def test_local_vite_origins_can_reach_the_local_api(local_caller) -> None:
     with TestClient(create_app(attach_runtime=False)) as client:
         for origin in ("http://localhost:5174", "http://127.0.0.1:5174"):
-            response = client.get("/health", headers={"Origin": origin})
+            response = client.get("/health", headers={**local_caller.headers, "Origin": origin})
             assert response.status_code == 200
             assert response.headers["access-control-allow-origin"] == origin
 
@@ -319,27 +318,129 @@ def test_asset_registration_normalizes_exact_symbols() -> None:
     assert request.symbols == ["BTCUSDT", "ETHUSDT"]
 
 
-def test_account_registration_accepts_secret_references_only() -> None:
+def test_account_registration_takes_the_credential_values_and_redacts_them() -> None:
+    # ADR 0021: the API takes the key and the secret themselves, never a Secret name, and
+    # nothing that renders the request shows them.
+    from api.app.schemas import AccountResponse, AccountUpdateRequest
+
     request = AccountRegistrationRequest(
-        account_family="spot",
-        api_key_secret_name="BINANCE_API_KEY_PROD",
-        api_secret_secret_name="BINANCE_API_SECRET_PROD",
+        account_family="spot", api_key="AKIAEXAMPLEKEY", api_secret="hunter2-secret"
     )
 
     assert request.environment == "live"
-    assert "api_key" not in request.model_dump()
-    assert "api_secret" not in request.model_dump()
-    try:
+    assert request.api_key.get_secret_value() == "AKIAEXAMPLEKEY"
+    for rendered in (repr(request), str(request), request.model_dump_json(), str(request.model_dump())):
+        assert "AKIAEXAMPLEKEY" not in rendered
+        assert "hunter2-secret" not in rendered
+    with pytest.raises(ValidationError):
         AccountRegistrationRequest(
             account_family="spot",
             api_key_secret_name="KEY_REF",
             api_secret_secret_name="SECRET_REF",
-            api_key="raw-key",
         )
-    except ValidationError:
-        pass
-    else:
-        raise AssertionError("Raw credential fields must be rejected by the HTTP schema.")
+    with pytest.raises(ValidationError):
+        AccountRegistrationRequest(account_family="spot", api_key="k")
+    with pytest.raises(ValidationError, match="together"):
+        AccountUpdateRequest(api_key="k")
+    assert AccountUpdateRequest(api_key="k", api_secret="s").model_dump(exclude_unset=True).keys() == {
+        "api_key",
+        "api_secret",
+    }
+    assert not {name for name in AccountResponse.model_fields if "secret" in name}
+    assert {"api_key_fingerprint", "has_credentials", "credentials_updated_at", "credentials_updated_by_user_uid"} <= set(
+        AccountResponse.model_fields
+    )
+
+
+def test_account_registration_route_hands_the_values_to_the_service_and_returns_none(
+    monkeypatch, local_caller
+) -> None:
+    from types import SimpleNamespace
+
+    from api.app.schemas import AccountResponse
+    from api.app.services import accounts
+
+    from src.account.services import BinanceCredentials
+
+    captured: dict[str, object] = {}
+
+    def register(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(account_uid="account-1")
+
+    response_model = AccountResponse(
+        uid="account-1",
+        account_uid="account-1",
+        unique_identifier="fp__BINANCE",
+        account_name="Treasury",
+        account_family="spot",
+        is_paper=False,
+        account_is_active=True,
+        api_key_fingerprint="fp",
+        has_credentials=True,
+        credentials_updated_by_user_uid=local_caller.uid,
+    )
+    monkeypatch.setattr(accounts, "register_binance_account", register)
+    monkeypatch.setattr(accounts, "get_account", lambda uid: response_model)
+
+    with TestClient(create_app(attach_runtime=False)) as client:
+        created = client.post(
+            "/v1/accounts",
+            json={"account_name": "Treasury", "api_key": "AKIAEXAMPLEKEY", "api_secret": "hunter2-secret"},
+            headers=local_caller.headers,
+        )
+        rejected = client.post(
+            "/v1/accounts",
+            json={"api_key_secret_name": "K", "api_secret_secret_name": "S"},
+            headers=local_caller.headers,
+        )
+        half = client.patch(
+            "/v1/accounts/account-1", json={"api_key": "only-the-key"}, headers=local_caller.headers
+        )
+
+    assert created.status_code == 201, created.text
+    credentials = captured["credentials"]
+    assert isinstance(credentials, BinanceCredentials)
+    assert (credentials.api_key, credentials.api_secret) == ("AKIAEXAMPLEKEY", "hunter2-secret")
+    # Locally no request works for a requester, so the write is recorded against the caller.
+    assert captured["acting_user_uid"] == local_caller.uid
+    assert "AKIAEXAMPLEKEY" not in created.text and "hunter2-secret" not in created.text
+    assert created.json()["has_credentials"] is True
+    assert created.json()["api_key_fingerprint"] == "fp"
+    assert rejected.status_code == 422
+    assert half.status_code == 422
+
+
+def test_acting_user_is_the_requester_when_present_else_the_caller(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from api.app import identity
+
+    monkeypatch.setattr(identity.User, "get_requester", classmethod(lambda cls: SimpleNamespace(uid="person-1")))
+    monkeypatch.setattr(identity, "request_user_uid", lambda: "caller-1")
+    assert identity.acting_user_uid() == "person-1"
+    monkeypatch.setattr(identity.User, "get_requester", classmethod(lambda cls: None))
+    assert identity.acting_user_uid() == "caller-1"
+
+
+def test_credential_failures_reach_the_client_sanitized(monkeypatch, local_caller) -> None:
+    from api.app.services import accounts
+
+    from src.account.services import CredentialsUnavailableError
+
+    def refresh(uid):
+        raise CredentialsUnavailableError("Cannot decrypt api_key: Secret BINANCE_CONNECTORS_DATA_KEY")
+
+    monkeypatch.setattr(accounts, "refresh_account_registration", refresh)
+    from api.app.routers import accounts as router
+
+    monkeypatch.setattr(router, "refresh_account_registration", refresh)
+    with TestClient(create_app(attach_runtime=False)) as client:
+        response = client.post("/v1/accounts/account-1/actions/refresh", headers=local_caller.headers)
+
+    assert response.status_code == 503
+    assert response.json()["detail"]["code"] == "dependency_unavailable"
+    assert "BINANCE_CONNECTORS_DATA_KEY" not in response.text
 
 
 def test_universe_source_normalizes_explicit_currency_exclusions() -> None:
@@ -399,7 +500,7 @@ def test_universe_creation_service_forwards_the_complete_recipe(monkeypatch) -> 
     assert captured == request.model_dump()
 
 
-def test_universe_source_creation_serializes_domain_row(monkeypatch) -> None:
+def test_universe_source_creation_serializes_domain_row(monkeypatch, local_caller) -> None:
     import datetime as dt
     import uuid
 
@@ -431,6 +532,7 @@ def test_universe_source_creation_serializes_domain_row(monkeypatch) -> None:
         response = client.post(
             "/v1/universe-sources",
             json={"name": "Top 10 crypto", "top_n": 10},
+            headers=local_caller.headers,
         )
 
     assert response.status_code == 201
@@ -446,7 +548,7 @@ def test_universe_update_exposes_locked_not_active() -> None:
         UniverseUpdateRequest.model_validate({"is_active": False})
 
 
-def test_dependency_errors_are_sanitized(monkeypatch) -> None:
+def test_dependency_errors_are_sanitized(monkeypatch, local_caller) -> None:
     from api.app.routers import accounts
 
     monkeypatch.setattr(
@@ -455,7 +557,7 @@ def test_dependency_errors_are_sanitized(monkeypatch) -> None:
         lambda **_kwargs: (_ for _ in ()).throw(RuntimeError("SECRET provider detail")),
     )
     with TestClient(create_app(attach_runtime=False)) as client:
-        response = client.get("/v1/accounts")
+        response = client.get("/v1/accounts", headers=local_caller.headers)
 
     assert response.status_code == 503
     assert response.json()["detail"]["code"] == "dependency_unavailable"
@@ -534,7 +636,7 @@ def test_currency_picker_reads_only_stablecoin_universe_membership(monkeypatch) 
     ]
 
 
-def test_api_startup_only_attaches_runtime(monkeypatch) -> None:
+def test_api_startup_only_attaches_runtime(monkeypatch, local_caller) -> None:
     import src.universes as universes
     from src.assets import msm_runtime
 
@@ -553,6 +655,6 @@ def test_api_startup_only_attaches_runtime(monkeypatch) -> None:
     )
 
     with TestClient(create_app()) as client:
-        assert client.get("/health").status_code == 200
+        assert client.get("/health", headers=local_caller.headers).status_code == 200
 
     assert calls == ["runtime"]

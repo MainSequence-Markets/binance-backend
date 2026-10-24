@@ -22,40 +22,36 @@ source and run real DataNodes, and step 4 persists real target-position rows.
 Prerequisites (all real, all required — the script will fail fast with guidance if any is missing):
 
   * Authenticate:                       `mainsequence login`
-  * Migrate the tables, in two parts (they have two different owners):
-      - PROJECT tables — the spot account detail, the asset-characteristics sidecar, the market-cap
-        series, and the trade-time bars. These are made + applied automatically by default
-        (idempotent — checks for the exact example revision name, creates it when absent, then
-        upgrades to head; pass `--skip-setup` to skip), or do it by hand:
-            `binance-connectors migrations revision \
-                 --table BinanceSpotAccountDetails --table BinanceAssetCharacteristics \
-                 --table BinanceMarketCapTS --table binance_1d_trade_bars \
-                 --name "full account portfolio example (acct_spot, asset_char, mktcap, barstrd)"`
-            `metatables migrations upgrade head --provider src.migrations:migration`
-      - DYNAMIC interpolation table — the project-owned `InterpolatedPrices` storage derived from
-        the runtime-bound trade-time bars MetaTable UID. Default setup applies this provider after
-        the project tables are migrated and the runtime has attached the bars storage. The same
-        shared setup service is available through the packaged CLI:
+  * Migrate the schema first. This example verifies it and never migrates:
+      - PROJECT tables (the spot account detail, the asset-characteristics sidecar, the market-cap
+        series and the trade-time bars) come from the `src.migrations:migration` provider. Local
+        development applies it with
+            `metatables --local migrations upgrade --provider src.migrations:migration`
+        and hosted environments are migrated by the deployment workflow's migration Job.
+      - DYNAMIC interpolation table: the project-owned `InterpolatedPrices` storage derived from the
+        trade-time bars MetaTable UID. Locally, prepare it with
             `binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d`
-        Setup checks for the exact source UID-specific interpolation revision name, creates it when
-        absent, upgrades it, and then verifies that one dynamic storage table is registered.
+        In hosted environments the deployment workflow's migration Job registers it once a committed
+        revision creates that environment's table.
       - ms-markets tables (Account, AccountTargetAllocation, PositionSet, TargetPositionsStorage,
-        Portfolio, AssetCategory, CurrencySpot, …): prerequisites, not part of this example. If they
-        are missing, runtime attachment fails before any workflow rows are published.
+        Portfolio, AssetCategory, CurrencySpot, ...): owned and migrated by the ms-markets
+        deployment. If they are missing, runtime attachment fails before any workflow rows are
+        published.
     Everything runs under your active namespace (`MSM_AUTO_REGISTER_NAMESPACE`).
-  * Provide Binance API credentials as MainSequence **secrets** (never CLI flags, never env vars):
-        - `BINANCE_API_KEY`     (the public key — read by `register_binance_account`)
-        - `BINANCE_API_SECRET`  (the signing secret — read by `resolve_api_secret`, never logged)
+  * Provide the Binance API key with `--api-key` and type the secret at the prompt (or pipe it on
+    stdin with `--api-secret-stdin`). The script validates both against Binance and stores them in
+    the account's detail row as application-encrypted columns (ADR 0021); the process must be able
+    to read the `BINANCE_CONNECTORS_DATA_KEY` Secret. Nothing is read from environment variables.
     The key only needs **read** permission ("Enable Reading"); the snapshot is read-only.
   * Have bars for the universe at the chosen frequency. The portfolio run drives the upstream DataNode
     graph, but the bar **storage table** must already be migrated/attached so its market-data uid
     resolves. If you have never run bars, run them once for the category, e.g.:
         `run-bars-datanode ohlc --ticker BTC/USDT --frequency-id 1d`
 
-Run it (the project-table migration runs by default and verifies upgraded catalog state):
-    python examples/full_account_portfolio_workflow.py
-    python examples/full_account_portfolio_workflow.py --skip-setup   # tables already migrated
-    python examples/full_account_portfolio_workflow.py --top-n 20 --quote-asset USDT --frequency-id 1d
+Run it (it first verifies that the project and interpolation tables are registered):
+    python examples/full_account_portfolio_workflow.py --api-key <KEY>
+    python examples/full_account_portfolio_workflow.py --api-key <KEY> --skip-schema-check
+    python examples/full_account_portfolio_workflow.py --api-key <KEY> --top-n 20 --quote-asset USDT --frequency-id 1d
 """
 
 from __future__ import annotations
@@ -63,8 +59,6 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import os
-import re
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -80,7 +74,7 @@ if __package__ in {None, ""}:
 EXAMPLE_NAMESPACE_ENV = "MSM_AUTO_REGISTER_NAMESPACE"
 
 from src.account import BINANCE_SPOT_ACCOUNT_FAMILY
-from src.account.services import register_binance_account
+from src.account.services import BinanceCredentials, register_binance_account
 from src.market_universe import build_top_market_cap_asset_category_unique_identifier
 from src.portfolios.builder import (
     build_market_cap_portfolio,
@@ -97,8 +91,10 @@ from src.registration.top_market_cap import (
 # Defaults for the walkthrough — override on the CLI.
 DEFAULT_TOP_N = 20
 DEFAULT_QUOTE_ASSET = "USDT"
-PROJECT_TABLE_REVISION_MESSAGE = (
-    "full account portfolio example (acct_spot, asset_char, mktcap, barstrd)"
+MIGRATION_GUIDANCE = (
+    "In local development, run `metatables --local migrations upgrade --provider "
+    "src.migrations:migration`; hosted environments are migrated by the deployment workflow's "
+    "migration Job."
 )
 
 # Stamped onto every row this example creates so they are easy to find / clean up later.
@@ -113,75 +109,6 @@ def _print_kv(label: str, value: Any) -> None:
     print(f"   {label:<32} {value}")
 
 
-def _command_env() -> dict[str, str]:
-    env = os.environ.copy()
-    # Only the project root: provider references are ``src.``-qualified, and putting ``src/`` itself
-    # on the path would let ``src/metatables.py`` shadow the installed ``metatables`` package.
-    paths = [str(_PROJECT_ROOT)]
-    existing_pythonpath = env.get("PYTHONPATH")
-    if existing_pythonpath:
-        paths.append(existing_pythonpath)
-    env["PYTHONPATH"] = os.pathsep.join(paths)
-    return env
-
-
-def _run_command(
-    args: list[str],
-    *,
-    env: dict[str, str] | None = None,
-) -> subprocess.CompletedProcess[str]:
-    command = [sys.executable, *args]
-    _print_kv("command", " ".join(command))
-    command_env = _command_env()
-    if env:
-        command_env.update(env)
-    result = subprocess.run(
-        command,
-        cwd=_PROJECT_ROOT,
-        env=command_env,
-        check=False,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    )
-    if result.stdout:
-        print(result.stdout, end="" if result.stdout.endswith("\n") else "\n")
-    if result.returncode != 0:
-        raise SetupCommandError(
-            returncode=result.returncode,
-            command=command,
-            output=result.stdout or "<no output captured>",
-        )
-    return result
-
-
-class SetupCommandError(RuntimeError):
-    """Subprocess setup command failed with captured output."""
-
-    def __init__(
-        self,
-        *,
-        returncode: int,
-        command: list[str],
-        output: str,
-    ) -> None:
-        self.returncode = returncode
-        self.command = command
-        self.output = output
-        displayed_output = output
-        if len(displayed_output) > 12_000:
-            displayed_output = (
-                "... output truncated to last 12000 characters ...\n" + displayed_output[-12_000:]
-            )
-        super().__init__(
-            "Subprocess failed while running setup command.\n"
-            f"Exit code: {returncode}\n"
-            f"Command: {' '.join(command)}\n"
-            "Captured output:\n"
-            f"{displayed_output}"
-        )
-
-
 def _model_table_name(model: type[Any]) -> str:
     table = getattr(model, "__table__", None)
     if table is not None and getattr(table, "name", None) not in (None, ""):
@@ -190,43 +117,6 @@ def _model_table_name(model: type[Any]) -> str:
     if table_name not in (None, ""):
         return str(table_name)
     raise RuntimeError(f"Cannot resolve SQL table name for {model!r}.")
-
-
-def _project_versions_dir() -> Path:
-    from metatables.migrations import namespace_version_slug
-    from src.migrations import PROJECT_METATABLE_NAMESPACE
-
-    return (
-        _PROJECT_ROOT
-        / "src"
-        / "migrations"
-        / "versions"
-        / namespace_version_slug(PROJECT_METATABLE_NAMESPACE)
-    )
-
-
-def _alembic_revision_message(path: Path) -> str | None:
-    try:
-        first_line = path.read_text(encoding="utf-8").splitlines()[0]
-    except (OSError, IndexError, UnicodeDecodeError):
-        return None
-    if not first_line.startswith('"""'):
-        return None
-    message = first_line.removeprefix('"""').strip()
-    return message or None
-
-
-def _revision_message_exists(message: str, *, versions_dir: Path | None = None) -> bool:
-    directory = versions_dir or _project_versions_dir()
-    if not directory.exists():
-        return False
-
-    for path in sorted(directory.glob("*.py")):
-        if path.name == "__init__.py":
-            continue
-        if _alembic_revision_message(path) == message:
-            return True
-    return False
 
 
 def _registered_physical_tables(
@@ -268,145 +158,45 @@ def _assert_project_tables_registered(models: list[type[Any]]) -> None:
     ]
     if missing:
         raise RuntimeError(
-            "Project-table migration upgrade completed, but these Binance project tables are still "
-            f"not registered: {', '.join(missing)}"
+            f"These Binance project tables are not registered: {', '.join(missing)}. "
+            f"{MIGRATION_GUIDANCE}"
         )
 
 
-def _project_revision_args(
-    *,
-    models: list[type[Any]],
-    revision_message: str | None,
-    rev_id: str | None = None,
-    autogenerate: bool = True,
-) -> list[str]:
-    message = revision_message or PROJECT_TABLE_REVISION_MESSAGE
-    revision_args = [
-        "-m",
-        "src.cli.main",
-        "migrations",
-        "revision",
-        "--name",
-        message,
-    ]
-    if rev_id is not None:
-        revision_args.extend(["--rev-id", rev_id])
-    if not autogenerate:
-        revision_args.append("--no-autogenerate")
-    for model in models:
-        revision_args.extend(["--table", str(model.__metatable_identifier__)])
-    return revision_args
-
-
-def _missing_alembic_revision_id(output: str) -> str | None:
-    match = re.search(r"Can't locate revision identified by '([^']+)'", output)
-    return match.group(1) if match else None
-
-
-def _ensure_local_project_alembic_revision_chain(models: list[type[Any]]) -> None:
-    """Dynamically create empty local revisions for backend-stamped missing IDs."""
-
-    current_args = [
-        "-m",
-        "metatables.cli.app",
-        "migrations",
-        "current",
-        "--provider",
-        "src.migrations:migration",
-    ]
-    for _ in range(3):
-        try:
-            _run_command(current_args)
-            return
-        except SetupCommandError as exc:
-            missing_revision_id = _missing_alembic_revision_id(exc.output)
-            if missing_revision_id is None:
-                raise
-            _print_kv("missing local Alembic revision", missing_revision_id)
-            _run_command(
-                _project_revision_args(
-                    models=models,
-                    revision_message=(
-                        f"local baseline for existing revision {missing_revision_id}"
-                    ),
-                    rev_id=missing_revision_id,
-                    autogenerate=False,
-                )
-            )
-            _print_kv("created local baseline revision", missing_revision_id)
-
-    raise RuntimeError(
-        "Could not reconcile local Alembic revision files with the backend version table."
-    )
-
-
-def _ensure_project_revision_exists(
-    *,
-    models: list[type[Any]],
-    revision_message: str | None,
-) -> None:
-    message = revision_message or PROJECT_TABLE_REVISION_MESSAGE
-    if _revision_message_exists(message):
-        _print_kv("revision exists", message)
-        return
-
-    revision_args = _project_revision_args(
-        models=models,
-        revision_message=revision_message,
-    )
-    _run_command(revision_args)
-    _print_kv(
-        "revision requested",
-        message,
-    )
-
-
-def _prepare_interpolated_prices_schema(
-    *,
-    frequency_id: str,
-    revision_message: str | None,
-) -> None:
-    """Create + apply the dynamic ``InterpolatedPrices`` storage for the bar source."""
+def _verify_interpolated_prices_schema(*, frequency_id: str) -> None:
+    """Verify the dynamic ``InterpolatedPrices`` storage for the bar source, without writes."""
     from src.portfolios.interpolated_prices_setup import (
         prepare_interpolated_prices_schema,
     )
 
-    _print_section("Step 0c — Make + apply the interpolated-prices migration")
+    _print_section("Step 0c — Verify the interpolated-prices storage")
     result = prepare_interpolated_prices_schema(
         frequency_id=frequency_id,
-        revision_message=revision_message,
+        check_only=True,
         emit=print,
     )
     _print_kv("source bars table", result.source_table_name)
     _print_kv("source bars uid", result.source_table_uid)
     _print_kv("source bars cadence", result.source_cadence)
-    _print_kv("source cadence repaired", result.source_cadence_repaired)
-    _print_kv("dynamic revision created", result.revision_created)
     _print_kv("interpolated table", result.interpolated_table_name)
     _print_kv("interpolated table uid", result.interpolated_table_uid)
 
 
-def setup_example_schema(
-    *,
-    frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID,
-    revision_message: str | None = None,
-) -> None:
-    """Create + apply the **project-table** migration this example needs.
+def verify_example_schema(*, frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID) -> None:
+    """Verify that the **project** tables this example writes are registered.
 
-    This is what default setup runs. It ensures the example's named Alembic revision exists, then
-    upgrades it. The revision covers ONLY the tables this spot workflow actually writes to:
+    The example never authors or applies a migration. It checks the catalog for ONLY the tables this
+    spot workflow writes to:
         * spot account detail        (acct_spot)     — step 1
         * asset-characteristics      (asset_char)    — step 2 (spot registration always writes it)
         * return-anchored market cap (mktcap)        — step 3
         * trade-time bars            (barstrd_<freq>)— step 3 prices  →  TRADE bars only, NO klines
-    It deliberately does NOT create the kline bars table or the futures-account table — neither is used
-    by this spot example. Then it upgrades to head, reusing the project's scoped-revision wrapper
-    (`src.migrations.scopes`) so the revision chains into the same version history as
-    `binance-connectors migrations revision`.
+    The ``src.migrations:migration`` history creates them. Locally, apply it with
+    ``metatables --local migrations upgrade --provider src.migrations:migration``; hosted
+    environments are migrated by the deployment workflow's migration Job.
 
     IMPORTANT — this covers **project** tables only. The ms-markets-owned account/portfolio tables
-    are prerequisites. This example does not migrate them and fails during runtime attachment if they
-    are missing.
+    are migrated by the ms-markets deployment; runtime attachment fails if they are missing.
     """
 
     from src.account.binance_account_details import BinanceSpotAccountDetails
@@ -417,11 +207,10 @@ def setup_example_schema(
     from src.portfolios.market_cap_series import BinanceMarketCapStorage
 
     frequency_id = normalize_market_cap_portfolio_frequency(frequency_id)
-    _print_section("Step 0a — Make + apply the project-table migration revision")
+    _print_section("Step 0a — Verify the project tables are registered")
 
     # Exactly the project tables this SPOT example writes — trade-time bars ONLY (no klines), spot
-    # account ONLY (no futures). Keep this list direct so setup cannot drift into unrelated account
-    # or bar table families.
+    # account ONLY (no futures).
     models = [
         BinanceSpotAccountDetails,  # step 1 — spot account detail (acct_spot)
         BinanceAssetCharacteristicsTable,  # step 2 — spot registration writes characteristics (asset_char)
@@ -432,30 +221,8 @@ def setup_example_schema(
     ]
     _print_kv("project tables", ", ".join(_model_table_name(m) for m in models))
     _print_kv("namespace", os.environ.get(EXAMPLE_NAMESPACE_ENV, ""))
-    _ensure_local_project_alembic_revision_chain(models)
-    upgrade_args = [
-        "-m",
-        "metatables.cli.app",
-        "migrations",
-        "upgrade",
-        "--provider",
-        "src.migrations:migration",
-        "head",
-    ]
-
-    _ensure_project_revision_exists(
-        models=models,
-        revision_message=revision_message,
-    )
-
-    _run_command(upgrade_args)
-
     _assert_project_tables_registered(models)
-    _print_kv("upgraded to", "head")
-    print(
-        "   NOTE: ms-markets account/portfolio tables are not migrated by this example. "
-        "They are assumed to exist and runtime attachment fails if they are missing."
-    )
+    _print_kv("project tables registered", "yes")
 
 
 # Every ms-markets MetaTable the four steps touch, resolved by name (same style as the ms-markets full
@@ -522,7 +289,8 @@ def start_example_runtime(*, frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID)
 
     Uses ``msm_portfolios.start_engine`` (the portfolio bootstrap) so the portfolio-engine tables
     resolve alongside the account/asset tables. Every listed table must already exist: this example
-    prepares only the Binance project tables and treats ms-markets tables as prerequisites.
+    never migrates; it verifies the Binance project tables and treats ms-markets tables as
+    prerequisites.
     """
 
     import msm_portfolios
@@ -531,23 +299,22 @@ def start_example_runtime(*, frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID)
         return msm_portfolios.start_engine(models=_runtime_models(frequency_id))
     except Exception as exc:
         raise RuntimeError(
-            "Failed to attach the markets runtime. This example only prepares Binance "
-            "project-owned tables; ms-markets account/portfolio tables are prerequisites and are "
-            "not migrated here. Run the ms-markets migration/setup path first. If you passed "
-            "--skip-setup, also ensure the Binance project tables are already migrated. "
-            f"Original error: {exc}"
+            "Failed to attach the markets runtime. The ms-markets account/portfolio tables are "
+            "owned and migrated by the ms-markets deployment and must already exist. If you "
+            "passed --skip-schema-check, also ensure the Binance project tables are migrated: "
+            f"{MIGRATION_GUIDANCE} Original error: {exc}"
         ) from exc
 
 
 def run_full_account_portfolio_workflow(
     *,
+    credentials: BinanceCredentials,
     top_n: int = DEFAULT_TOP_N,
     quote_asset: str = DEFAULT_QUOTE_ASSET,
     frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID,
     account_name: str | None = None,
     is_paper: bool = False,
-    setup: bool = True,
-    revision_message: str | None = None,
+    verify_schema: bool = True,
 ) -> dict[str, Any]:
     """Run the full account → portfolio → target-position workflow and return its key outputs."""
 
@@ -558,10 +325,10 @@ def run_full_account_portfolio_workflow(
     _print_kv("quote asset", quote_asset)
     _print_kv("portfolio frequency", frequency_id)
 
-    # ── Step 0a (default; skip with --skip-setup): make + apply the project-table migration ───────
-    # MUST run before the runtime attach below — the attach fails if these tables aren't registered.
-    if setup:
-        setup_example_schema(frequency_id=frequency_id, revision_message=revision_message)
+    # ── Step 0a (default; skip with --skip-schema-check): verify the project tables ──────────────
+    # The attach below fails if these tables aren't registered; this names the missing ones first.
+    if verify_schema:
+        verify_example_schema(frequency_id=frequency_id)
 
     # ── Step 0b: attach ONE comprehensive markets runtime for the whole workflow ─────────────────
     # Like the ms-markets full example, attach every table the four steps touch up front (the runtime
@@ -571,22 +338,20 @@ def run_full_account_portfolio_workflow(
     _print_kv("runtime attached", "yes")
     _print_kv("meta tables attached", len(runtime.meta_tables))
 
-    if setup:
-        # Dynamic interpolation depends on the canonical source bars MetaTable UID, which exists only
-        # after the runtime has attached the migrated bars storage class.
-        _prepare_interpolated_prices_schema(
-            frequency_id=frequency_id,
-            revision_message=revision_message,
-        )
+    if verify_schema:
+        # Dynamic interpolation depends on the canonical source bars MetaTable UID, which resolves
+        # only after the runtime has attached the migrated bars storage class.
+        _verify_interpolated_prices_schema(frequency_id=frequency_id)
 
     # ── Step 1: snapshot the spot account ────────────────────────────────────────────────────────
-    # Omitting api_key makes register_binance_account read BINANCE_API_KEY from the platform Secret
-    # store. The signing secret is resolved + used inside the service and is never returned, printed,
-    # or stored. We only ever surface the key's fingerprint-derived account identity.
+    # The credentials are validated against Binance and stored encrypted in the account's detail
+    # row (ADR 0021). They are never returned or printed; only the key's fingerprint-derived account
+    # identity is surfaced.
     _print_section("Step 1 — Snapshot the Binance spot account")
-    print("   Reading spot balances using the BINANCE_API_KEY platform secret ...")
+    print(f"   Reading spot balances with {credentials} ...")
     registration = register_binance_account(
         account_family=BINANCE_SPOT_ACCOUNT_FAMILY,
+        credentials=credentials,
         account_name=account_name or "Binance Spot — full workflow example",
         is_paper=is_paper,
     )
@@ -754,6 +519,16 @@ def main() -> None:
         ),
     )
     parser.add_argument(
+        "--api-key",
+        required=True,
+        help="Binance API key of the spot account to snapshot; the secret is prompted for.",
+    )
+    parser.add_argument(
+        "--api-secret-stdin",
+        action="store_true",
+        help="Read the Binance API secret from standard input instead of prompting.",
+    )
+    parser.add_argument(
         "--top-n",
         type=int,
         default=DEFAULT_TOP_N,
@@ -783,30 +558,32 @@ def main() -> None:
         help="Mark the registered Account row as a paper account.",
     )
     parser.add_argument(
-        "--skip-setup",
+        "--skip-schema-check",
         action="store_true",
         help=(
-            "Skip the project-table migration step. By default the example makes + applies the scoped "
-            "revision for its project tables, then verifies catalog registration. Pass this only when "
-            "you know the project tables are already migrated. ms-markets account/portfolio tables are "
-            "prerequisites and are not migrated by this example."
+            "Skip verifying that the project tables and the interpolated-prices storage are "
+            "registered. The example never migrates: local development runs `metatables --local "
+            "migrations upgrade --provider src.migrations:migration`, and hosted environments are "
+            "migrated by the deployment workflow's migration Job."
         ),
-    )
-    parser.add_argument(
-        "--revision-message",
-        default=None,
-        help="Optional Alembic message for the --setup revision (defaults to a descriptive name).",
     )
     args = parser.parse_args()
 
+    if args.api_secret_stdin:
+        api_secret = sys.stdin.readline().rstrip("\r\n")
+    else:
+        import getpass
+
+        api_secret = getpass.getpass("Binance API secret: ")
+
     run_full_account_portfolio_workflow(
+        credentials=BinanceCredentials(api_key=args.api_key, api_secret=api_secret),
         top_n=args.top_n,
         quote_asset=args.quote_asset,
         frequency_id=args.frequency_id,
         account_name=args.account_name,
         is_paper=args.paper,
-        setup=not args.skip_setup,
-        revision_message=args.revision_message,
+        verify_schema=not args.skip_schema_check,
     )
 
 

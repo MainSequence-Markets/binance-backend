@@ -1,117 +1,33 @@
 # AGENTS.md
 
-You are a dual-mandate agent. Follow the project-specific instructions in this file and the
-relevant skills, while also keeping in mind that application surfaces, data, and implementation
-operate within the Main Sequence platform and must follow Main Sequence platform instructions.
-
 ## Project-Specific Instructions
 
-[ HERE SHOULD BE THE PROJECT-SPECIFIC ACTIONS, RULES, CONTEXT, AND LOCAL NOTES. DO NOT REMOVE
-THIS LINE UNLESS YOU REPLACE IT WITH REAL PROJECT-SPECIFIC CONTENT. ]
+The capability API authenticates callers only through the Main Sequence SDK request identity:
+`create_app()` in `api/app/main.py` calls `mainsequence.server.fastapi.install_request_identity`
+once, after every router is mounted, and the platform's FastAPI launcher refuses to serve an app
+without it. Routes get the caller only from `request_user_uid()` in `api/app/identity.py`, which
+calls `mainsequence.client.User.get_logged_user()`. Never read the caller from identity headers,
+`request.state` or the process's own SDK user, and never add a local, synthetic or header fallback.
+Every route needs a caller except the routes the workflow declares in `public_ingress` (none). The
+vendored SDK `api_surfaces` skill describes the same contract. These guarantees cover HTTP: review
+the SDK's WebSocket identity contract before adding a WebSocket route. See ADR 0019 and
+`docs/api.md#authentication`.
 
-Do not remove the `<!-- mainsequence-agent-scaffold:start schema=1 source=agent_scaffold -->`
-or `<!-- mainsequence-agent-scaffold:end -->` markers. `mainsequence code-repository update AGENTS.md`
-uses them to update only the Main Sequence section below.
+Every workload in `.mainsequence/workflows/binance-connectors-api.yaml` declares
+`access.branches: [{repository: MetaTables, level: view}]`, and the API declares `edit` on exactly
+the Jobs it starts runs of. The tables belong to one platform Team per Environment, with Writer on
+the `binance-connectors` and `mainsequence.markets` namespaces and the workload Users of those
+resources as members. An Organization admin sets the Team up in the platform and MetaTables
+Security; never grant a table directly to a workload User, and never run the migration Job as an
+admin to get around a refusal. See ADR 0020 and `docs/operations/index.md#workload-access-and-the-owning-team`.
 
+Binance account credentials are the `api_key` and `api_secret` columns of
+`binance_connectors__acct_spot` and `__acct_usdm`, declared
+`metatables.EncryptedString(secret="BINANCE_CONNECTORS_DATA_KEY")`. Write them only through the
+model (`src/account/services.py`), read them only with `load_account_credentials`, and never add a
+plaintext, environment-variable or shared-Secret fallback, a Secret-name request field, or a log or
+response that carries a value. The keyring Secret is created by a person with `metatables encryption
+new-keyring` and granted with `access.secrets` in the workflow file; never store a credential in a
+platform Secret or in `Account.metadata_json`. See ADR 0021.
 
-<!-- mainsequence-agent-scaffold:start schema=1 source=agent_scaffold -->
-## Main Sequence Instructions
-
-Use this managed section to select the correct Main Sequence skill. Detailed
-procedures belong in those skills and their referenced documentation.
-
-## Authority
-
-- Repository-specific instructions above this block define local intent and
-  repository conventions.
-- The installed SDK code, CLI help, SDK-owned skills, and version-matched SDK
-  documentation define client behavior.
-- Installed platform-owned skills and backend-advertised schemas, templates,
-  and capabilities define the current platform contract.
-- The public documentation site is supplemental when its SDK version differs
-  from the installed package:
-  `https://mainsequence-sdk.github.io/mainsequence-sdk/`
-- If the installed client and platform contract disagree, do not guess or
-  update automatically. Use the bug-auditor skill to record the evidence and
-  identify the owning side.
-
-## Updates Are Explicit
-
-Do not run any of these commands unless the user explicitly requests that
-specific update:
-
-- `mainsequence code-repository update-sdk --path .`
-- `mainsequence code-repository update-agent-skills --path .`
-- `mainsequence code-repository update-platform-skills --path .`
-- `mainsequence code-repository update AGENTS.md --path .`
-- `uv run ms-tau skills sync --path .`
-
-A missing or mismatched `.agents/skills/mainsequence/PINNED_FROM.txt` is state
-to report, not permission to mutate the repository. The same rule applies to
-`.agents/skills/ms_tau_sdk/PINNED_FROM.txt`. When a Main Sequence update is
-requested, use the `code_repository_maintenance` skill. The `mainsequence` CLI
-never owns or updates the `ms_tau_sdk` namespace.
-
-The SDK owns all of `.agents/skills/mainsequence/`. Its skill copy is local,
-requires no sign-in, and deletes everything absent from the installed SDK
-bundle. Platform skills are installed separately under
-`.agents/skills/mainsequence_platform/` by the authenticated platform update.
-
-## Route By Task
-
-- Product architecture, platform ontology, and CodeRepository Blueprint work:
-  use the matching platform-owned design skill declared by the installed
-  platform catalog. Do not assume its filesystem path.
-- CodeRepository context, local SDK execution, repository structure, and
-  implementation routing:
-  `.agents/skills/mainsequence/sdk_code_repository_execution/SKILL.md`
-- Local environment repair, authentication, explicitly requested updates, and
-  canonical CodeRepository sync:
-  `.agents/skills/mainsequence/maintenance/code_repository_maintenance/SKILL.md`
-- Blocker analysis, failure classification, and SDK/platform contract mismatches:
-  `.agents/skills/mainsequence/maintenance/bug_auditor/SKILL.md`
-- MetaTable modeling, queries, external registration, table updates, Alembic
-  schema changes, and data discovery: use the skills the `metatables` package
-  installs under `.agents/skills/metatables/` and its documentation.
-- Code that still imports `mainsequence.meta_tables` or
-  `mainsequence.client.metatables`, or calls the retired `mainsequence` table
-  and migration commands:
-  `.agents/skills/mainsequence/maintenance/metatables_transition/SKILL.md`
-- FastAPI APIs serving the Command Center frontend:
-  `.agents/skills/mainsequence/application_surfaces/api_surfaces/SKILL.md`
-- Jobs, schedules, images, resources, releases, and Artifacts:
-  `.agents/skills/mainsequence/platform_operations/orchestration_and_releases/SKILL.md`
-- RBAC, sharing, constants, secrets, and access verification:
-  `.agents/skills/mainsequence/platform_operations/access_control_and_sharing/SKILL.md`
-- A2A session discovery, messages, files, and SDK response handling:
-  `.agents/skills/mainsequence/a2a_sdk_execution/SKILL.md`
-- Turning a CodeRepository into a platform coding agent or selecting other
-  platform-owned capabilities: use the matching skill declared by the installed
-  platform catalog. Do not hardcode a platform-owned skill path.
-- Implementing or debugging a TAU-based Harness Agent: after the platform skill
-  establishes the platform contract, use the version-matched skills under
-  `.agents/skills/ms_tau_sdk/`. If they are absent and the user requested the
-  update, run `uv run ms-tau skills sync --path .`; do not reconstruct those
-  SDK instructions from platform documentation.
-
-## Core Working Rules
-
-- Read the relevant skill before acting on a Main Sequence domain.
-- Use the current Git checkout as repository, branch, and commit identity. Do
-  not ask users to inject CodeRepositoryBranch or Environment identity.
-- Use the `mainsequence` CLI as the default platform control surface. Prefer
-  `--json` when output will be parsed or used as evidence.
-- Use the owning domain package before designing against an unfamiliar domain contract.
-- Keep reusable business logic under `src/` and keep API, job, and other
-  integration layers thin.
-- Verify only the platform objects relevant to the requested outcome.
-- Separate verified facts from assumptions and report blockers with the exact
-  failing operation.
-
-## Completion
-
-Before implementation, identify the requested end state and the evidence that
-will prove it. Do not claim completion until the relevant code or documentation
-checks pass and any required platform state has been verified. If live
-verification is unavailable, state what remains unverified.
-<!-- mainsequence-agent-scaffold:end -->
+Main Sequence SDK guidance: `.agents/skills/mainsequence/`.

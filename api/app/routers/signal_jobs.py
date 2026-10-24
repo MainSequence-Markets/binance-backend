@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Body, Query
 
 from ..errors import api_http_error, not_found
-from ..portfolio_schemas import JobSettingsRequest, SignalJobCreateRequest, SignalJobUpdateRequest
+from ..portfolio_schemas import SignalJobCreateRequest, SignalJobUpdateRequest
 from ..schemas import ResourceCollection, ResourceDiscoveryResponse
 from ..services.common import resource_discovery, validate_ordering, validate_page_window
 from ..services.portfolio_resources import (
@@ -123,19 +123,17 @@ def signal_job_pause(configuration_uid: str):
 
 
 @router.post("/{configuration_uid}/actions/resume", response_model=dict[str, Any])
-def signal_job_resume(configuration_uid: str, job: JobSettingsRequest | None = Body(default=None)):
+def signal_job_resume(configuration_uid: str):
     try:
-        return signal_action(configuration_uid, "resume", job)
+        return signal_action(configuration_uid, "resume")
     except Exception as exc:
         raise api_http_error(exc) from exc
 
 
 @router.post("/{configuration_uid}/actions/reconcile", response_model=dict[str, Any])
-def signal_job_reconcile(
-    configuration_uid: str, job: JobSettingsRequest | None = Body(default=None)
-):
+def signal_job_reconcile(configuration_uid: str):
     try:
-        return signal_action(configuration_uid, "reconcile", job)
+        return signal_action(configuration_uid, "reconcile")
     except Exception as exc:
         raise api_http_error(exc) from exc
 

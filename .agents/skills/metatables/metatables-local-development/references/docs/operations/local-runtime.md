@@ -35,16 +35,18 @@ credentials already set in the environment. The launch prints which one it used
 (`credentials: saved session` or `credentials: exported tokens`).
 
 In another terminal, use `metatables --local runtime status`. Python applications
-call `metatables.configure_local_client()` before client operations. The private
-`.local/development-client.json` binds the project, token and live launcher process;
-`init` adds `.local/` to `.gitignore`. Stop the launcher with Ctrl-C to stop its
-owned services and remove its connection file. A second launcher for the same
-project fails without replacing that connection.
+call `metatables.configure_local_client()` before client operations. The laptop
+runs one local API, like its one local runtime: the launcher publishes its address,
+private token and live process in `server.json` in the local storage directory, and
+every checkout connects through it. `metatables serve --local` in another project
+prints `MetaTables API already running: http://127.0.0.1:18473` and exits; it never
+starts a second API. Stop the launcher with Ctrl-C to stop its owned services and
+remove its connection file. `init` adds `.local/` to `.gitignore`.
 
 The launcher validates a private loopback listener and uses the ordinary SDK login
 for user identity and independent Git discovery. Browser writes require the configured
-exact loopback origin. Native clients use the private token and their Git descriptor.
-A client from another branch or checkout is rejected. The SDK provides developer identity. Local DataSource credentials use the API
+exact loopback origin. Native clients from any checkout or branch use the private
+token; commits and branch changes never require an API restart. The SDK provides developer identity. Local DataSource credentials use the API
 CredentialStore without a hosted Secret requirement.
 
 ## Initialize explicitly
@@ -52,8 +54,8 @@ CredentialStore without a hosted Secret requirement.
 Open **Settings**, review the prefilled **SQLite file**, and click **Check DataSource**.
 For a new workspace, click **Run MetaTables migrations**. The API creates the system
 schema and then records this same file as its runtime DataSource. An existing compatible
-file can instead be selected with **Use this DataSource**. Both modes follow
-[the same bootstrap lifecycle](catalog-migrations.md).
+file can instead be selected with **Use this DataSource**. See
+[the bootstrap lifecycle](catalog-migrations.md).
 
 Local launch does **not** run Alembic. Before initialization, Settings and Admin
 Data Sources are available. Data Sources shows the configured SQLite file and its
@@ -65,44 +67,51 @@ Apply application providers through the client with
 `metatables --local migrations upgrade --provider ledger.migrations:migration`. See the
 [write/read example](../examples/local_app/README.md).
 
-## Switch modes in one Admin site
+## Local only
 
-Register a hosted connection under **MetaTables → Data Sources**, then choose Hosted under
-**Settings → Runtime mode** and select the registered DataSource. **Switch to Hosted**
-stops the old worker before starting the selected mode; it never copies data. A fresh
-Hosted runtime can start without a database, so Settings remains available.
-Failed worker startup restores the previous worker. Mode selection is recorded in
-`.local/runtime-selection.json`; successful DataSource selection is recorded separately
-in `.local/runtime-data-sources.json` using public settings and Secret references only.
+The local API always runs Local; it has no switch to a hosted runtime. Its Admin lists
+the workspace catalog's DataSources and keeps their passwords in the local
+CredentialStore. Hosted data and its DataSources, whose passwords are managed Main
+Sequence Secrets, are reached through the deployed API and Admin, or from a client
+that omits `--local` and `configure_local_client()`. Neither runtime copies the
+other's registrations, credentials or data. The Local SQLite selection is recorded
+under `local` in `.local/runtime-data-sources.json`.
 
-The API refuses switching or source reconfiguration while other requests, open
-migration connections, reserved migrations, unfinished updates or unresolved physical
-operations exist. Stale runtime-instance headers are rejected after a transition.
-Migration connections use the selected runtime credentials and hold supervised
-runtime switching until the client releases them.
+The API refuses source reconfiguration while other requests, open migration
+connections, reserved migrations, unfinished updates or unresolved physical
+operations exist. Stale runtime-instance headers are rejected after the runtime
+binding changes. Migration connections use the runtime credentials and hold
+reconfiguration until the client releases them.
 
-`metatables serve --local` starts with Local selected and uses the shared supervisor.
-Shared hosted deployments disable local mode. Switching affects the whole API instance.
+Shared hosted deployments disable local mode.
 
 ## Workspace storage
 
 The default file is:
 
 ```text
-~/.local/share/metatables/<workspace-uid>/metatables.sqlite
+~/.local/share/metatables/metatables.sqlite
 ```
 
-`METATABLES_LOCAL_STORAGE_DIR` changes the root before workspace selection. Settings
-can configure an absolute SQLite file. The default workspace identity uses the
-checkout and repository, excluding Git branch, ref and commit. The selected file is
-stored under the single `local` entry in `.local/runtime-data-sources.json`. Branch
-changes and restarts reuse it, its credentials and its DataSource UID. Git context
-still describes the running code; changing that context requires restarting the API.
+The local runtime is one per laptop: every checkout, repository and branch uses the
+same file. `METATABLES_LOCAL_STORAGE_DIR` changes its directory. Settings can
+configure another absolute SQLite file. A new file's identity derives from its
+location; an existing file keeps the identity recorded in its scope marker, so a file
+moved together with its marker keeps its DataSource UID and run logs. The selected
+file is stored under the single `local` entry in `.local/runtime-data-sources.json`.
+Branch changes and restarts reuse it, its credentials and its DataSource UID.
 
-Existing files retain their paths, storage markers and IDs. A single legacy saved
-file is adopted intact and its selection is rewritten to `local`. When multiple
-legacy files exist, choose the intended file in Settings; startup does not guess,
-merge catalogs or create an empty replacement. Old unselected files are preserved.
+Existing files retain their paths, storage markers and IDs. A checkout that saved a
+per-checkout file under an earlier release keeps using it after an upgrade; select
+the shared file in Settings to join the laptop runtime. Its tables are not copied, so
+run the application's migrations and fixtures again. A single legacy saved file is
+adopted intact and its selection is rewritten to `local`. When multiple legacy files
+exist, choose the intended file in Settings; startup does not guess, merge catalogs
+or create an empty replacement. Old unselected files are preserved.
+
+Every project opening the shared file needs a MetaTables release that includes the
+file's system migrations. An older client reports an unsupported revision; upgrade
+its `mainsequence-metatable` rather than selecting another database.
 
 The runtime source remains fixed while active. The Data Sources page displays it but
 cannot retarget, disable or delete it. Source selection belongs to Settings, where the
@@ -124,6 +133,23 @@ updates and governed SQL within its dialect. PostgreSQL-specific SQL, database r
 Timescale hypertables and policies are unavailable. Select expressions and writes must
 use the API-advertised dialect; SQL is not translated between engines.
 
+Application models keep their hosted column types. A PostgreSQL `JSONB` column is
+created and decoded as JSON. `Numeric` columns are SQLite numbers, exact to about 15
+significant digits; reads return `Decimal`, and the client's frames carry them as
+float64 on every engine. Unsigned 64-bit integers and arrays have no SQLite type:
+registration rejects them with `unsupported_sqlite_type`, naming the table and
+column.
+
+Application revisions written for PostgreSQL run unchanged. SQLite cannot alter
+columns or constraints in place, so the migration environment runs `alter_column`,
+`add_column`, `drop_column` and constraint operations through Alembic batch mode,
+which copies the table and swaps it in. Foreign keys are not enforced while the
+revisions run; `PRAGMA foreign_key_check` runs before commit and rolls back every
+revision if a key dangles. A `postgresql_where` predicate also becomes the SQLite
+partial-index predicate. Generated revisions use batch blocks, which PostgreSQL
+applies as plain `ALTER` statements. Raw PostgreSQL SQL, such as `ctid`, `::` casts
+or `jsonb_*` functions, must branch on `op.get_bind().dialect.name`.
+
 The SQLite adapter shares the request's transaction for catalog and physical work.
 Physical savepoints preserve rollback semantics and avoid two writers competing for
 the same file. Application migration connections are blocked; see the
@@ -133,8 +159,8 @@ the same file. Application migration connections are blocked; see the
 ## Local credentials
 
 Encrypted credentials remain with their DataSource registrations in the same local
-database across branch changes and schema migrations. Bootstrap does not copy
-registration metadata from the saved candidate registry into a local catalog.
+database across branch changes and schema migrations. Bootstrap never copies
+registration metadata between catalogs.
 If an earlier version already created an orphaned credential reference, recover
 that specific credential from its original catalog or re-enter it through **Edit
 source**. Discovery and import report `credential_not_found` with recovery

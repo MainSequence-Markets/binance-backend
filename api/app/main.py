@@ -12,6 +12,9 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from mainsequence.client import RequestIdentityError, User
+from mainsequence.server.fastapi import install_request_identity
+
 from .routers.accounts import router as accounts_router
 from .routers.assets import router as assets_router
 from .routers.bar_configurations import router as bar_configurations_router
@@ -27,7 +30,30 @@ from .routers.universes import router as universes_router
 logger = logging.getLogger(__name__)
 
 
+def _discovery_cache_scope() -> str:
+    """The caller a discovery response's ETag is scoped to.
+
+    A request reaches a discovery route only with a verified caller. The request identity lets
+    only OPTIONS requests, and routes a deployment declares as public ingress, through without
+    one; those share the anonymous scope.
+    """
+
+    try:
+        return User.get_logged_user().uid
+    except RequestIdentityError:
+        return "anonymous"
+
+
 def create_app(*, attach_runtime: bool = True) -> FastAPI:
+    """Create the Binance Connectors API with the Main Sequence request identity installed.
+
+    Every route needs a verified caller unless the deployment declares it in
+    ``FASTAPI_PUBLIC_INGRESS`` (the workflow declares none): the platform-signed caller assertion
+    when hosted, a direct Bearer token checked against ``MAINSEQUENCE_ENDPOINT`` locally. Routes
+    read the caller through ``api.app.identity.request_user_uid()``. Each call returns a new
+    application with its own installation.
+    """
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         if attach_runtime:
@@ -66,9 +92,8 @@ def create_app(*, attach_runtime: bool = True) -> FastAPI:
     async def response_boundary_headers(request: Request, call_next):
         response = await call_next(request)
         if request.url.path.endswith("/discovery"):
-            user_uid = str(getattr(request.state, "user_uid", "anonymous"))
             digest = sha256(
-                f"{application.version}:{request.url.path}:{user_uid}".encode()
+                f"{application.version}:{request.url.path}:{_discovery_cache_scope()}".encode()
             ).hexdigest()
             response.headers["Cache-Control"] = "private, max-age=0, must-revalidate"
             response.headers["ETag"] = f'"{digest}"'
@@ -81,6 +106,25 @@ def create_app(*, attach_runtime: bool = True) -> FastAPI:
             response.headers["Cache-Control"] = "no-store"
         return response
 
+    application.include_router(project_state_router)
+    application.include_router(assets_router)
+    application.include_router(bar_configurations_router)
+    application.include_router(derived_universes_router)
+    application.include_router(accounts_router)
+    application.include_router(holdings_router)
+    application.include_router(operations_router)
+    application.include_router(signal_jobs_router)
+    application.include_router(portfolio_configurations_router)
+    application.include_router(universe_sources_router)
+    application.include_router(universes_router)
+
+    # Once, after every route is mounted. The SDK verifies each request's caller before the
+    # application runs, binds it for User.get_logged_user() and records the declaration that the
+    # platform's FastAPI launcher checks before it serves the app.
+    install_request_identity(application)
+
+    # Added after the request identity so that CORS stays outermost: a browser caller from an
+    # allowed origin can read a 401 or 503 the request identity answers.
     configured_cors_origins = os.getenv(
         "BINANCE_CONNECTORS_CORS_ORIGINS",
         "http://localhost:5174,http://127.0.0.1:5174",
@@ -106,18 +150,6 @@ def create_app(*, attach_runtime: bool = True) -> FastAPI:
             allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "Content-Type", "X-Resource-Release-UID"],
         )
-
-    application.include_router(project_state_router)
-    application.include_router(assets_router)
-    application.include_router(bar_configurations_router)
-    application.include_router(derived_universes_router)
-    application.include_router(accounts_router)
-    application.include_router(holdings_router)
-    application.include_router(operations_router)
-    application.include_router(signal_jobs_router)
-    application.include_router(portfolio_configurations_router)
-    application.include_router(universe_sources_router)
-    application.include_router(universes_router)
     return application
 
 
