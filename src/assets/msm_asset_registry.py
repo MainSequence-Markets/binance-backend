@@ -75,9 +75,15 @@ def _load_msm_future_api() -> Any:
 
 
 def _load_msm_index_api() -> Any:
-    from msm.api.indexes import Index
+    from msm.api.indices import Index
 
     return Index
+
+
+def _load_msm_index_type_api() -> Any:
+    from msm.api.indices import IndexType
+
+    return IndexType
 
 
 def query_msm_assets_by_unique_identifier(
@@ -447,20 +453,31 @@ def ensure_msm_indexes(
             created_indexes_by_unique_identifier={},
         )
 
+    from msm.constants import INDEX_TYPE_CRYPTO, INDEX_TYPE_CRYPTO_DEFINITION
+
     deduped_definitions = _dedupe_index_definitions(definitions)
     existing_indexes = dict(existing_indexes_by_unique_identifier or {})
-    Index = _load_msm_index_api()
+    missing_definitions = [
+        definition
+        for definition in deduped_definitions
+        if definition.unique_identifier not in existing_indexes
+    ]
     created_indexes: dict[str, Any] = {}
-    for definition in deduped_definitions:
-        if definition.unique_identifier in existing_indexes:
-            continue
-        index = Index.upsert(
-            unique_identifier=definition.unique_identifier,
-            display_name=definition.display_name,
-            provider=definition.provider,
-            metadata_json=definition.metadata_json,
-        )
-        created_indexes[index.unique_identifier] = index
+    if missing_definitions:
+        # Underlying indexes are venue-observed reference prices, not formulas. Their
+        # IndexType must exist before an Index can reference it.
+        _load_msm_index_type_api().upsert(**INDEX_TYPE_CRYPTO_DEFINITION.as_payload())
+        Index = _load_msm_index_api()
+        for definition in missing_definitions:
+            index = Index.upsert(
+                unique_identifier=definition.unique_identifier,
+                index_type=INDEX_TYPE_CRYPTO,
+                display_name=definition.display_name,
+                calculation_method="custom",
+                value_format="decimal",
+                metadata_json=definition.metadata_json,
+            )
+            created_indexes[index.unique_identifier] = index
 
     indexes = {
         definition.unique_identifier: index

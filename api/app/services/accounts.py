@@ -10,6 +10,7 @@ from src.account.binance_account_details import CREDENTIAL_COLUMNS
 from src.account.services import (
     BinanceCredentials,
     account_family_from_row,
+    detail_model_for_family,
     detail_row_has_credentials,
     is_binance_account_row,
     plan_binance_account,
@@ -41,8 +42,6 @@ def _detail_row(account_uid: str, family: str) -> dict[str, Any]:
     reads that need the credentials decrypt them inside ``src.account.services`` and never hand
     them to a response.
     """
-
-    from src.account.services import _detail_model
 
     row = _first_row(get_model_by_uid(_context(), model=detail_model_for_family(family), uid=account_uid))
     if row is None:

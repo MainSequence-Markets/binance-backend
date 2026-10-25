@@ -199,6 +199,7 @@ class BinanceFuturesMsmTests(unittest.TestCase):
         asset_type_api = SimpleNamespace(upsert=Mock())
         asset_api = SimpleNamespace(upsert=Mock(return_value=currency))
         index_api = SimpleNamespace(upsert=Mock(return_value=index))
+        index_type_api = SimpleNamespace(upsert=Mock())
         future_api = SimpleNamespace(upsert=Mock(return_value=future))
         resolution = BinanceFuturesRegistrationResolution(
             missing_currency_unique_identifiers=["USDT__BINANCE"],
@@ -234,6 +235,10 @@ class BinanceFuturesMsmTests(unittest.TestCase):
                 return_value=index_api,
             ),
             patch(
+                "src.assets.msm_asset_registry._load_msm_index_type_api",
+                return_value=index_type_api,
+            ),
+            patch(
                 "src.assets.binance_asset_characteristics.write_binance_futures_asset_characteristics"
             ) as sidecar_mock,
         ):
@@ -252,7 +257,23 @@ class BinanceFuturesMsmTests(unittest.TestCase):
             unique_identifier="USDT__BINANCE",
             asset_type="currency",
         )
-        index_api.upsert.assert_called_once()
+        index_type_api.upsert.assert_called_once_with(
+            index_type="crypto",
+            display_name="Crypto",
+            description="Crypto venue reference indexes used as derivative underlyings.",
+        )
+        index_api.upsert.assert_called_once_with(
+            unique_identifier="BTC/USDT__BINANCE_INDEX",
+            index_type="crypto",
+            display_name="Binance BTC/USDT Index",
+            calculation_method="custom",
+            value_format="decimal",
+            metadata_json={
+                "pair": "BTCUSDT",
+                "base_asset_symbol": "BTC",
+                "quote_asset_symbol": "USDT",
+            },
+        )
         future_api.upsert.assert_called_once()
         future_payload = future_api.upsert.call_args.args[0]
         self.assertEqual(future_payload["unique_identifier"], "BTC/USDT__BINANCE_FUTURES")

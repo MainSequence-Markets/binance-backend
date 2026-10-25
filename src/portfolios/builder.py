@@ -567,6 +567,8 @@ def build_market_cap_portfolio(
         unique_identifier=build_published_index_unique_identifier(asset_category_unique_identifier),
         index_type=PORTFOLIO_INDEX_TYPE,
         display_name=f"Market-cap index — {asset_category_unique_identifier}",
+        calculation_method="custom",
+        value_format="decimal",
     )
     portfolio_unique_identifier = build_portfolio_unique_identifier(
         asset_category_unique_identifier
