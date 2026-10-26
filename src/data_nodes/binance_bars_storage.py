@@ -40,7 +40,7 @@ def _time_index_column() -> Mapped[dt.datetime]:
 def _asset_identifier_column() -> Mapped[str]:
     """ms-markets ``asset_identifier`` dimension column (holds the asset ``unique_identifier`` value).
 
-    Matches the platform ``AssetIndexedDataNode`` contract (``asset_identity_dimension`` ==
+    Matches the platform ``AssetIndexedUpdater`` contract (``asset_identity_dimension`` ==
     ``ASSET_IDENTIFIER_DIMENSION``) so these bar tables are read like every other ms-markets
     asset-indexed time series. The value is still the asset ``unique_identifier``, kept as a plain
     (auto-named) ``sqlalchemy.ForeignKey`` to ``AssetTable.unique_identifier``.

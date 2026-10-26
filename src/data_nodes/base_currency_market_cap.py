@@ -7,8 +7,8 @@ import math
 import uuid
 
 import pandas as pd
-from msm.data_nodes.assets import AssetTimestampedDataNode
 from msm.settings import ASSET_IDENTIFIER_DIMENSION
+from msm.time_index.assets import AssetTimestampedUpdater
 from pydantic import Field
 
 from metatables import BaseConfiguration
@@ -21,7 +21,7 @@ class BaseCurrencyMarketCapConfig(BaseConfiguration):
     universe_uid: uuid.UUID = Field(description="Registered AssetUniverse UID to resolve and update.")
 
 
-class CoinLoreBaseCurrencyMarketCap(AssetTimestampedDataNode):
+class CoinLoreBaseCurrencyMarketCap(AssetTimestampedUpdater):
     """Publish one CoinLore plan to the provider-neutral market-cap storage."""
 
     def __init__(

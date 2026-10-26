@@ -12,11 +12,11 @@ from collections.abc import Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 
 import pandas as pd
-from msm.data_nodes import (
-    AssetIndexedDataNode,
-    AssetIndexedDataNodeConfiguration,
+from msm.time_index import (
+    AssetIndexedUpdater,
+    AssetIndexedUpdaterConfiguration,
 )
-from msm.data_nodes.assets import MarketAssetScopeItem
+from msm.time_index.assets import MarketAssetScopeItem
 from pydantic import Field, field_validator
 
 from ..assets.binance_asset_characteristics import (
@@ -87,7 +87,7 @@ def _coerce_uuid(value: uuid.UUID | str) -> uuid.UUID:
     return uuid.UUID(str(value))
 
 
-class BinanceBarsBaseConfig(AssetIndexedDataNodeConfiguration):
+class BinanceBarsBaseConfig(AssetIndexedUpdaterConfiguration):
     asset_category_unique_identifier: str | None = Field(
         default=None,
         description="Optional AssetCategory unique_identifier used to resolve the updater universe.",
@@ -153,7 +153,7 @@ class BinanceTradeImbalanceBarsConfig(BinanceBarsBaseConfig):
     )
 
 
-class BaseBinanceBarsNode(AssetIndexedDataNode):
+class BaseBinanceBarsNode(AssetIndexedUpdater):
     OFFSET_START = dt.datetime(2018, 1, 1, tzinfo=UTC)
     BATCH_UPDATE_DAYS = 30
     LAST_AVAILABLE_DAYS = LAST_AVAILABLE_DAYS

@@ -12,11 +12,11 @@ from typing import Any
 from urllib.parse import urlencode
 
 import pandas as pd
-from msm.data_nodes.assets import (
-    AssetIndexedDataNodeConfiguration,
-    AssetTimestampedDataNode,
-)
 from msm.settings import ASSET_IDENTIFIER_DIMENSION
+from msm.time_index.assets import (
+    AssetIndexedUpdaterConfiguration,
+    AssetTimestampedUpdater,
+)
 from pydantic import field_validator
 
 from src.http_utils import fetch_json
@@ -41,7 +41,7 @@ def _utc_timestamp(value: dt.datetime) -> pd.Timestamp:
     return timestamp.tz_convert("UTC")
 
 
-class BinancePerpetualFundingRateConfig(AssetIndexedDataNodeConfiguration):
+class BinancePerpetualFundingRateConfig(AssetIndexedUpdaterConfiguration):
     """Explicit registered USD-M perpetual scope for one shared funding table."""
 
     @field_validator("asset_list", mode="before")
@@ -224,7 +224,7 @@ def fetch_binance_usdm_funding_history(
     return result
 
 
-class BinancePerpetualFundingRateDataNode(AssetTimestampedDataNode):
+class BinancePerpetualFundingRateDataNode(AssetTimestampedUpdater):
     """Publish Binance USD-M settled funding events to the shared storage table."""
 
     OFFSET_START = FUNDING_OFFSET_START
