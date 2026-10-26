@@ -92,8 +92,12 @@ configuration's `portfolio_uid`, and deleting a Derived Universe deletes its map
 
 The repository pins what the Environment runs. The upgrade run's read-only check on 2026-10-11
 found MetaTables at 0.1.34 and MainSequence Markets at `ms-markets` 2.2.10 in Production and
-development. The lock pins `mainsequence-metatable` 0.1.55 and exactly `ms-markets` 2.2.10, with
-`mainsequence` 9.0.32 ([ADR 0020](../adr/0020-workload-access-and-table-owning-team.md), [ADR 0021](../adr/0021-application-encrypted-account-credentials.md)).
+development. `pyproject.toml` now requires exactly `ms-markets` 3.0.0 (the Markets API client and
+the portfolio contract instances, ms-markets ADR 0047) and `mainsequence-metatable` 0.1.57 or later,
+with `mainsequence` 9.0.32; `uv.lock` and `requirements.txt` still resolve 2.2.10 and are
+regenerated once 3.0.0 is on PyPI. Push it only after that Environment's Markets deployment runs
+3.0.0 with its revisions 0021 and 0022 applied
+([ADR 0020](../adr/0020-workload-access-and-table-owning-team.md), [ADR 0021](../adr/0021-application-encrypted-account-credentials.md)).
 An API older than 0.1.19 still reports the runtime-switch fields that 0.1.19 removed. The client
 rejects its runtime context, so the migration Job fails before it migrates anything and the API does
 not roll out ([ADR 0016](../adr/0016-deployment-migration-job.md#consequences)).
