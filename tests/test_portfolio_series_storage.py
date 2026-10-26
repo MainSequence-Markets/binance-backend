@@ -1,10 +1,10 @@
 """The connector's portfolio time series live in its own namespace (ms-markets ADR 0047).
 
 Six contract instances (values, weights, signal weights, rebalance state, calendar events, event
-ledger) and the InterpolatedPrices table belong to ``binance-connectors``; each configuration's
-``series_storage`` says whether its history has moved there; the move copies rows, flips the
-configuration and only then registers the Markets catalog row and binds its signals. A rollback
-copies the new rows back, removes the catalog row and flips the configuration back.
+ledger) and the InterpolatedPrices table belong to ``binance-connectors``, and every run writes
+and reads them; there is no switch to the core tables. The one-off move copies earlier history
+from the core tables, binds its signals and registers the Markets catalog rows; a rollback copies
+the new rows back and removes those records.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ INSTANCE_TABLES = {
 }
 
 
-def _signal_configuration(storage: str, *, derived: bool = False) -> SimpleNamespace:
+def _signal_configuration(*, derived: bool = False) -> SimpleNamespace:
     return SimpleNamespace(
         uid=uuid.UUID(int=1),
         name="Top 10",
@@ -36,11 +36,10 @@ def _signal_configuration(storage: str, *, derived: bool = False) -> SimpleNames
         derived_universe_uid=uuid.UUID(int=3) if derived else None,
         weighting_method="market_cap",
         maximum_forward_fill_seconds=172_800,
-        series_storage=storage,
     )
 
 
-def _portfolio_configuration(storage: str, *, exposure_type: str = "spot_currency") -> SimpleNamespace:
+def _portfolio_configuration(*, exposure_type: str = "spot_currency") -> SimpleNamespace:
     return SimpleNamespace(
         uid=uuid.UUID(int=10),
         name="Top 10 portfolio",
@@ -48,7 +47,6 @@ def _portfolio_configuration(storage: str, *, exposure_type: str = "spot_currenc
         valuation_quote_asset_uid=uuid.UUID(int=4),
         exposure_type=exposure_type,
         portfolio_uid=uuid.UUID(int=11),
-        series_storage=storage,
     )
 
 
@@ -77,11 +75,7 @@ def test_instances_live_in_the_connector_namespace_and_its_migration_provider() 
     assert resolve_scope(["portfolio-series"]) == instances
 
 
-def test_revision_0019_creates_every_instance_and_the_series_storage_column() -> None:
-    from src.portfolios.configurations import (
-        BinanceMarketCapPortfolioConfigurationTable,
-        BinanceMarketCapSignalConfigurationTable,
-    )
+def test_revision_0019_creates_every_instance_and_nothing_else() -> None:
     from src.portfolios.series_storage import provider_series_models
 
     revision = importlib.import_module(
@@ -94,11 +88,8 @@ def test_revision_0019_creates_every_instance_and_the_series_storage_column() ->
         for index in model.__table__.indexes:
             assert index.name in source
         assert model.__metatable_identifier__ in source
-    assert revision.CONFIGURATION_TABLES == (
-        BinanceMarketCapSignalConfigurationTable.__table__.name,
-        BinanceMarketCapPortfolioConfigurationTable.__table__.name,
-    )
-    assert 'server_default="markets"' in source
+    # No configuration column records where a configuration's series live.
+    assert "add_column" not in inspect.getsource(revision)
 
 
 def test_revision_0020_moves_the_0005_interpolated_prices_table_to_the_connector() -> None:
@@ -139,10 +130,10 @@ def test_every_signal_writes_the_instance_with_the_core_identity(unbound_output_
     )
 
     instance = provider_signal_weights_storage()
-    signal = build_universe_market_cap_signal(_signal_configuration("ignored"))
-    derived = build_universe_market_cap_signal(_signal_configuration("ignored", derived=True))
+    signal = build_universe_market_cap_signal(_signal_configuration())
+    derived = build_universe_market_cap_signal(_signal_configuration(derived=True))
     exposure = build_portfolio_exposure_signal(
-        _portfolio_configuration("ignored", exposure_type="usdm_perpetual"),
+        _portfolio_configuration(exposure_type="usdm_perpetual"),
         source_signal_uid="source-signal",
         maximum_forward_fill_seconds=3_600,
     )
@@ -204,32 +195,20 @@ def test_interpolation_always_uses_the_connector_table(monkeypatch) -> None:
     assert (storage, meta_table.uid) == (provider, provider.__table__.name)
 
 
-def test_new_configurations_start_on_the_connector_instances(monkeypatch) -> None:
+def test_configurations_record_no_series_placement() -> None:
     from src.portfolios import configurations
 
-    created: list[dict[str, Any]] = []
-    monkeypatch.setattr(configurations, "_start_runtime", lambda: None)
-    monkeypatch.setattr(
-        configurations, "validate_signal_references", lambda **kwargs: None
-    )
-    monkeypatch.setattr(
+    for model in (
+        configurations.BinanceMarketCapSignalConfigurationTable,
+        configurations.BinanceMarketCapPortfolioConfigurationTable,
+    ):
+        assert not any("storage" in column.name for column in model.__table__.columns)
+    for row_type in (
         configurations.BinanceMarketCapSignalConfiguration,
-        "filter",
-        classmethod(lambda cls, **kwargs: []),
-    )
-    monkeypatch.setattr(configurations, "ensure_signal_metadata", lambda row: "signal-uid")
-    monkeypatch.setattr(
-        configurations,
-        "_create_row",
-        lambda model, values, row_type: created.append(values) or SimpleNamespace(**values),
-    )
-
-    configurations.create_signal_configuration(name="Top 10", universe_uid=uuid.UUID(int=2))
-
-    assert created[0]["series_storage"] == "provider"
-    column = configurations.BinanceMarketCapSignalConfigurationTable.__table__.c.series_storage
-    # Rows written before revision 0019, and by the release still serving, are core.
-    assert column.server_default.arg == "markets"
+        configurations.BinanceMarketCapPortfolioConfiguration,
+    ):
+        assert not any("storage" in name for name in row_type.model_fields)
+    assert not hasattr(configurations, "set_series_storage")
 
 
 def test_a_refused_catalog_registration_is_reported_not_raised(monkeypatch) -> None:
@@ -240,8 +219,8 @@ def test_a_refused_catalog_registration_is_reported_not_raised(monkeypatch) -> N
 
     monkeypatch.setattr(series_storage, "register_portfolio_series", refuse)
     resolved = SimpleNamespace(
-        configuration=_portfolio_configuration("provider"),
-        signal_configuration=_signal_configuration("provider"),
+        configuration=_portfolio_configuration(),
+        signal_configuration=_signal_configuration(),
         signal_uid="signal-uid",
     )
 
@@ -460,7 +439,7 @@ def test_moving_a_signal_copies_then_binds_it(monkeypatch) -> None:
     from src.portfolios import series_cutover
 
     calls = _shared_moves(monkeypatch)
-    move = series_cutover.signal_series_move(_signal_configuration("any"))
+    move = series_cutover.signal_series_move(_signal_configuration())
 
     dry = _run([move], dry_run=True)
     assert [result.status for result in dry.results] == ["planned"]
@@ -489,11 +468,11 @@ def test_moving_a_usdm_portfolio_copies_its_ledger_and_exposure_signal(monkeypat
     from src.portfolios.execution import portfolio_unique_identifier
 
     calls = _shared_moves(monkeypatch)
-    configuration = _portfolio_configuration("any", exposure_type="usdm_perpetual")
+    configuration = _portfolio_configuration(exposure_type="usdm_perpetual")
     identifier = portfolio_unique_identifier(configuration.uid)
 
     report = _run(
-        [series_cutover.portfolio_series_move(configuration, _signal_configuration("any"))]
+        [series_cutover.portfolio_series_move(configuration, _signal_configuration())]
     )
 
     assert [result.status for result in report.results] == ["moved"]
@@ -548,7 +527,7 @@ def test_moving_a_spot_portfolio_leaves_its_signal_to_the_signal_move(monkeypatc
     report = _run(
         [
             series_cutover.portfolio_series_move(
-                _portfolio_configuration("any"), _signal_configuration("any")
+                _portfolio_configuration(), _signal_configuration()
             )
         ]
     )
@@ -571,7 +550,7 @@ def test_an_incomplete_copy_changes_nothing_in_markets(monkeypatch) -> None:
     report = _run(
         [
             series_cutover.portfolio_series_move(
-                _portfolio_configuration("any"), _signal_configuration("any")
+                _portfolio_configuration(), _signal_configuration()
             )
         ]
     )
@@ -588,8 +567,8 @@ def test_a_signal_without_metadata_fails_the_move(monkeypatch) -> None:
     report = _run(
         [
             series_cutover.portfolio_series_move(
-                _portfolio_configuration("any", exposure_type="usdm_perpetual"),
-                _signal_configuration("any"),
+                _portfolio_configuration(exposure_type="usdm_perpetual"),
+                _signal_configuration(),
             )
         ],
         stop_on_error=False,
@@ -605,10 +584,10 @@ def test_rolling_back_a_usdm_portfolio_copies_back_and_unregisters(monkeypatch) 
     from src.portfolios import series_cutover
 
     calls = _shared_moves(monkeypatch)
-    configuration = _portfolio_configuration("any", exposure_type="usdm_perpetual")
+    configuration = _portfolio_configuration(exposure_type="usdm_perpetual")
 
     report = _run(
-        [series_cutover.portfolio_series_move(configuration, _signal_configuration("any"))],
+        [series_cutover.portfolio_series_move(configuration, _signal_configuration())],
         rollback=True,
     )
 
@@ -633,7 +612,7 @@ def test_rolling_back_a_spot_portfolio_leaves_its_signal_to_the_signal_move(monk
     report = _run(
         [
             series_cutover.portfolio_series_move(
-                _portfolio_configuration("any"), _signal_configuration("any")
+                _portfolio_configuration(), _signal_configuration()
             )
         ],
         rollback=True,
@@ -653,7 +632,7 @@ def test_an_incomplete_copy_back_changes_nothing_in_markets(monkeypatch) -> None
     report = _run(
         [
             series_cutover.portfolio_series_move(
-                _portfolio_configuration("any"), _signal_configuration("any")
+                _portfolio_configuration(), _signal_configuration()
             )
         ],
         rollback=True,
@@ -668,7 +647,7 @@ def test_rolling_back_a_signal_copies_back_then_unbinds_it(monkeypatch) -> None:
 
     calls = _shared_moves(monkeypatch)
 
-    report = _run([series_cutover.signal_series_move(_signal_configuration("any"))], rollback=True)
+    report = _run([series_cutover.signal_series_move(_signal_configuration())], rollback=True)
 
     assert [result.status for result in report.results] == ["rolled_back"]
     assert calls == [
@@ -689,15 +668,15 @@ def _configuration_rows(monkeypatch) -> tuple[list[Any], list[Any]]:
     from src.portfolios import configurations, series_cutover
 
     signals = [
-        _signal_configuration("any"),
-        SimpleNamespace(**{**vars(_signal_configuration("any")), "uid": uuid.UUID(int=5)}),
+        _signal_configuration(),
+        SimpleNamespace(**{**vars(_signal_configuration()), "uid": uuid.UUID(int=5)}),
     ]
     portfolios = [
-        _portfolio_configuration("any"),
-        SimpleNamespace(**{**vars(_portfolio_configuration("any")), "uid": uuid.UUID(int=12)}),
+        _portfolio_configuration(),
+        SimpleNamespace(**{**vars(_portfolio_configuration()), "uid": uuid.UUID(int=12)}),
         SimpleNamespace(
             **{
-                **vars(_portfolio_configuration("any")),
+                **vars(_portfolio_configuration()),
                 "uid": uuid.UUID(int=13),
                 "portfolio_uid": None,
             }

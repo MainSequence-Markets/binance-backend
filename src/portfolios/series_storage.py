@@ -263,20 +263,3 @@ def registered_time_index_meta_table(storage: type[Any]) -> Any:
         )
     return meta_table
 
-
-# Transitional until the configuration column goes (next commit).
-SERIES_STORAGE_MARKETS = "markets"
-SERIES_STORAGE_PROVIDER = "provider"
-SERIES_STORAGES = (SERIES_STORAGE_MARKETS, SERIES_STORAGE_PROVIDER)
-SeriesStorage = str
-
-
-def normalize_series_storage(value: Any) -> str:
-    normalized = str(value or "").strip().lower()
-    if normalized not in SERIES_STORAGES:
-        raise ValueError("series_storage must be 'markets' or 'provider'.")
-    return normalized
-
-
-def series_storage_of(configuration: Any) -> str:
-    return normalize_series_storage(getattr(configuration, "series_storage", None) or "markets")

@@ -1,4 +1,4 @@
-"""ADR 0047 portfolio series instances and configuration series storage
+"""ADR 0047 portfolio series instances
 
 Revision ID: 0019
 Revises: 0018
@@ -16,12 +16,6 @@ down_revision: Union[str, Sequence[str], None] = "0018"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
-CONFIGURATION_TABLES = (
-    "binance_connectors__market_cap_signal_configuration",
-    "binance_connectors__market_cap_portfolio_configuration",
-)
-
-
 def upgrade() -> None:
     """Create this connector's instances of the ms-markets portfolio contracts (ms-markets ADR 0047).
 
@@ -29,12 +23,8 @@ def upgrade() -> None:
     with the contract's columns, foreign keys to the Markets registries and unique grain index:
     portfolio values, portfolio weights, signal weights, rebalance state, calendar events and the
     position-aware event ledger. The foreign keys reference Markets tables by physical name; the
-    migration attaches nothing in ``mainsequence.markets``.
-
-    ``series_storage`` records where each signal and portfolio configuration writes. Existing rows
-    get ``markets`` (the core tables, where their history is) and keep it until
-    ``binance-connectors portfolio move-series`` copies the history; the release still serving
-    inserts rows without the column and gets the same default.
+    migration attaches nothing in ``mainsequence.markets``. The history earlier releases wrote
+    into the core tables is copied once by ``binance-connectors portfolio move-series``.
     """
     op.create_table('binance_connectors__portfoliosts__main',
     sa.Column('time_index', sa.DateTime(timezone=True), nullable=False),
@@ -157,19 +147,10 @@ def upgrade() -> None:
     info={'namespace': 'binance-connectors', 'identifier': 'binance-connectors.PortfolioEventLedgerTS.main', 'markets_storage_app': 'binance_connectors'}
     )
     op.create_index('uix__binance_connectors__portfolioeventledgerts__mai_50ec6293d0', 'binance_connectors__portfolioeventledgerts__main', ['time_index', 'portfolio_identifier', 'event_identifier', 'event_revision', 'record_identifier'], unique=True)
-    for table_name in CONFIGURATION_TABLES:
-        op.add_column(
-            table_name,
-            sa.Column(
-                "series_storage", sa.String(length=16), nullable=False, server_default="markets"
-            ),
-        )
 
 
 def downgrade() -> None:
-    """Drop the configuration column and the six instances; their rows are lost with them."""
-    for table_name in reversed(CONFIGURATION_TABLES):
-        op.drop_column(table_name, "series_storage")
+    """Drop the six instances; their rows are lost with them."""
     op.drop_index('uix__binance_connectors__portfolioeventledgerts__mai_50ec6293d0', table_name='binance_connectors__portfolioeventledgerts__main')
     op.drop_table('binance_connectors__portfolioeventledgerts__main')
     op.drop_index('uix__binance_connectors__portfoliocalendareventsts_4e088b9fc4', table_name='binance_connectors__portfoliocalendareventsts__main')
