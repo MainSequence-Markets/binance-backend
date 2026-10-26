@@ -769,3 +769,53 @@ def test_msm_series_runs_the_same_moves(monkeypatch) -> None:
         ("signal", "planned"),
     ]
     assert [item["kind"] for item in move["results"]] == ["signal", "signal", "portfolio"]
+
+
+def test_revision_0021_drops_the_unused_0003_table_and_downgrade_restores_it() -> None:
+    import sqlalchemy as sa
+    from alembic.operations import Operations
+    from alembic.runtime.migration import MigrationContext
+
+    created = importlib.import_module(
+        "src.migrations.versions.binance_connectors.0003_full_account_portfolio_interpolated_"
+    )
+    revision = importlib.import_module(
+        "src.migrations.versions.binance_connectors.0021_drop_unused_markets_interpolated_prices"
+    )
+    assert (revision.revision, revision.down_revision) == ("0021", "0020")
+
+    engine = sa.create_engine("sqlite://")
+    with engine.begin() as connection:
+        context = MigrationContext.configure(connection)
+
+        def shape() -> dict[str, object]:
+            inspector = sa.inspect(connection)
+            if revision.TABLE not in inspector.get_table_names():
+                return {}
+            return {
+                "columns": [
+                    (column["name"], str(column["type"]), column["nullable"])
+                    for column in inspector.get_columns(revision.TABLE)
+                ],
+                "indexes": sorted(
+                    (index["name"], tuple(index["column_names"]), bool(index["unique"]))
+                    for index in inspector.get_indexes(revision.TABLE)
+                ),
+                "foreign_keys": [
+                    (fk["constrained_columns"], fk["referred_table"], fk["referred_columns"])
+                    for fk in inspector.get_foreign_keys(revision.TABLE)
+                ],
+            }
+
+        with Operations.context(context):
+            created.upgrade()
+            from_0003 = shape()
+            revision.upgrade()
+            dropped = shape()
+            revision.downgrade()
+            restored = shape()
+
+    assert from_0003["columns"] and dropped == {}
+    assert restored == from_0003
+    # Only 0003's table is dropped: 0005's is still written by the deployed release.
+    assert inspect.getsource(revision.upgrade).count("op.drop_table(") == 1

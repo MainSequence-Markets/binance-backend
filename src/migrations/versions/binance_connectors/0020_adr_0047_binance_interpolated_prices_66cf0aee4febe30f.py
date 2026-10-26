@@ -26,8 +26,9 @@ def upgrade() -> None:
     (ms-markets ADR 0047): same columns, grain index and identity suffix, under the
     ``binance_connectors`` app. ``src.portfolios.interpolated_prices_migration:migration``
     registers it in that Environment; elsewhere the table exists unregistered, like 0005's.
-    ``binance-connectors portfolio move-series`` copies the Markets rows into it; the Markets copy
-    stays until a later release drops it.
+    Nothing is copied into it: the first run rebuilds the interpolated prices from this
+    connector's bars. The deployed release still writes 0005's table, which a later revision
+    drops once this release runs in every Environment.
     """
     op.create_table(
         "binance_connectors__interpolated_prices__t_66cf0aee4febe30f",

@@ -229,7 +229,9 @@ deployment applies the migration, and a person runs the rest.
    `--no-scheduled`) and note which ones were scheduled. Pause the configurations, not the Jobs:
    the push re-applies the Jobs' declared schedules. Start no manual run until step 8.
 3. **Push.** An Organization admin pushes (the workloads declare view on the MainSequenceMarkets
-   branch). The migration Job applies 0019 and 0020 and registers the six instances; where the
+   branch). The migration Job applies 0019, 0020 and 0021 (which drops the unused
+   Markets-namespace `InterpolatedPrices` table revision 0003 created) and registers the six
+   instances; where the
    1d bars source produces suffix `66cf0aee4febe30f` it also registers
    `binance_connectors__interpolated_prices__t_66cf0aee4febe30f`. Elsewhere it prints
    `skipped (no committed revision creates binance_connectors__interpolated_prices__...)` with the
@@ -273,10 +275,13 @@ deployment applies the migration, and a person runs the rest.
    `mainsequence.markets` and grants nothing in its place: the workloads read and write no Markets
    table directly. A rollback needs the grant back for its duration.
 10. **Leftovers.** The core rows of moved configurations stay in the core tables; Markets refuses
-    weight and signal-weight deletes for catalogued portfolios. The Markets-namespace
-    `InterpolatedPrices` tables that revisions 0003 (`mt_mainsequence_markets_148efbdaf80ddd1a885101baac661659`,
-    from the old naming scheme) and 0005 created stay registered and are read by no code; a later
-    release drops them with the Markets owner's agreement.
+    weight and signal-weight deletes for catalogued portfolios. Revision 0021 drops the
+    Markets-namespace `InterpolatedPrices` table revision 0003 created
+    (`mt_mainsequence_markets_148efbdaf80ddd1a885101baac661659`, read by no release). The one
+    revision 0005 created (`ms_markets__interpolated_prices__t_66cf0aee4febe30f`) is still written
+    by the release deployed before this one, so the next release's revision drops it once this
+    release runs in every Environment (MetaTables migrations: add first, drop in a later
+    release).
 
 **Rolling back.** Hold the schedules (step 2), deploy the previous release, then, from a checkout
 of this release, run `binance-connectors portfolio move-series --rollback` (a dry run) and
