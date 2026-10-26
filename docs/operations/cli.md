@@ -142,33 +142,32 @@ file that `metatables --local runtime status` reports, then run the command agai
 Hosted environments get the storage from the deployment workflow's migration Job once a committed
 revision creates the table. Portfolio preflight and `--check-only` never register assets, publish data, generate a revision, or apply a migration; `--check-only` verifies the environment the process selects. The signal and portfolio Job entry points take `--configuration-uid <uid>` for one configuration or `--scheduled` for the Job's scheduled run, and no other arguments.
 
-Move the history of configurations still on the ms-markets core tables into this connector's
-instances, switch them and register their Markets catalog rows (ms-markets ADR 0047; runbook in
-[Portfolio series cutover](index.md#portfolio-series-cutover)). Without `--execute` it only reads
-and counts:
+Copy every configuration's history from the ms-markets core tables into this connector's
+instances and register their Markets catalog rows, once per Environment while the schedules are
+held (ms-markets ADR 0047; runbook in [Portfolio series cutover](index.md#portfolio-series-cutover)).
+It runs ms-markets' shared series moves; re-running copies only the gaps. Without `--execute` it
+only counts:
 
 ```bash
 binance-connectors portfolio move-series
 binance-connectors portfolio move-series --execute
-binance-connectors portfolio move-series --execute --portfolio-configuration-uid <PORTFOLIO_CONFIGURATION_UID>
 ```
 
-Both directions run ms-markets' shared series moves; `msm series move|rollback
-src.portfolios.series_cutover:series_moves` runs the same moves for every configuration.
-`--rollback` moves configurations on the instances back to the core tables while the Team still
-writes them: it copies the instances' new rows back, removes each portfolio's Markets catalog row
-(`PortfolioDatasets.unregister`), clears the bindings of the signals it rolls back
-(`PortfolioDatasets.unregister_signal`) and sets `series_storage = markets`. It is a dry run
-without `--execute` too:
+`--rollback` copies the rows the instances gained back into the core tables, removes each
+portfolio's Markets catalog row (`PortfolioDatasets.unregister`) and clears the moved signals'
+bindings (`PortfolioDatasets.unregister_signal`). Run it from a checkout of this release after
+deploying the previous release, with the schedules held; it is a dry run without `--execute` too:
 
 ```bash
 binance-connectors portfolio move-series --rollback
-binance-connectors portfolio move-series --rollback --execute --portfolio-configuration-uid <PORTFOLIO_CONFIGURATION_UID>
+binance-connectors portfolio move-series --rollback --execute
 ```
 
-The category-based commands below remain available as legacy compatibility paths. They still write
-the ms-markets core signal, portfolio and weights tables; only the interpolated prices follow this
-connector's table.
+`msm series move|rollback src.portfolios.series_cutover:series_moves` runs the same moves.
+
+The category-based commands below are legacy paths. Like the Jobs, they write this connector's
+signal, portfolio, weights and interpolated-prices instances and register the portfolio's Markets
+catalog row.
 
 
 Build a market-cap-weighted portfolio for an **existing** category (assumes assets + bars exist; the

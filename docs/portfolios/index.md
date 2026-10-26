@@ -85,7 +85,8 @@ does not accept a MetaTable UID.
 
 ms-markets owns the contracts of the portfolio time series; this connector keeps its own instances
 of them in the `binance-connectors` namespace (ms-markets ADR 0047), created by revision 0019 and
-registered by `src.migrations:migration` (`src/portfolios/series_storage.py`):
+registered by `src.migrations:migration` (`src/portfolios/series_instances.py`). Every run of
+every configuration, the legacy category builder included, writes and reads only these tables:
 
 | Contract | Instance table | Written by |
 |---|---|---|
@@ -97,23 +98,18 @@ registered by `src.migrations:migration` (`src/portfolios/series_storage.py`):
 | `PortfolioEventLedgerTS` | `binance_connectors__portfolioeventledgerts__main` | the USD-M `PortfolioEngine` ledger |
 | `InterpolatedPricesTS` | `binance_connectors__interpolated_prices__<suffix>` | interpolation of the 1d trade-time bars |
 
-Each signal and portfolio configuration records in `series_storage` where its rows are:
-`provider` (the instances above) for every configuration created since revision 0019, `markets`
-(the ms-markets core tables) for older ones until `binance-connectors portfolio move-series` copies
-their history ([Operations](../operations/index.md#portfolio-series-cutover)). A run writes where
-its configuration's history is, so nothing is recomputed into an empty table, and the output table
-never changes a signal's `signal_uid` or an updater's update hash. Interpolated prices follow this
-connector's table as soon as it is registered: they are a deterministic function of the bars.
+There is no switch to the ms-markets core tables and no fallback to them. The history earlier
+releases wrote there is copied once by `binance-connectors portfolio move-series`
+([Operations](../operations/index.md#portfolio-series-cutover)). The output table never changes a
+signal's `signal_uid` or an updater's update hash, so copied rows keep their identities.
 
-After a run of a `provider` portfolio, the Portfolio Job registers its instances in the Markets
-portfolio catalog with `PortfolioDatasets.register` (values; weights for spot portfolios; the
-signal when it lives in the instance) and reconciles it, so Markets reads them by table uid. A
-portfolio without a catalog row is read from the core tables. `register` binds only the signal a
+After each run the Portfolio Job registers the portfolio's instances in the Markets portfolio
+catalog with `PortfolioDatasets.register` (values; weights for spot portfolios; the signal
+instance) and reconciles it, so Markets reads them by table uid. `register` binds only the signal a
 Portfolio row names, so signals are also bound by uid with `PortfolioDatasets.register_signal`:
-the signal Job binds each `provider` signal after its run, and the Portfolio Job binds the
-portfolio's signal when it lives in the instance (a USD-M Portfolio row names no signal). A
-refused registration or binding does not fail the run; it is reported as `dataset_catalog` in the
-run summary and retried by the next run.
+the signal Job binds each signal after its run, and the Portfolio Job binds the portfolio's signal
+(a USD-M Portfolio row names no signal). A refused registration or binding does not fail the run;
+it is reported as `dataset_catalog` in the run summary and retried by the next run.
 
 ## Pages
 

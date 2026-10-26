@@ -32,16 +32,15 @@ row class's `__required_tables__` to this repository's tables. A new
 Markets write needs its resource in the Markets `MARKETS_REGISTRY_WRITERS` constant for the
 workloads that make it; list it in `docs/operations/index.md#markets-api-access`.
 
-Signal and portfolio time series live in this repository's instances of the ms-markets contracts
-(`src/portfolios/series_storage.py`, revisions 0019 and 0020). Bind every signal, portfolio,
-calendar-event, ledger and interpolation updater through those helpers: a configuration's
-`series_storage` decides between its instances (`provider`) and the core tables its history has not
-left yet (`markets`); only `binance-connectors portfolio move-series` changes it (`--rollback`
-changes it back). It runs ms-markets' shared series moves (`msm_portfolios.services.series_moves`),
-which register the Markets catalog row and bind signals only after the copy; keep the copy and the
-catalog order there, not in this repository. Never recompute history
-into an empty instance, and never change an updater's configuration to move it: the output table
-is not part of the update hash.
+Signal and portfolio time series live only in this repository's instances of the ms-markets
+contracts (`src/portfolios/series_instances.py`, revisions 0019 and 0020). Bind every signal,
+portfolio, calendar-event, ledger and interpolation updater to them (`output_table=`, or
+`interpolated_prices_storage_arguments()`); never add a switch, setting or fallback that reads or
+writes the core tables. Only the one-off `binance-connectors portfolio move-series`
+(`src/portfolios/series_cutover.py`) reaches the core tables, through ms-markets' shared series
+moves, which keep the copy and the catalog order; `tests/test_markets_api_boundary.py` enforces
+both. Never recompute history into an empty instance, and never change an updater's configuration
+to move it: the output table is not part of the update hash.
 
 Binance account credentials are the `api_key` and `api_secret` columns of
 `binance_connectors__acct_spot` and `__acct_usdm`, declared
