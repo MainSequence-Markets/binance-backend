@@ -490,7 +490,7 @@ def build_universe_market_cap_signal(
     """
     from .series_instances import provider_signal_weights_storage
 
-    placement = {"output_table": provider_signal_weights_storage()}
+    output_table = provider_signal_weights_storage()
     if getattr(configuration, "derived_universe_uid", None) is not None:
         signal = BinanceDerivedUniverseMarketCapSignal.from_signal_configuration(
             BinanceDerivedUniverseMarketCapSignalConfig(
@@ -499,7 +499,7 @@ def build_universe_market_cap_signal(
                 maximum_forward_fill_seconds=configuration.maximum_forward_fill_seconds,
             ),
             namespace=namespace,
-            **placement,
+            output_table=output_table,
         )
     else:
         signal = BinanceUniverseMarketCapSignal.from_signal_configuration(
@@ -509,7 +509,7 @@ def build_universe_market_cap_signal(
                 maximum_forward_fill_seconds=configuration.maximum_forward_fill_seconds,
             ),
             namespace=namespace,
-            **placement,
+            output_table=output_table,
         )
     if market_cap_source is not None:
         signal.set_market_cap_source(market_cap_source)
