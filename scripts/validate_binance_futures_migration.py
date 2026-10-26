@@ -113,7 +113,7 @@ def _load_index_by_unique_identifier(unique_identifier: str) -> Any:
 
 
 def _load_future_detail_by_asset_uid(asset_uid: uuid.UUID | str) -> dict[str, Any]:
-    """FutureAssetDetailsTable row: ms-markets offers no remote read of it (see binance_futures_msm)."""
+    """The FutureAssetDetailsTable columns of one Future, read with ``Future.filter``."""
 
     from src.assets.binance_futures_msm import query_future_details_by_asset_uid
 

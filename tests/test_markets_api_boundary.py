@@ -297,6 +297,81 @@ def test_universe_delete_replaces_memberships_with_an_empty_set(monkeypatch) -> 
     ]
 
 
+def test_currency_spot_details_are_read_with_currency_spot_filter(monkeypatch) -> None:
+    from msm.api.assets import CurrencySpot
+
+    from src.assets import binance_spot
+
+    pair, base, quote = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    calls: list[dict[str, Any]] = []
+    spot = CurrencySpot.model_validate(
+        {
+            "asset_uid": pair,
+            "unique_identifier": "BTC/USDT__BINANCE",
+            "base_currency_uid": base,
+            "quote_currency_uid": quote,
+        }
+    )
+    monkeypatch.setattr(binance_spot, "create_spot_markets_runtime", lambda **kwargs: None)
+    monkeypatch.setattr(
+        CurrencySpot, "filter", classmethod(lambda cls, **kw: calls.append(kw) or [spot])
+    )
+    row = {"asset_uid": pair, "base_currency_uid": base, "quote_currency_uid": quote}
+
+    assert binance_spot._query_currency_spot_details_by_asset_uid([str(pair)]) == {pair: row}
+    assert binance_spot._query_currency_spot_details_by_relation(
+        base_currency_uids={base}, quote_currency_uids={quote}
+    ) == [row]
+    assert calls == [
+        {"asset_uids": [pair], "limit": 1},
+        {"base_currency_uids": [base], "quote_currency_uids": [quote], "limit": 500},
+    ]
+
+
+def test_future_details_are_read_with_future_filter(monkeypatch) -> None:
+    from msm.api.derivatives import Future
+
+    from src.assets import binance_futures_msm
+
+    future_uid, index_uid, usdt = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    calls: list[dict[str, Any]] = []
+    future = Future.model_validate(
+        {
+            "asset_uid": future_uid,
+            "unique_identifier": "BTC/USDT__BINANCE_FUTURES",
+            "kind": "PERPETUAL",
+            "underlying_index_uid": index_uid,
+            "quote_unit": "USDT",
+            "settlement_asset": usdt,
+            "margin_asset": usdt,
+            "settlement_model": "LINEAR",
+            "settlement_method": "CASH",
+            "contract_size": "1",
+            "contract_unit": "BTC",
+        }
+    )
+    monkeypatch.setattr(
+        binance_futures_msm, "create_futures_markets_runtime", lambda **kwargs: None
+    )
+    monkeypatch.setattr(
+        Future, "filter", classmethod(lambda cls, **kw: calls.append(kw) or [future])
+    )
+
+    details = binance_futures_msm.query_future_details_by_asset_uid([future_uid])
+    related = binance_futures_msm._query_future_details_by_underlying_index_uid([index_uid])
+
+    assert details[future_uid]["kind"] == "PERPETUAL"
+    assert details[future_uid]["settlement_model"] == "LINEAR"
+    assert binance_futures_msm._future_relation_key_from_row(related[0])[:2] == (
+        "PERPETUAL",
+        str(index_uid),
+    )
+    assert calls == [
+        {"asset_uids": [future_uid], "limit": 1},
+        {"underlying_index_uids": [index_uid], "limit": 500},
+    ]
+
+
 def test_filter_rows_pages_until_a_short_page() -> None:
     from src.markets_api import filter_rows
 
@@ -360,9 +435,6 @@ DOCUMENTED_EXCEPTIONS = {
     # The migration providers copy FK targets into their metadata; nothing is attached.
     "src/migrations/__init__.py": {"AccountGroupTable", "AccountTable", "AssetCategoryTable", "AssetTable", "CalendarTable", "IndexTable", "PortfolioTable", "SignalMetadataTable"},
     "src/portfolios/interpolated_prices_migration.py": {"AssetTable"},
-    # ms-markets gaps: no remote read of the currency-spot and future details yet.
-    "src/assets/binance_spot.py": {"CurrencySpotAssetDetailsTable"},
-    "src/assets/binance_futures_msm.py": {"FutureAssetDetailsTable"},
     # Configurations still on the core tables (series_storage = "markets") until the cutover:
     # the one-off copy reads them, the API reads such a portfolio's ledger, and an exposure
     # signal built without its source updater (preflight, for its uid) names the core table.

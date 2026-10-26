@@ -159,15 +159,12 @@ tables belong to one platform Team per Environment:
    Team (`ms-markets-<environment>`) stays an owner. The connector no longer writes or reads its
    registries with MetaTables: see [Markets API Access](#markets-api-access). Configurations whose
    series have not moved yet ([Portfolio Series Cutover](#portfolio-series-cutover)) still write
-   the core signal-weights, portfolio, ledger and interpolated-price tables there, and two
-   registration reads still need `data_viewer` on `CurrencySpotAssetDetails` and
-   `FutureAssetDetails` (ms-markets offers no remote read of them yet).
+   the core signal-weights, portfolio, ledger and interpolated-price tables there.
 3. **The Team.** An Organization admin creates one Team for the Environment, for example
    `binance-connectors-production` for the `main` branch. In that Environment's MetaTables, the
    admin creates the `binance-connectors` namespace if it is missing, and in MetaTables Security
    grants the Team Writer on both namespaces, keeping every existing grant. Its Writer on
-   `mainsequence.markets` is only needed until the cutover below; its last step replaces it with
-   `data_viewer` on the two detail tables.
+   `mainsequence.markets` is only needed until the cutover below, whose last step removes it.
 4. **Members.** The Team's members are the workload Users of the six resources above
    (`workload_user_uid` on each Job and on the API release). A resource's workload User exists once a
    push applies its declaration, and a recreated resource has a new one that needs membership again.
@@ -257,9 +254,8 @@ deployment applies the migration, and a person runs the rest.
    the instances.
 7. **Drop the Markets grant.** When step 5 reports nothing pending and this Environment's
    `binance_connectors__interpolated_prices__<suffix>` table is registered (step 2), an Organization admin removes
-   the Team's Writer on `mainsequence.markets` and grants it `data_viewer` on
-   `ms_markets__currencyspotassetdetails` and `ms_markets__futureassetdetails` only. The workloads
-   then write no Markets table directly.
+   the Team's Writer on `mainsequence.markets` and grants nothing in its place: the workloads then
+   read and write no Markets table directly.
 8. **Leftovers.** The core rows of moved configurations stay in the core tables; Markets refuses
    weight and signal-weight deletes for catalogued portfolios. The Markets-namespace
    `InterpolatedPrices` tables that revisions 0003 (`mt_mainsequence_markets_148efbdaf80ddd1a885101baac661659`,

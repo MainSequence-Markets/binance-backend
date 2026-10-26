@@ -11,8 +11,7 @@ connector holds no grant on ``mainsequence.markets``. Its own tables (namespace
 ``src.assets.msm_runtime`` attaches.
 
 The helpers below are the set-based reads every module shares: one call per set of identifiers,
-never one call per row. :func:`unsupported_markets_read_context` is the single, explicit exception
-for reads ms-markets does not offer remotely yet; each caller names the missing operation.
+never one call per row. No module reads a Markets table with compiled SQL.
 """
 
 from __future__ import annotations
@@ -32,7 +31,6 @@ __all__ = [
     "filter_rows",
     "indexes_by_unique_identifier",
     "markets_client",
-    "unsupported_markets_read_context",
     "use_markets_api",
 ]
 
@@ -174,23 +172,3 @@ def asset_detail(asset_uid: uuid.UUID | str) -> dict[str, Any] | None:
         return markets_client().request("GET", f"{API_PREFIX}/asset/{asset_uid}/")
     except LookupError:
         return None
-
-
-def unsupported_markets_read_context(*models: Any) -> Any:
-    """A repository context for reading Markets tables ms-markets offers no row operation for.
-
-    This is the only place the connector reads a ``mainsequence.markets`` table with compiled
-    SQL. It attaches exactly ``models`` (by MetaTables catalog lookup) next to the process's own
-    runtime, so the workload needs ``data_viewer`` on those tables and nothing else. Each caller
-    documents the ms-markets operation whose absence makes it necessary; replace the caller with
-    that operation once ms-markets ships it.
-    """
-
-    from msm.bootstrap import attach_schemas, get_runtime
-
-    if not models:
-        raise ValueError("unsupported_markets_read_context requires at least one model.")
-    # The process's own runtime must exist first: attach_schemas would otherwise become the
-    # process runtime, and the own-table attachment that follows would reuse it.
-    get_runtime()
-    return attach_schemas(models=list(models)).context
