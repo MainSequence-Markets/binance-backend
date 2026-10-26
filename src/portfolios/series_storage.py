@@ -222,8 +222,9 @@ def bind_signal_series(signal_uid: str, storage: type[Any]) -> Any:
     ``PortfolioDatasets.register`` binds only the signal a Portfolio row names
     (``Portfolio.signal_uid``). A signal configuration's own signal, read by signal uid, and a
     USD-M portfolio's exposure signal (its Portfolio row carries no ``signal_uid``) are bound
-    with this call; the series cutover's rollback binds a signal back to the core table the same
-    way. It runs on the Markets API (write-policy resource ``portfolio-datasets``), verifies the
+    with this call after their runs; the series cutover's moves bind (and on a rollback unbind)
+    them through ms-markets' shared moves. It runs on the Markets API (write-policy resource
+    ``portfolio-datasets``), verifies the
     table against the ``SignalWeightsTS`` contract as the Markets workload, and needs the signal's
     ``SignalMetadata`` row, which every signal run writes first.
     """

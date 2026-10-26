@@ -153,10 +153,14 @@ binance-connectors portfolio move-series --execute
 binance-connectors portfolio move-series --execute --portfolio-configuration-uid <PORTFOLIO_CONFIGURATION_UID>
 ```
 
+Both directions run ms-markets' shared series moves; `msm series move
+src.portfolios.series_cutover:series_moves` and `msm series rollback
+src.portfolios.series_cutover:series_rollbacks` run the same moves for every configuration.
 `--rollback` moves configurations on the instances back to the core tables while the Team still
 writes them: it copies the instances' new rows back, removes each portfolio's Markets catalog row
-(`PortfolioDatasets.unregister`), binds each signal where it now lives and sets
-`series_storage = markets`. It is a dry run without `--execute` too:
+(`PortfolioDatasets.unregister`), clears the moved signals' bindings
+(`PortfolioDatasets.unregister_signal`) and sets `series_storage = markets`. It is a dry run
+without `--execute` too:
 
 ```bash
 binance-connectors portfolio move-series --rollback

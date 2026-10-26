@@ -37,8 +37,9 @@ Signal and portfolio time series live in this repository's instances of the ms-m
 calendar-event, ledger and interpolation updater through those helpers: a configuration's
 `series_storage` decides between its instances (`provider`) and the core tables its history has not
 left yet (`markets`); only `binance-connectors portfolio move-series` changes it (`--rollback`
-changes it back), and it registers the Markets catalog row (`PortfolioDatasets.register`) and binds
-signals (`PortfolioDatasets.register_signal`) only after the copy. Never recompute history
+changes it back). It runs ms-markets' shared series moves (`msm_portfolios.services.series_moves`),
+which register the Markets catalog row and bind signals only after the copy; keep the copy and the
+catalog order there, not in this repository. Never recompute history
 into an empty instance, and never change an updater's configuration to move it: the output table
 is not part of the update hash.
 
