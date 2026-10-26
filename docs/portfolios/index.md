@@ -108,7 +108,12 @@ connector's table as soon as it is registered: they are a deterministic function
 After a run of a `provider` portfolio, the Portfolio Job registers its instances in the Markets
 portfolio catalog with `PortfolioDatasets.register` (values; weights for spot portfolios; the
 signal when it lives in the instance) and reconciles it, so Markets reads them by table uid. A
-portfolio without a catalog row is read from the core tables.
+portfolio without a catalog row is read from the core tables. `register` binds only the signal a
+Portfolio row names, so signals are also bound by uid with `PortfolioDatasets.register_signal`:
+the signal Job binds each `provider` signal after its run, and the Portfolio Job binds the
+portfolio's signal when it lives in the instance (a USD-M Portfolio row names no signal). A
+refused registration or binding does not fail the run; it is reported as `dataset_catalog` in the
+run summary and retried by the next run.
 
 ## Pages
 

@@ -1156,6 +1156,7 @@ def register_portfolio_series_catalog(
             resolved.configuration,
             resolved.signal_configuration,
             portfolio_uid=portfolio_uid,
+            signal_uid=resolved.signal_uid,
         )
     except (LookupError, PermissionError, ValueError, MarketsApiError) as exc:
         logger.warning(

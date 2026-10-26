@@ -153,6 +153,16 @@ binance-connectors portfolio move-series --execute
 binance-connectors portfolio move-series --execute --portfolio-configuration-uid <PORTFOLIO_CONFIGURATION_UID>
 ```
 
+`--rollback` moves configurations on the instances back to the core tables while the Team still
+writes them: it copies the instances' new rows back, removes each portfolio's Markets catalog row
+(`PortfolioDatasets.unregister`), binds each signal where it now lives and sets
+`series_storage = markets`. It is a dry run without `--execute` too:
+
+```bash
+binance-connectors portfolio move-series --rollback
+binance-connectors portfolio move-series --rollback --execute --portfolio-configuration-uid <PORTFOLIO_CONFIGURATION_UID>
+```
+
 The category-based commands below remain available as legacy compatibility paths. They still write
 the ms-markets core signal, portfolio and weights tables; only the interpolated prices follow this
 connector's table.

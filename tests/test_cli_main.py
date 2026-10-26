@@ -3,7 +3,7 @@ from __future__ import annotations
 import io
 import unittest
 import uuid
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
 from src.categories.market_cap import USDM_FUTURE_ASSET_CLASS as CATEGORY_USDM_FUTURE_ASSET_CLASS
@@ -290,6 +290,38 @@ class CliMainTests(unittest.TestCase):
             check_only=True,
             emit=print,
         )
+
+    def test_portfolio_move_series_rollback_dispatches_to_move_series(self) -> None:
+        from src.portfolios.series_cutover import SeriesCutoverReport
+
+        configuration_uid = str(uuid.uuid4())
+        with (
+            patch(
+                "src.portfolios.series_cutover.move_series",
+                return_value=SeriesCutoverReport(dry_run=False, rollback=True),
+            ) as move_series,
+            redirect_stdout(io.StringIO()),
+        ):
+            exit_code = main(
+                [
+                    "portfolio",
+                    "move-series",
+                    "--rollback",
+                    "--execute",
+                    "--portfolio-configuration-uid",
+                    configuration_uid,
+                ]
+            )
+
+        self.assertEqual(exit_code, 0)
+        move_series.assert_called_once_with(
+            signal_configuration_uids=None,
+            portfolio_configuration_uids=[configuration_uid],
+            dry_run=False,
+            rollback=True,
+            emit=print,
+        )
+        self.assertFalse(build_parser().parse_args(["portfolio", "move-series"]).rollback)
 
     def test_migrations_revision_local_selects_the_local_api_before_autogenerating(
         self,

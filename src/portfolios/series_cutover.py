@@ -5,13 +5,21 @@ weights, portfolio values, weights, rebalance state and USD-M ledger sit in the 
 tables, and their runs keep writing there. ``binance-connectors portfolio move-series`` moves them:
 
 1. For each signal configuration on ``markets``: copy its signal-weights rows from the core table
-   into ``binance_connectors__signalweightsts__main``, check that both hold the same rows, then
-   set ``series_storage = "provider"``.
+   into ``binance_connectors__signalweightsts__main``, check that both hold the same rows, set
+   ``series_storage = "provider"``, then bind the signal to the instance in Markets with
+   ``PortfolioDatasets.register_signal``.
 2. For each portfolio configuration on ``markets``: copy its values, weights, rebalance state and
    event ledger (and, for a USD-M portfolio over a plain Universe, its exposure signal) the same
    way, set ``series_storage = "provider"``, then register its instances in the Markets portfolio
-   catalog with ``PortfolioDatasets.register``. Until that row exists, Markets reads the core
-   tables, so the catalog row is written only after the copy is complete.
+   catalog with ``PortfolioDatasets.register`` (and bind its signal by uid). Until that row
+   exists, Markets reads the core tables, so the catalog row is written only after the copy is
+   complete.
+
+``--rollback`` reverses a move while the Team still writes the core tables (before the runbook
+drops that grant): portfolios first, then signals, it copies the rows the instances gained since
+the move back into the core tables, removes the portfolio's catalog row with
+``PortfolioDatasets.unregister`` and binds each signal to the table it now lives in, then sets
+``series_storage = "markets"``. The instance rows stay.
 
 Rows are copied, never recomputed: the signals come from live market-cap observations and
 Universe memberships that change over time. Each copy is a ``BinanceSeriesCopy`` run on the
@@ -21,9 +29,9 @@ and interpolated prices are not copied: both are deterministic functions of the 
 and of this connector's bars, and the first run rebuilds them.
 
 The command reads the core tables, so the person who runs it needs ``data_viewer`` on them, and
-Writer on ``binance-connectors``. It refuses a configuration with a pending or running Job run;
-run it between scheduled runs. Without ``--execute`` it reads and counts everything and changes
-nothing.
+Writer on ``binance-connectors`` (a rollback writes the core tables, so it also needs Writer on
+``mainsequence.markets``). It refuses a configuration with a pending or running Job run; run it
+between scheduled runs. Without ``--execute`` it reads and counts everything and changes nothing.
 """
 
 from __future__ import annotations
@@ -59,10 +67,11 @@ class SeriesCopyConfig(BaseConfiguration):
 
 
 class BinanceSeriesCopy(TimeIndexTableUpdater):
-    """Write one key's history from a Markets core table into this connector's instance.
+    """Write one key's history from one instance of a contract into another.
 
-    The output table is the instance; the rows come unchanged from the core table, which has the
-    same contract. A second run only writes rows newer than the instance's latest observation.
+    A move writes from a Markets core table into this connector's instance, a rollback the other
+    way; the rows come unchanged, since both tables have the same contract. A second run only
+    writes rows newer than the output table's latest observation of the key.
     """
 
     def __init__(
@@ -119,6 +128,11 @@ class SeriesCopyResult:
         }
 
 
+def _json_state(value: Any) -> Any:
+    dump = getattr(value, "model_dump", None)
+    return dump(mode="json") if callable(dump) else value
+
+
 @dataclass
 class SeriesMove:
     kind: ConfigurationKind
@@ -131,14 +145,15 @@ class SeriesMove:
 
     def summary(self) -> dict[str, Any]:
         catalog = self.catalog
-        dump = getattr(catalog, "model_dump", None)
+        if isinstance(catalog, list):
+            catalog = [_json_state(item) for item in catalog]
         return {
             "kind": self.kind,
             "configuration_uid": self.configuration_uid,
             "name": self.name,
             "copies": [copy.summary() for copy in self.copies],
             "moved": self.moved,
-            "catalog": dump(mode="json") if callable(dump) else catalog,
+            "catalog": _json_state(catalog),
             "skipped_reason": self.skipped_reason,
         }
 
@@ -147,6 +162,7 @@ class SeriesMove:
 class SeriesCutoverReport:
     dry_run: bool
     moves: list[SeriesMove] = field(default_factory=list)
+    rollback: bool = False
 
     @property
     def pending(self) -> int:
@@ -155,6 +171,7 @@ class SeriesCutoverReport:
     def summary(self) -> dict[str, Any]:
         return {
             "dry_run": self.dry_run,
+            "rollback": self.rollback,
             "moves": [move.summary() for move in self.moves],
             "moved": sum(1 for move in self.moves if move.moved),
             "pending": self.pending,
@@ -169,25 +186,25 @@ def _emit(emit: EmitFn | None, line: str) -> None:
 def _copy_key(
     *,
     contract: str,
-    core_storage: type[Any],
-    instance_storage: type[Any],
+    source_storage: type[Any],
+    target_storage: type[Any],
     dimension: str,
     key: str,
     dry_run: bool,
     emit: EmitFn | None,
 ) -> SeriesCopyResult:
-    """Copy one key's rows from the core table into the instance and count both sides."""
+    """Copy one key's rows from ``source_storage`` into ``target_storage`` and count both sides."""
 
     from .series_storage import registered_time_index_meta_table
 
-    source_uid = str(registered_time_index_meta_table(core_storage).uid)
-    target_uid = str(registered_time_index_meta_table(instance_storage).uid)
+    source_uid = str(registered_time_index_meta_table(source_storage).uid)
+    target_uid = str(registered_time_index_meta_table(target_storage).uid)
     source_rows = len(read_series_rows(source_uid, dimension=dimension, keys=[key]))
     copied = False
     if source_rows and not dry_run:
         copy = BinanceSeriesCopy(
             SeriesCopyConfig(source_table_uid=source_uid, dimension=dimension, keys=[key]),
-            output_table=instance_storage,
+            output_table=target_storage,
         )
         error, _frame = copy.run(update_tree=False)
         if error:
@@ -197,7 +214,8 @@ def _copy_key(
     result = SeriesCopyResult(contract, dimension, key, source_rows, target_rows, copied)
     _emit(
         emit,
-        f"{contract} {dimension}={key}: {source_rows:,} core rows, {target_rows:,} instance rows",
+        f"{contract} {dimension}={key}: {source_rows:,} rows in "
+        f"{source_storage.__table__.name}, {target_rows:,} in {target_storage.__table__.name}",
     )
     return result
 
@@ -218,8 +236,9 @@ def _move_signal(
 ) -> SeriesMove:
     from msm_portfolios.time_index.signals.storage import SignalWeightsStorage
 
-    from .configurations import set_series_storage
+    from .configurations import get_signal_configuration, set_series_storage
     from .series_storage import SERIES_STORAGE_PROVIDER, provider_signal_weights_storage
+    from .signal_execution import register_signal_series_catalog
     from .universe_market_cap_signal import build_universe_market_cap_signal
 
     move = SeriesMove("signal", str(configuration.uid), str(configuration.name))
@@ -227,8 +246,8 @@ def _move_signal(
     move.copies.append(
         _copy_key(
             contract="SignalWeightsTS",
-            core_storage=SignalWeightsStorage,
-            instance_storage=provider_signal_weights_storage(),
+            source_storage=SignalWeightsStorage,
+            target_storage=provider_signal_weights_storage(),
             dimension="signal_uid",
             key=signal_uid,
             dry_run=dry_run,
@@ -239,7 +258,36 @@ def _move_signal(
         return move
     set_series_storage("signal", configuration.uid, SERIES_STORAGE_PROVIDER)
     move.moved = True
+    # A refused binding is reported, not raised: the signal Job binds again after each run.
+    move.catalog = register_signal_series_catalog(
+        get_signal_configuration(configuration.uid), signal_uid=signal_uid
+    )
     return move
+
+
+def _portfolio_holds_its_signal(configuration: Any, signal_configuration: Any) -> bool:
+    """A USD-M portfolio over a plain Universe holds its own exposure signal."""
+
+    return (
+        getattr(configuration, "exposure_type", None) == "usdm_perpetual"
+        and getattr(signal_configuration, "derived_universe_uid", None) is None
+    )
+
+
+def _portfolio_signal_uid(configuration: Any, signal_configuration: Any) -> str:
+    """The signal a portfolio reads: its exposure signal, or its signal configuration's signal."""
+
+    from .exposure_signal import build_portfolio_exposure_signal
+    from .universe_market_cap_signal import build_universe_market_cap_signal
+
+    source_signal_uid = build_universe_market_cap_signal(signal_configuration).signal_uid
+    if not _portfolio_holds_its_signal(configuration, signal_configuration):
+        return source_signal_uid
+    return build_portfolio_exposure_signal(
+        configuration,
+        source_signal_uid=source_signal_uid,
+        maximum_forward_fill_seconds=signal_configuration.maximum_forward_fill_seconds,
+    ).signal_uid
 
 
 def _portfolio_copies(configuration: Any, signal_configuration: Any) -> list[tuple[str, Any, Any, str, str]]:
@@ -254,7 +302,6 @@ def _portfolio_copies(configuration: Any, signal_configuration: Any) -> list[tup
     from msm_portfolios.time_index.signals.storage import SignalWeightsStorage
 
     from .execution import portfolio_unique_identifier
-    from .exposure_signal import build_portfolio_exposure_signal
     from .series_storage import (
         provider_portfolio_event_ledger_storage,
         provider_portfolio_rebalance_state_storage,
@@ -262,7 +309,6 @@ def _portfolio_copies(configuration: Any, signal_configuration: Any) -> list[tup
         provider_portfolios_storage,
         provider_signal_weights_storage,
     )
-    from .universe_market_cap_signal import build_universe_market_cap_signal
 
     identifier = portfolio_unique_identifier(configuration.uid)
     copies: list[tuple[str, Any, Any, str, str]] = []
@@ -276,19 +322,14 @@ def _portfolio_copies(configuration: Any, signal_configuration: Any) -> list[tup
                 identifier,
             )
         )
-        if getattr(signal_configuration, "derived_universe_uid", None) is None:
-            exposure_signal_uid = build_portfolio_exposure_signal(
-                configuration,
-                source_signal_uid=build_universe_market_cap_signal(signal_configuration).signal_uid,
-                maximum_forward_fill_seconds=signal_configuration.maximum_forward_fill_seconds,
-            ).signal_uid
+        if _portfolio_holds_its_signal(configuration, signal_configuration):
             copies.append(
                 (
                     "SignalWeightsTS",
                     SignalWeightsStorage,
                     provider_signal_weights_storage(),
                     "signal_uid",
-                    exposure_signal_uid,
+                    _portfolio_signal_uid(configuration, signal_configuration),
                 )
             )
         return copies
@@ -322,8 +363,8 @@ def _move_portfolio(
         move.copies.append(
             _copy_key(
                 contract=contract,
-                core_storage=core_storage,
-                instance_storage=instance_storage,
+                source_storage=core_storage,
+                target_storage=instance_storage,
                 dimension=dimension,
                 key=key,
                 dry_run=dry_run,
@@ -341,7 +382,102 @@ def _move_portfolio(
             moved_configuration,
             signal_configuration,
             portfolio_uid=configuration.portfolio_uid,
+            signal_uid=_portfolio_signal_uid(configuration, signal_configuration),
         )
+    return move
+
+
+def _roll_back_signal(
+    configuration: Any, *, dry_run: bool, emit: EmitFn | None
+) -> SeriesMove:
+    """Copy a signal's new rows back to the core table, bind it there, then switch to ``markets``."""
+
+    from msm_portfolios.time_index.signals.storage import SignalWeightsStorage
+
+    from .configurations import set_series_storage
+    from .series_storage import (
+        SERIES_STORAGE_MARKETS,
+        bind_signal_series,
+        provider_signal_weights_storage,
+    )
+    from .universe_market_cap_signal import build_universe_market_cap_signal
+
+    move = SeriesMove("signal", str(configuration.uid), str(configuration.name))
+    signal_uid = build_universe_market_cap_signal(configuration).signal_uid
+    move.copies.append(
+        _copy_key(
+            contract="SignalWeightsTS",
+            source_storage=provider_signal_weights_storage(),
+            target_storage=SignalWeightsStorage,
+            dimension="signal_uid",
+            key=signal_uid,
+            dry_run=dry_run,
+            emit=emit,
+        )
+    )
+    if dry_run or not all(copy.complete for copy in move.copies):
+        return move
+    move.catalog = bind_signal_series(signal_uid, SignalWeightsStorage)
+    set_series_storage("signal", configuration.uid, SERIES_STORAGE_MARKETS)
+    move.moved = True
+    return move
+
+
+def _roll_back_portfolio(
+    configuration: Any,
+    *,
+    signal_configuration: Any,
+    dry_run: bool,
+    emit: EmitFn | None,
+) -> SeriesMove:
+    """Copy a portfolio's new rows back, remove its catalog row, then switch to ``markets``.
+
+    ``PortfolioDatasets.unregister`` also unbinds the signal its Portfolio row names. The signal
+    is then bound to where it lives: the core table for an exposure signal the portfolio holds
+    (rolled back with it), this connector's instance for a signal configuration still there.
+    """
+
+    from msm_portfolios.api.datasets import PortfolioDatasets
+    from msm_portfolios.time_index.signals.storage import SignalWeightsStorage
+
+    from .configurations import set_series_storage
+    from .series_storage import (
+        SERIES_STORAGE_MARKETS,
+        bind_signal_series,
+        signal_weights_table,
+    )
+
+    move = SeriesMove("portfolio", str(configuration.uid), str(configuration.name))
+    for contract, core_storage, instance_storage, dimension, key in _portfolio_copies(
+        configuration, signal_configuration
+    ):
+        move.copies.append(
+            _copy_key(
+                contract=contract,
+                source_storage=instance_storage,
+                target_storage=core_storage,
+                dimension=dimension,
+                key=key,
+                dry_run=dry_run,
+                emit=emit,
+            )
+        )
+    if dry_run or not all(copy.complete for copy in move.copies):
+        return move
+    if configuration.portfolio_uid is not None:
+        # The catalog row goes first: from then on Markets reads the core tables, which now hold
+        # every row the instances gained since the move.
+        catalog: list[Any] = [PortfolioDatasets.unregister(portfolio_uid=configuration.portfolio_uid)]
+        signal_uid = _portfolio_signal_uid(configuration, signal_configuration)
+        if _portfolio_holds_its_signal(configuration, signal_configuration):
+            catalog.append(bind_signal_series(signal_uid, SignalWeightsStorage))
+        else:
+            signal_table = signal_weights_table(signal_configuration)
+            if signal_table is not None:
+                catalog.append(bind_signal_series(signal_uid, signal_table))
+        move.catalog = catalog
+    set_series_storage("portfolio", configuration.uid, SERIES_STORAGE_MARKETS)
+    move.moved = True
     return move
 
 
@@ -350,11 +486,14 @@ def move_series(
     signal_configuration_uids: Iterable[str] | None = None,
     portfolio_configuration_uids: Iterable[str] | None = None,
     dry_run: bool = True,
+    rollback: bool = False,
     emit: EmitFn | None = print,
 ) -> SeriesCutoverReport:
     """Move the selected (default: every) configuration still on core tables to the instances.
 
     Signals move first, so a portfolio's signal is in place before its catalog row names it.
+    With ``rollback`` the selected (default: every) configuration on the instances moves back,
+    portfolios first, so no catalog row names a signal that has left its instance.
     """
 
     from src.assets.msm_runtime import create_portfolio_markets_runtime
@@ -364,19 +503,28 @@ def move_series(
         BinanceMarketCapSignalConfiguration,
         signal_configurations_by_uids,
     )
-    from .series_storage import SERIES_STORAGE_MARKETS, series_storage_of
+    from .series_storage import (
+        SERIES_STORAGE_MARKETS,
+        SERIES_STORAGE_PROVIDER,
+        series_storage_of,
+    )
 
     create_portfolio_markets_runtime()
-    report = SeriesCutoverReport(dry_run=dry_run)
+    report = SeriesCutoverReport(dry_run=dry_run, rollback=rollback)
     started = dt.datetime.now(dt.UTC)
-    _emit(emit, f"series cutover started at {started.isoformat()} (dry_run={dry_run})")
+    _emit(
+        emit,
+        f"series {'rollback' if rollback else 'cutover'} started at {started.isoformat()} "
+        f"(dry_run={dry_run})",
+    )
+    leaving = SERIES_STORAGE_PROVIDER if rollback else SERIES_STORAGE_MARKETS
 
     def selected(rows: list[Any], uids: Iterable[str] | None) -> list[Any]:
         wanted = None if uids is None else {str(uid) for uid in uids}
         return [
             row
             for row in rows
-            if series_storage_of(row) == SERIES_STORAGE_MARKETS
+            if series_storage_of(row) == leaving
             and (wanted is None or str(row.uid) in wanted)
         ]
 
@@ -393,39 +541,44 @@ def move_series(
     running_signals = _active_runs("signal", [str(row.uid) for row in signals])
     running_portfolios = _active_runs("portfolio", [str(row.uid) for row in portfolios])
 
-    for configuration in signals:
-        if str(configuration.uid) in running_signals:
-            report.moves.append(
-                SeriesMove(
-                    "signal",
-                    str(configuration.uid),
-                    str(configuration.name),
-                    skipped_reason="a Job run is pending or running",
-                )
-            )
-            continue
-        report.moves.append(_move_signal(configuration, dry_run=dry_run, emit=emit))
-
-    signal_rows = signal_configurations_by_uids(
-        [row.signal_configuration_uid for row in portfolios]
-    )
-    for configuration in portfolios:
-        if str(configuration.uid) in running_portfolios:
-            report.moves.append(
-                SeriesMove(
-                    "portfolio",
-                    str(configuration.uid),
-                    str(configuration.name),
-                    skipped_reason="a Job run is pending or running",
-                )
-            )
-            continue
-        report.moves.append(
-            _move_portfolio(
-                configuration,
-                signal_configuration=signal_rows[str(configuration.signal_configuration_uid)],
-                dry_run=dry_run,
-                emit=emit,
-            )
+    def skipped(kind: ConfigurationKind, configuration: Any) -> SeriesMove:
+        return SeriesMove(
+            kind,
+            str(configuration.uid),
+            str(configuration.name),
+            skipped_reason="a Job run is pending or running",
         )
+
+    def move_signals() -> None:
+        handler = _roll_back_signal if rollback else _move_signal
+        for configuration in signals:
+            if str(configuration.uid) in running_signals:
+                report.moves.append(skipped("signal", configuration))
+                continue
+            report.moves.append(handler(configuration, dry_run=dry_run, emit=emit))
+
+    def move_portfolios() -> None:
+        handler = _roll_back_portfolio if rollback else _move_portfolio
+        signal_rows = signal_configurations_by_uids(
+            [row.signal_configuration_uid for row in portfolios]
+        )
+        for configuration in portfolios:
+            if str(configuration.uid) in running_portfolios:
+                report.moves.append(skipped("portfolio", configuration))
+                continue
+            report.moves.append(
+                handler(
+                    configuration,
+                    signal_configuration=signal_rows[str(configuration.signal_configuration_uid)],
+                    dry_run=dry_run,
+                    emit=emit,
+                )
+            )
+
+    if rollback:
+        move_portfolios()
+        move_signals()
+    else:
+        move_signals()
+        move_portfolios()
     return report

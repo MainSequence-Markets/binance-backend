@@ -44,6 +44,7 @@ __all__ = [
     "SERIES_STORAGE_MARKETS",
     "SERIES_STORAGE_PROVIDER",
     "SeriesStorage",
+    "bind_signal_series",
     "interpolated_prices_storage_arguments",
     "normalize_series_storage",
     "portfolio_series_tables",
@@ -56,6 +57,7 @@ __all__ = [
     "provider_series_models",
     "provider_signal_weights_storage",
     "register_portfolio_series",
+    "register_signal_series",
     "registered_time_index_meta_table",
     "registered_time_index_meta_table_or_none",
     "series_storage_of",
@@ -214,11 +216,46 @@ def portfolio_signal_in_provider_instance(configuration: Any, signal_configurati
     return signal_weights_table(signal_configuration) is not None
 
 
+def bind_signal_series(signal_uid: str, storage: type[Any]) -> Any:
+    """Point Markets' reads of one signal at ``storage`` (``PortfolioDatasets.register_signal``).
+
+    ``PortfolioDatasets.register`` binds only the signal a Portfolio row names
+    (``Portfolio.signal_uid``). A signal configuration's own signal, read by signal uid, and a
+    USD-M portfolio's exposure signal (its Portfolio row carries no ``signal_uid``) are bound
+    with this call; the series cutover's rollback binds a signal back to the core table the same
+    way. It runs on the Markets API (write-policy resource ``portfolio-datasets``), verifies the
+    table against the ``SignalWeightsTS`` contract as the Markets workload, and needs the signal's
+    ``SignalMetadata`` row, which every signal run writes first.
+    """
+
+    from msm_portfolios.api.datasets import PortfolioDatasets
+
+    return PortfolioDatasets.register_signal(
+        {
+            "signal_uid": str(signal_uid),
+            "signal_meta_table_uid": str(registered_time_index_meta_table(storage).uid),
+        }
+    )
+
+
+def register_signal_series(configuration: Any, *, signal_uid: str) -> Any | None:
+    """Bind a provider signal configuration's signal to this connector's signal instance.
+
+    ``None`` while the configuration is on the core table: Markets reads an unbound signal there.
+    """
+
+    table = signal_weights_table(configuration)
+    if table is None:
+        return None
+    return bind_signal_series(signal_uid, table)
+
+
 def register_portfolio_series(
     configuration: Any,
     signal_configuration: Any,
     *,
     portfolio_uid: Any,
+    signal_uid: str | None = None,
 ) -> Any | None:
     """Record a provider portfolio's instance tables in the Markets catalog and reconcile it.
 
@@ -229,6 +266,10 @@ def register_portfolio_series(
     portfolio on provider tables and the series cutover calls it once the history is copied.
     A portfolio still on core tables gets no catalog row, so Markets keeps reading its core
     tables. Markets verifies each table, so its workload needs ``data_viewer`` on them first.
+
+    ``signal_uid`` is the portfolio's signal. When it lives in the signal instance it is also
+    bound by uid (:func:`bind_signal_series`): ``register`` binds only a signal the Portfolio row
+    names, and a USD-M Portfolio row names none.
     """
 
     tables = portfolio_series_tables(configuration)
@@ -254,7 +295,10 @@ def register_portfolio_series(
             else str(registered_time_index_meta_table(signal_table).uid)
         ),
     }
-    return PortfolioDatasets.register(registration, reconcile=True)
+    state = PortfolioDatasets.register(registration, reconcile=True)
+    if signal_table is not None and signal_uid:
+        bind_signal_series(signal_uid, signal_table)
+    return state
 
 
 def interpolated_prices_storage_arguments(*, provider_registered: bool) -> dict[str, Any]:

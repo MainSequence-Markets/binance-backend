@@ -179,6 +179,9 @@ foreign keys to Markets tables are references, not attachments. `Asset.filter(..
 `Portfolio.upsert(...)`, `SignalMetadata.upsert(...)` and the publication composites
 (`AccountHoldingsSnapshots.publish`, `AssetSnapshots.publish`) then run on the Markets API as the
 workload. Reads are set-based: one row call per set of identifiers, never one per row.
+Currency spots and futures are registered with one `CurrencySpot.upsert_many` and one
+`Future.upsert_many` call per registration (resources `currency-spot` and `future`), wherever
+assets are registered: the API and the signal Job's Universe refresh.
 
 Two things make the calls work in each Environment:
 
@@ -193,7 +196,7 @@ Two things make the calls work in each Environment:
 | Workload | `MARKETS_REGISTRY_WRITERS` resources |
 |---|---|
 | `binance-connectors-api` | `asset-type`, `asset`, `currency-spot`, `future`, `index-type`, `index`, `asset-snapshots`, `asset-category`, `account`, `account-holdings-set`, `account-holdings`, `signal-metadata` |
-| `binance-market-cap-signal` | `asset-type`, `asset`, `currency-spot`, `future`, `index-type`, `index`, `asset-snapshots`, `asset-category`, `signal-metadata` |
+| `binance-market-cap-signal` | `asset-type`, `asset`, `currency-spot`, `future`, `index-type`, `index`, `asset-snapshots`, `asset-category`, `signal-metadata`, `portfolio-datasets` |
 | `binance-market-cap-portfolio` | `calendar`, `calendar-date`, `calendar-session`, `calendar-event`, `portfolio`, `signal-metadata`, `portfolio-datasets` |
 | `migrate-binance-credentials` | `account` |
 | `binance-bars-update` | none (reads only) |
@@ -233,9 +236,10 @@ deployment applies the migration, and a person runs the rest.
 3. **Grant Markets read access.** The `binance-connectors` namespace owner grants the Markets
    workload User `data_viewer` on `binance_connectors__portfoliosts__main`,
    `binance_connectors__portfolioweightsts__main` and `binance_connectors__signalweightsts__main`:
-   `PortfolioDatasets.register` verifies each table as the Markets workload, and Markets reads
-   catalogued portfolios from them. Grant nothing on `binance_connectors__acct_spot` or
-   `binance_connectors__acct_usdm` (their encrypted credential columns), and never for `include`.
+   `PortfolioDatasets.register` and `PortfolioDatasets.register_signal` verify each table as the
+   Markets workload, and Markets reads catalogued portfolios and bound signals from them. Grant
+   nothing on `binance_connectors__acct_spot` or `binance_connectors__acct_usdm` (their encrypted
+   credential columns), and never for `include`.
 4. **Dry run.** As a person with `data_viewer` on the core `SignalWeightsTS`, `PortfoliosTS`,
    `PortfolioWeightsTS`, `PortfolioRebalanceStateTS` and `PortfolioEventLedgerTS` tables and
    Writer on `binance-connectors`, run `binance-connectors portfolio move-series`. It reads and
@@ -243,15 +247,26 @@ deployment applies the migration, and a person runs the rest.
 5. **Move.** Between scheduled runs (signals at 00:30, portfolios at 02:00 UTC) and with no manual
    run pending, run `binance-connectors portfolio move-series --execute`. For each signal, then
    each portfolio, it copies the rows into the instance with a `BinanceSeriesCopy` run, checks that
-   both sides hold the same number of rows, sets `series_storage = provider` and, for a portfolio
-   that has run, calls `PortfolioDatasets.register` last. A configuration with a pending or running
+   both sides hold the same number of rows, sets `series_storage = provider`, then binds the signal
+   to the instance with `PortfolioDatasets.register_signal` or, for a portfolio that has run,
+   calls `PortfolioDatasets.register` last (and binds the portfolio's signal by uid: a USD-M
+   Portfolio row names no signal). A configuration with a pending or running
    Job run, or an incomplete copy, is reported and left on core tables; run the command again
    until it reports `"pending": 0`. Calendar events and interpolated prices are not copied: the
    first run rebuilds them from the Markets calendar and the bars, so that run takes longer.
 6. **Verify.** `PortfolioDatasets.get(portfolio_uids=[...])` (or the Markets portfolio catalog
-   route) shows each moved portfolio `populated`; the next Portfolio Job runs report
-   `dataset_catalog` in their summary; signal observations and the USD-M accounting route read
-   the instances.
+   route) shows each moved portfolio `populated`; the next signal and Portfolio Job runs report
+   `dataset_catalog` in their summary (an `error` there means the binding was refused, usually
+   for a missing step 3 grant, and the next run tries again); signal observations and the USD-M
+   accounting route read the instances.
+
+   **Rolling back.** Until step 7, `binance-connectors portfolio move-series --rollback` (dry run;
+   add `--execute`, and optionally `--signal-configuration-uid` / `--portfolio-configuration-uid`)
+   moves configurations on the instances back: portfolios first, it copies the rows the instances
+   gained since the move into the core tables, removes each portfolio's catalog row with
+   `PortfolioDatasets.unregister(portfolio_uid=...)`, binds each signal to the table it now lives
+   in with `PortfolioDatasets.register_signal`, then sets `series_storage = markets`. It writes the
+   core tables, so it needs the Team's Writer on `mainsequence.markets`; the instance rows stay.
 7. **Drop the Markets grant.** When step 5 reports nothing pending and this Environment's
    `binance_connectors__interpolated_prices__<suffix>` table is registered (step 2), an Organization admin removes
    the Team's Writer on `mainsequence.markets` and grants nothing in its place: the workloads then

@@ -3,7 +3,8 @@
 Six contract instances (values, weights, signal weights, rebalance state, calendar events, event
 ledger) and the InterpolatedPrices table belong to ``binance-connectors``; each configuration's
 ``series_storage`` says whether its history has moved there; the move copies rows, flips the
-configuration and only then registers the Markets catalog row.
+configuration and only then registers the Markets catalog row and binds its signals. A rollback
+copies the new rows back, removes the catalog row and flips the configuration back.
 """
 
 from __future__ import annotations
@@ -323,11 +324,23 @@ def test_moving_a_signal_copies_then_switches(monkeypatch) -> None:
             kwargs["contract"], kwargs["dimension"], kwargs["key"], 3, 0 if kwargs["dry_run"] else 3, not kwargs["dry_run"]
         )
 
+    from src.portfolios import signal_execution
+
     monkeypatch.setattr(series_cutover, "_copy_key", copy_key)
     monkeypatch.setattr(
         configurations,
         "set_series_storage",
         lambda kind, uid, storage: calls.append(("switch", (kind, str(uid), storage))),
+    )
+    moved = _signal_configuration("provider")
+    monkeypatch.setattr(configurations, "get_signal_configuration", lambda uid: moved)
+    monkeypatch.setattr(
+        signal_execution,
+        "register_signal_series_catalog",
+        lambda configuration, *, signal_uid: calls.append(
+            ("bind", (configuration.series_storage, signal_uid))
+        )
+        or {"signal_uid": signal_uid},
     )
     monkeypatch.setattr(
         "src.portfolios.universe_market_cap_signal.build_universe_market_cap_signal",
@@ -343,7 +356,10 @@ def test_moving_a_signal_copies_then_switches(monkeypatch) -> None:
         ("copy", ("SignalWeightsTS", "signal-uid", True)),
         ("copy", ("SignalWeightsTS", "signal-uid", False)),
         ("switch", ("signal", str(configuration.uid), "provider")),
+        # Bound in Markets only once the configuration writes the instance.
+        ("bind", ("provider", "signal-uid")),
     ]
+    assert done.summary()["catalog"] == {"signal_uid": "signal-uid"}
 
 
 def test_an_incomplete_copy_leaves_the_portfolio_on_core_tables(monkeypatch) -> None:
@@ -398,8 +414,8 @@ def test_moving_a_portfolio_registers_the_catalog_after_the_switch(monkeypatch) 
     monkeypatch.setattr(
         series_storage,
         "register_portfolio_series",
-        lambda configuration, signal_configuration, *, portfolio_uid: order.append(
-            f"catalog {configuration.series_storage}"
+        lambda configuration, signal_configuration, *, portfolio_uid, signal_uid: order.append(
+            f"catalog {configuration.series_storage} {signal_uid}"
         ),
     )
     monkeypatch.setattr(
@@ -423,7 +439,8 @@ def test_moving_a_portfolio_registers_the_catalog_after_the_switch(monkeypatch) 
         "copy PortfolioEventLedgerTS",
         "copy SignalWeightsTS",
         "switch",
-        "catalog provider",
+        # The USD-M Portfolio row names no signal, so the exposure signal is bound by uid.
+        "catalog provider exposure-signal",
     ]
 
 
@@ -461,8 +478,8 @@ def test_a_copy_writes_through_the_instance_and_counts_both_sides(monkeypatch) -
     instance = series_storage.provider_signal_weights_storage()
     result = series_cutover._copy_key(
         contract="SignalWeightsTS",
-        core_storage=SignalWeightsStorage,
-        instance_storage=instance,
+        source_storage=SignalWeightsStorage,
+        target_storage=instance,
         dimension="signal_uid",
         key="signal-uid",
         dry_run=False,
@@ -513,6 +530,7 @@ def test_a_refused_catalog_registration_is_reported_not_raised(monkeypatch) -> N
     resolved = SimpleNamespace(
         configuration=_portfolio_configuration("provider"),
         signal_configuration=_signal_configuration("provider"),
+        signal_uid="signal-uid",
     )
 
     state = execution.register_portfolio_series_catalog(resolved, portfolio_uid="p")
@@ -521,3 +539,319 @@ def test_a_refused_catalog_registration_is_reported_not_raised(monkeypatch) -> N
         "error": "LookupError: PortfoliosTS instance 'x' is not a visible TimeIndexMetaTable"
     }
     assert execution._summarize_catalog_state(state) == {"error": state["error"]}
+
+
+def _fake_registered_tables(monkeypatch, series_storage) -> None:
+    """Every storage's registered uid is its physical table name."""
+
+    monkeypatch.setattr(
+        series_storage,
+        "registered_time_index_meta_table",
+        lambda storage: SimpleNamespace(uid=storage.__table__.name),
+    )
+
+
+def test_a_portfolio_signal_is_bound_by_uid_when_it_lives_in_the_instance(monkeypatch) -> None:
+    from msm_portfolios.api.datasets import PortfolioDatasets
+
+    from src.portfolios import series_storage
+
+    _fake_registered_tables(monkeypatch, series_storage)
+    calls: list[tuple[str, Any]] = []
+    monkeypatch.setattr(
+        PortfolioDatasets,
+        "register",
+        classmethod(lambda cls, registration, reconcile=True: calls.append(("register", registration["signal_meta_table_uid"])) or "state"),
+    )
+    monkeypatch.setattr(
+        PortfolioDatasets,
+        "register_signal",
+        classmethod(lambda cls, registration: calls.append(("register_signal", registration)) or registration),
+    )
+    configuration = _portfolio_configuration("provider", exposure_type="usdm_perpetual")
+
+    state = series_storage.register_portfolio_series(
+        configuration,
+        _signal_configuration("markets"),
+        portfolio_uid=configuration.portfolio_uid,
+        signal_uid="exposure-signal",
+    )
+    series_storage.register_portfolio_series(
+        configuration,
+        _signal_configuration("markets", derived=True),
+        portfolio_uid=configuration.portfolio_uid,
+        signal_uid="source-signal",
+    )
+
+    assert state == "state"
+    assert calls == [
+        ("register", INSTANCE_TABLES["SignalWeightsTS"]),
+        (
+            "register_signal",
+            {
+                "signal_uid": "exposure-signal",
+                "signal_meta_table_uid": INSTANCE_TABLES["SignalWeightsTS"],
+            },
+        ),
+        # The source signal of a Derived Universe stays where its configuration put it.
+        ("register", None),
+    ]
+
+
+def test_a_signal_run_binds_a_provider_signal_and_reports_a_refusal(monkeypatch) -> None:
+    from msm_portfolios.api.datasets import PortfolioDatasets
+    from msm_portfolios.services.portfolio_datasets import SignalDatasetRegistration
+
+    from src.portfolios import series_storage, signal_execution
+
+    _fake_registered_tables(monkeypatch, series_storage)
+    bound: list[dict[str, Any]] = []
+    monkeypatch.setattr(
+        PortfolioDatasets,
+        "register_signal",
+        classmethod(
+            lambda cls, registration: bound.append(registration)
+            or SignalDatasetRegistration.model_validate(registration)
+        ),
+    )
+
+    provider = signal_execution.register_signal_series_catalog(
+        _signal_configuration("provider"), signal_uid="signal-uid"
+    )
+    core = signal_execution.register_signal_series_catalog(
+        _signal_configuration("markets"), signal_uid="signal-uid"
+    )
+
+    assert provider == {
+        "signal_uid": "signal-uid",
+        "signal_meta_table_uid": INSTANCE_TABLES["SignalWeightsTS"],
+    }
+    assert core is None
+    assert len(bound) == 1
+
+    def refuse(cls, registration):
+        raise LookupError("Signal 'signal-uid' has no SignalMetadata row")
+
+    monkeypatch.setattr(PortfolioDatasets, "register_signal", classmethod(refuse))
+    assert signal_execution.register_signal_series_catalog(
+        _signal_configuration("provider"), signal_uid="signal-uid"
+    ) == {"error": "LookupError: Signal 'signal-uid' has no SignalMetadata row"}
+
+
+def _record_rollback(monkeypatch, *, copied_rows: int = 3) -> list[tuple[str, Any]]:
+    from msm_portfolios.api.datasets import PortfolioDatasets
+
+    from src.portfolios import configurations, series_cutover, series_storage
+
+    calls: list[tuple[str, Any]] = []
+    _fake_registered_tables(monkeypatch, series_storage)
+
+    def copy_key(**kwargs):
+        calls.append(
+            (
+                "copy",
+                (
+                    kwargs["contract"],
+                    kwargs["source_storage"].__table__.name,
+                    kwargs["target_storage"].__table__.name,
+                    kwargs["key"],
+                ),
+            )
+        )
+        target = 0 if kwargs["dry_run"] else copied_rows
+        return series_cutover.SeriesCopyResult(
+            kwargs["contract"], kwargs["dimension"], kwargs["key"], 3, target, not kwargs["dry_run"]
+        )
+
+    monkeypatch.setattr(series_cutover, "_copy_key", copy_key)
+    monkeypatch.setattr(
+        configurations,
+        "set_series_storage",
+        lambda kind, uid, storage: calls.append(("switch", (kind, storage))),
+    )
+    monkeypatch.setattr(
+        PortfolioDatasets,
+        "unregister",
+        classmethod(lambda cls, *, portfolio_uid: calls.append(("unregister", str(portfolio_uid))) or "removed"),
+    )
+    monkeypatch.setattr(
+        PortfolioDatasets,
+        "register_signal",
+        classmethod(
+            lambda cls, registration: calls.append(
+                ("bind", (registration["signal_uid"], registration["signal_meta_table_uid"]))
+            )
+            or "bound"
+        ),
+    )
+    monkeypatch.setattr(
+        "src.portfolios.exposure_signal.build_portfolio_exposure_signal",
+        lambda *args, **kwargs: SimpleNamespace(signal_uid="exposure-signal"),
+    )
+    monkeypatch.setattr(
+        "src.portfolios.universe_market_cap_signal.build_universe_market_cap_signal",
+        lambda configuration: SimpleNamespace(signal_uid="source-signal"),
+    )
+    return calls
+
+
+def test_rolling_back_a_usdm_portfolio_copies_back_unregisters_then_switches(monkeypatch) -> None:
+    from msm_portfolios.time_index.portfolios.storage import PortfolioEventLedgerStorage
+    from msm_portfolios.time_index.signals.storage import SignalWeightsStorage
+
+    from src.portfolios import series_cutover
+    from src.portfolios.execution import portfolio_unique_identifier
+
+    calls = _record_rollback(monkeypatch)
+    configuration = _portfolio_configuration("provider", exposure_type="usdm_perpetual")
+
+    dry = series_cutover._roll_back_portfolio(
+        configuration,
+        signal_configuration=_signal_configuration("markets"),
+        dry_run=True,
+        emit=None,
+    )
+    assert dry.moved is False
+    assert [name for name, _ in calls] == ["copy", "copy"]
+    calls.clear()
+
+    move = series_cutover._roll_back_portfolio(
+        configuration,
+        signal_configuration=_signal_configuration("markets"),
+        dry_run=False,
+        emit=None,
+    )
+
+    core_signal = SignalWeightsStorage.__table__.name
+    assert move.moved is True
+    # Copies run from the instances back into the core tables.
+    assert calls == [
+        (
+            "copy",
+            (
+                "PortfolioEventLedgerTS",
+                INSTANCE_TABLES["PortfolioEventLedgerTS"],
+                PortfolioEventLedgerStorage.__table__.name,
+                portfolio_unique_identifier(configuration.uid),
+            ),
+        ),
+        ("copy", ("SignalWeightsTS", INSTANCE_TABLES["SignalWeightsTS"], core_signal, "exposure-signal")),
+        ("unregister", str(configuration.portfolio_uid)),
+        # The exposure signal left the instance with its portfolio.
+        ("bind", ("exposure-signal", core_signal)),
+        ("switch", ("portfolio", "markets")),
+    ]
+    assert move.summary()["catalog"] == ["removed", "bound"]
+
+
+def test_rolling_back_a_spot_portfolio_keeps_a_provider_signal_bound(monkeypatch) -> None:
+    from src.portfolios import series_cutover
+
+    calls = _record_rollback(monkeypatch)
+
+    move = series_cutover._roll_back_portfolio(
+        _portfolio_configuration("provider"),
+        signal_configuration=_signal_configuration("provider"),
+        dry_run=False,
+        emit=None,
+    )
+
+    assert move.moved is True
+    assert [name for name, _ in calls] == [
+        "copy",
+        "copy",
+        "copy",
+        "unregister",
+        "bind",
+        "switch",
+    ]
+    # unregister clears the binding of the signal the Portfolio row names; the signal
+    # configuration still writes the instance, so it is bound there again.
+    assert calls[4] == ("bind", ("source-signal", INSTANCE_TABLES["SignalWeightsTS"]))
+
+
+def test_an_incomplete_copy_back_leaves_the_portfolio_on_the_instances(monkeypatch) -> None:
+    from src.portfolios import series_cutover
+
+    calls = _record_rollback(monkeypatch, copied_rows=2)
+
+    move = series_cutover._roll_back_portfolio(
+        _portfolio_configuration("provider"),
+        signal_configuration=_signal_configuration("markets"),
+        dry_run=False,
+        emit=None,
+    )
+
+    assert move.moved is False
+    assert {name for name, _ in calls} == {"copy"}
+
+
+def test_rolling_back_a_signal_copies_back_binds_the_core_table_then_switches(monkeypatch) -> None:
+    from msm_portfolios.time_index.signals.storage import SignalWeightsStorage
+
+    from src.portfolios import series_cutover
+
+    calls = _record_rollback(monkeypatch)
+
+    move = series_cutover._roll_back_signal(
+        _signal_configuration("provider"), dry_run=False, emit=None
+    )
+
+    core_signal = SignalWeightsStorage.__table__.name
+    assert move.moved is True
+    assert calls == [
+        ("copy", ("SignalWeightsTS", INSTANCE_TABLES["SignalWeightsTS"], core_signal, "source-signal")),
+        ("bind", ("source-signal", core_signal)),
+        ("switch", ("signal", "markets")),
+    ]
+
+
+def test_rollback_selects_provider_configurations_and_moves_portfolios_first(monkeypatch) -> None:
+    from src.portfolios import configurations, series_cutover
+
+    signals = [
+        _signal_configuration("provider"),
+        SimpleNamespace(**{**vars(_signal_configuration("markets")), "uid": uuid.UUID(int=5)}),
+    ]
+    portfolios = [_portfolio_configuration("provider")]
+    monkeypatch.setattr(
+        "src.assets.msm_runtime.create_portfolio_markets_runtime", lambda: None
+    )
+    monkeypatch.setattr(
+        "src.markets_api.filter_rows",
+        lambda row_class, **kwargs: signals
+        if row_class is configurations.BinanceMarketCapSignalConfiguration
+        else portfolios,
+    )
+    monkeypatch.setattr(series_cutover, "_active_runs", lambda kind, uids: set())
+    monkeypatch.setattr(
+        configurations,
+        "signal_configurations_by_uids",
+        lambda uids: {str(signals[0].uid): signals[0]},
+    )
+    order: list[tuple[str, str]] = []
+
+    def handler(kind):
+        def run(configuration, **kwargs):
+            order.append((kind, str(configuration.uid)))
+            return series_cutover.SeriesMove(kind, str(configuration.uid), "x", moved=True)
+
+        return run
+
+    for name in ("_move_signal", "_roll_back_signal"):
+        monkeypatch.setattr(series_cutover, name, handler(name))
+    for name in ("_move_portfolio", "_roll_back_portfolio"):
+        monkeypatch.setattr(series_cutover, name, handler(name))
+
+    report = series_cutover.move_series(dry_run=False, rollback=True, emit=None)
+
+    assert order == [
+        ("_roll_back_portfolio", str(portfolios[0].uid)),
+        ("_roll_back_signal", str(signals[0].uid)),
+    ]
+    assert report.summary()["rollback"] is True
+    order.clear()
+
+    series_cutover.move_series(dry_run=False, emit=None)
+    # Nothing selected is on core tables except the second signal.
+    assert order == [("_move_signal", str(uuid.UUID(int=5)))]

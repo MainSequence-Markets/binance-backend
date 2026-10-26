@@ -414,7 +414,8 @@ def build_parser() -> argparse.ArgumentParser:
     move_series_help = (
         "Copy the history of signal and portfolio configurations still on the ms-markets core "
         "tables into this connector's instances, switch them over and register their Markets "
-        "catalog rows (ms-markets ADR 0047). Without --execute it only reads and counts."
+        "catalog rows (ms-markets ADR 0047). With --rollback, move configurations on the "
+        "instances back to the core tables. Without --execute it only reads and counts."
     )
     portfolio_move_series_parser = portfolio_subparsers.add_parser(
         "move-series",
@@ -440,6 +441,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--execute",
         action="store_true",
         help="Copy, switch and register. Without it the command is a dry run.",
+    )
+    portfolio_move_series_parser.add_argument(
+        "--rollback",
+        action="store_true",
+        help=(
+            "Move the selected (default: every) configuration on this connector's instances back: "
+            "copy their new rows into the core tables, remove each portfolio's Markets catalog "
+            "row (PortfolioDatasets.unregister), bind each signal where it lives and switch them "
+            "to the core tables. Needs Writer on mainsequence.markets."
+        ),
     )
     portfolio_move_series_parser.set_defaults(handler=_run_portfolio_move_series)
 
@@ -739,6 +750,7 @@ def _run_portfolio_move_series(args: argparse.Namespace) -> int:
         signal_configuration_uids=args.signal_configuration_uid,
         portfolio_configuration_uids=args.portfolio_configuration_uid,
         dry_run=not args.execute,
+        rollback=args.rollback,
         emit=print,
     )
     print(json.dumps(report.summary(), default=str, indent=2, sort_keys=True))

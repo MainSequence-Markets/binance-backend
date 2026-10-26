@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -10,6 +11,8 @@ from src.portfolios.configurations import (
     get_signal_configuration,
 )
 from src.portfolios.universe_market_cap_signal import build_universe_market_cap_signal
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,9 +26,38 @@ class SignalExecutionResult:
     observation_at: str
     market_cap_row_count: int
     signal_weight_row_count: int
+    dataset_catalog: dict[str, Any] | None = None
 
     def summary(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def register_signal_series_catalog(configuration: Any, *, signal_uid: str) -> dict[str, Any] | None:
+    """Bind a provider signal to this connector's signal instance in Markets after its run.
+
+    ``PortfolioDatasets.register_signal`` (ms-markets ADR 0047) lets Markets read a signal no
+    catalogued portfolio names, such as a signal with no portfolio or the source signal of a
+    USD-M exposure signal. The rows are already written, so a refused binding (for example while
+    the Markets workload has no ``data_viewer`` on the instance) does not fail the run: it is
+    logged and reported as ``dataset_catalog.error``, and the next run binds again. ``None`` for a
+    configuration on the core table.
+    """
+
+    from msm.api.remote import MarketsApiError
+
+    from src.portfolios.series_storage import register_signal_series
+
+    try:
+        registration = register_signal_series(configuration, signal_uid=signal_uid)
+    except (LookupError, PermissionError, ValueError, MarketsApiError) as exc:
+        logger.warning(
+            "Signal %s was not bound to its instance in Markets: %s", signal_uid, exc
+        )
+        return {"error": f"{type(exc).__name__}: {exc}"}
+    if registration is None:
+        return None
+    dump = getattr(registration, "model_dump", None)
+    return dump(mode="json") if callable(dump) else dict(registration)
 
 
 def _run_rows(result: Any) -> int:
@@ -80,6 +112,7 @@ def execute_signal_configuration(configuration_uid: Any) -> SignalExecutionResul
         asset_identifiers=asset_identifiers,
     )
     signal_result = signal.run(update_tree=False)
+    catalog = register_signal_series_catalog(configuration, signal_uid=signal.signal_uid)
     return SignalExecutionResult(
         configuration_uid=str(configuration.uid),
         universe_uid=str(configuration.universe_uid),
@@ -94,7 +127,12 @@ def execute_signal_configuration(configuration_uid: Any) -> SignalExecutionResul
         observation_at=plan.observed_at.isoformat(),
         market_cap_row_count=int(universe_result["published_row_count"]),
         signal_weight_row_count=_run_rows(signal_result),
+        dataset_catalog=catalog,
     )
 
 
-__all__ = ["SignalExecutionResult", "execute_signal_configuration"]
+__all__ = [
+    "SignalExecutionResult",
+    "execute_signal_configuration",
+    "register_signal_series_catalog",
+]
