@@ -432,7 +432,8 @@ def test_a_signal_run_binds_a_provider_signal_and_reports_a_refusal(monkeypatch)
 
 
 # The cutover builds the shared ms-markets moves; these fakes sit at their seams: the row copy
-# (copy_time_index_rows), the catalog (PortfolioDatasets) and the Portfolio row read.
+# (copy_time_index_rows), the catalog (PortfolioDatasets), and the Portfolio and SignalMetadata
+# row reads.
 
 CORE_TABLES = {
     "PortfoliosTS": "PortfoliosStorage",
@@ -458,18 +459,23 @@ def _core_table(contract: str) -> str:
 
 
 def _shared_moves(
-    monkeypatch, *, missing_after_copy: int = 0, current_signal: str | None = None
+    monkeypatch,
+    *,
+    missing_after_copy: int = 0,
+    current_signal: str | None = None,
+    signals_with_metadata: tuple[str, ...] = ("source-signal", "exposure-signal"),
 ) -> list[tuple[str, Any]]:
     from msm.api.portfolios import Portfolio
     from msm.storage_copies import KeyCopy, TimeIndexCopyReport
     from msm_portfolios.api.datasets import PortfolioDatasets
+    from msm_portfolios.api.market_metadata import SignalMetadata
     from msm_portfolios.services import series_moves
 
     from src.portfolios import configurations, series_storage
 
     calls: list[tuple[str, Any]] = []
 
-    def copy(source, target, *, key_column, keys, dry_run=False):
+    def copy(source, target, *, key_column, keys, dry_run=False, **_tuning):
         keys = tuple(keys)
         calls.append(("copy", (source.__table__.name, target.__table__.name, key_column, keys)))
         missing = 3 if dry_run else missing_after_copy
@@ -495,6 +501,17 @@ def _shared_moves(
         "get_by_uid",
         classmethod(lambda cls, uid: SimpleNamespace(uid=uid, signal_uid=current_signal)),
     )
+    monkeypatch.setattr(
+        SignalMetadata,
+        "filter",
+        classmethod(
+            lambda cls, *, signal_uid__in, limit: [
+                SimpleNamespace(signal_uid=uid)
+                for uid in signal_uid__in
+                if uid in signals_with_metadata
+            ][:limit]
+        ),
+    )
     for name in ("register", "register_signal", "unregister", "unregister_signal"):
 
         def record(cls, *args, _name=name, **kwargs):
@@ -518,10 +535,14 @@ def _shared_moves(
     return calls
 
 
-def _run(moves: list[Any], *, rollback: bool = False, dry_run: bool = False):
+def _run(
+    moves: list[Any], *, rollback: bool = False, dry_run: bool = False, stop_on_error: bool = True
+):
     from msm.storage_copies import run_series_moves
 
-    return run_series_moves(moves, rollback=rollback, dry_run=dry_run, stop_on_error=True)
+    return run_series_moves(
+        moves, rollback=rollback, dry_run=dry_run, stop_on_error=stop_on_error
+    )
 
 
 def test_moving_a_signal_copies_switches_then_binds_it(monkeypatch) -> None:
@@ -680,7 +701,7 @@ def test_rolling_back_a_usdm_portfolio_copies_back_unregisters_then_switches(mon
         (INSTANCE_TABLES["PortfolioEventLedgerTS"], _core_table("PortfolioEventLedgerTS")),
     ]
     assert [item for item in calls if item[0] != "copy"] == [
-        ("unregister", {"portfolio_uid": configuration.portfolio_uid}),
+        ("unregister", {"portfolio_uid": configuration.portfolio_uid, "unbind_signal": False}),
         # The exposure signal left the instance with its portfolio.
         ("unregister_signal", {"signal_uid": "exposure-signal"}),
         ("switch", ("portfolio", "markets")),
@@ -702,17 +723,11 @@ def test_rolling_back_a_spot_portfolio_keeps_a_provider_signal_bound(monkeypatch
     )
 
     assert [result.status for result in report.results] == ["rolled_back"]
-    # unregister clears the binding of the signal the Portfolio row names; the signal
-    # configuration still writes the instance, so it is bound there again.
-    assert [item for item in calls if item[0] != "copy"][1:] == [
+    # The signal configuration still writes the instance, so its binding stays: the catalog row
+    # goes without unbinding the Portfolio row's signal, and no signal is unbound.
+    assert [item for item in calls if item[0] != "copy"] == [
+        ("unregister", {"portfolio_uid": uuid.UUID(int=11), "unbind_signal": False}),
         ("switch", ("portfolio", "markets")),
-        (
-            "register_signal",
-            {
-                "signal_uid": "source-signal",
-                "signal_meta_table_uid": INSTANCE_TABLES["SignalWeightsTS"],
-            },
-        ),
     ]
 
 
@@ -823,15 +838,60 @@ def test_rollback_selects_moved_configurations_skips_active_runs_and_runs_portfo
     assert moved["pending"] == 0
 
 
-def test_msm_series_callables_return_the_shared_moves(monkeypatch) -> None:
-    from msm_cli.rename_preflight import load_objects
-    from msm_portfolios.services.series_moves import PortfolioSeriesMove, SignalSeriesMove
+def test_a_signal_without_metadata_fails_the_move_before_the_switch(monkeypatch) -> None:
+    from src.portfolios import series_cutover
+
+    calls = _shared_moves(monkeypatch, signals_with_metadata=("source-signal",))
+
+    report = _run(
+        [
+            series_cutover.portfolio_series_move(
+                _portfolio_configuration("markets", exposure_type="usdm_perpetual"),
+                _signal_configuration("markets"),
+            )
+        ],
+        stop_on_error=False,
+    )
+
+    (result,) = report.results
+    assert result.status == "failed"
+    assert "exposure-signal" in result.detail
+    # A USD-M portfolio that never ran has no exposure SignalMetadata row: nothing switched or
+    # reached the catalog.
+    assert {name for name, _ in calls} == {"copy"}
+
+
+def test_msm_series_passes_the_direction_to_series_moves(monkeypatch) -> None:
+    import argparse
+    import contextlib
+    import io
+    import json
+
+    from msm_cli.main import series_command
 
     _shared_moves(monkeypatch, current_signal="source-signal")
     _configuration_rows(monkeypatch)
 
-    rollbacks = load_objects("src.portfolios.series_cutover:series_rollbacks")
-    moves = load_objects("src.portfolios.series_cutover:series_moves")
+    def run(direction: str) -> dict[str, Any]:
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            series_command(
+                argparse.Namespace(
+                    series=direction,
+                    moves="src.portfolios.series_cutover:series_moves",
+                    execute=False,
+                    emit_json=True,
+                )
+            )
+        return json.loads(output.getvalue())
 
-    assert [type(move) for move in rollbacks] == [SignalSeriesMove, PortfolioSeriesMove]
-    assert [type(move) for move in moves] == [SignalSeriesMove]
+    rollback = run("rollback")
+    move = run("move")
+
+    # The portfolio with an active Job run is left out; msm reports only what it runs.
+    assert [(item["kind"], item["status"]) for item in rollback["results"]] == [
+        ("portfolio", "planned"),
+        ("signal", "planned"),
+    ]
+    assert rollback["rollback"] is True
+    assert [item["kind"] for item in move["results"]] == ["signal"]

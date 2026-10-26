@@ -13,12 +13,15 @@ with the shared ms-markets moves (``msm_portfolios.services.series_moves``, run 
   holds) of a USD-M portfolio.
 
 ms-markets fixes the order. A move copies only the rows the instance lacks, checks every key (an
-incomplete copy changes nothing), calls back here to set ``series_storage = "provider"``, binds the
-moved signals with ``PortfolioDatasets.register_signal`` and writes the portfolio catalog row last
-with ``PortfolioDatasets.register``. Signals move before portfolios. ``--rollback`` runs portfolios
+incomplete copy changes nothing), refuses a signal without a ``SignalMetadata`` row (such as the
+exposure signal of a USD-M portfolio that never ran) before anything switches, calls back here to
+set ``series_storage = "provider"``, binds the moved signals with
+``PortfolioDatasets.register_signal`` and writes the portfolio catalog row last with
+``PortfolioDatasets.register``. Signals move before portfolios. ``--rollback`` runs portfolios
 first: it copies the rows the instances gained back into the core tables, removes the catalog row
-(``unregister``), clears the moved signals' bindings (``unregister_signal``), then sets
-``series_storage = "markets"``. The instance rows stay.
+(``unregister(..., unbind_signal=False)``), clears the bindings of the signals that moved with the
+portfolio or on their own (``unregister_signal``), then sets ``series_storage = "markets"``. A
+signal configuration that stays on the instance keeps its binding. The instance rows stay.
 
 Rows are copied, never recomputed: the signals come from live market-cap observations and
 Universe memberships that change over time. Calendar events and interpolated prices are not
@@ -26,8 +29,8 @@ copied: both are deterministic functions of the Markets calendar and of this con
 and the first run rebuilds them.
 
 What stays here is Binance's: selection by ``series_storage`` and refusing a configuration with a
-pending or running Job run (reported as skipped). ``series_moves`` and ``series_rollbacks`` return
-the same moves for ``msm series move|rollback``.
+pending or running Job run (reported as skipped). ``series_moves`` returns the same moves for
+``msm series move|rollback``, which passes it ``rollback=``.
 
 The command reads the core tables, so the person who runs it needs ``data_viewer`` on them, Writer
 on ``binance-connectors`` and the write-policy resource ``portfolio-datasets`` (a rollback writes
@@ -56,7 +59,6 @@ __all__ = [
     "portfolio_series_move",
     "select_series_moves",
     "series_moves",
-    "series_rollbacks",
     "signal_series_move",
 ]
 
@@ -206,12 +208,6 @@ def portfolio_series_move(configuration: Any, signal_configuration: Any) -> Any:
             weights=provider_portfolio_weights_storage(),
             rebalance_state=provider_portfolio_rebalance_state_storage(),
         )
-    switch_back = _switch("portfolio", configuration.uid, SERIES_STORAGE_MARKETS)
-
-    def on_rolled_back() -> Any:
-        switch_back()
-        return _rebind_signal_left_in_instance(configuration, signal_configuration)
-
     return PortfolioSeriesMove(
         portfolio_unique_identifier(configuration.uid),
         instances,
@@ -219,30 +215,7 @@ def portfolio_series_move(configuration: Any, signal_configuration: Any) -> Any:
         signal_uids=signal_uids,
         label=_label(configuration),
         on_copied=_switch("portfolio", configuration.uid, SERIES_STORAGE_PROVIDER),
-        on_rolled_back=on_rolled_back,
-    )
-
-
-def _rebind_signal_left_in_instance(configuration: Any, signal_configuration: Any) -> Any | None:
-    """Bind again a signal that stays in the instance after its portfolio rolled back.
-
-    ``PortfolioDatasets.unregister`` clears the binding of the signal the Portfolio row names when
-    the catalog row named the same table. A signal configuration that still writes the instance
-    keeps its binding this way; if it rolls back later in the same run, its own rollback clears
-    it. Without this the signal Job would restore the binding only after its next run. A refusal
-    is logged, not raised: the portfolio has rolled back by then.
-    """
-
-    if configuration.portfolio_uid is None or _portfolio_holds_its_signal(
-        configuration, signal_configuration
-    ):
-        return None
-    from .signal_execution import register_signal_series_catalog
-    from .universe_market_cap_signal import build_universe_market_cap_signal
-
-    return register_signal_series_catalog(
-        signal_configuration,
-        signal_uid=build_universe_market_cap_signal(signal_configuration).signal_uid,
+        on_rolled_back=_switch("portfolio", configuration.uid, SERIES_STORAGE_MARKETS),
     )
 
 
@@ -328,7 +301,14 @@ def select_series_moves(
     return moves, skipped
 
 
-def _selected_for_msm(*, rollback: bool) -> list[Any]:
+def series_moves(rollback: bool = False) -> list[Any]:
+    """``msm series move|rollback src.portfolios.series_cutover:series_moves``.
+
+    Every configuration on the core tables (a move) or on the instances (``rollback``, which
+    ``msm series rollback`` passes). A configuration with an active Job run is logged and left
+    out: ``msm`` reports only the moves it runs.
+    """
+
     from src.assets.msm_runtime import create_portfolio_markets_runtime
 
     create_portfolio_markets_runtime()
@@ -338,18 +318,6 @@ def _selected_for_msm(*, rollback: bool) -> list[Any]:
             "Skipping %s %s (%s): %s", item.kind, item.name, item.configuration_uid, item.reason
         )
     return moves
-
-
-def series_moves() -> list[Any]:
-    """``msm series move src.portfolios.series_cutover:series_moves``: every one on core tables."""
-
-    return _selected_for_msm(rollback=False)
-
-
-def series_rollbacks() -> list[Any]:
-    """``msm series rollback src.portfolios.series_cutover:series_rollbacks``: every moved one."""
-
-    return _selected_for_msm(rollback=True)
 
 
 def move_series(
