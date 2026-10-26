@@ -4,10 +4,8 @@ The storage is this connector's own: ``binance_connectors__interpolated_prices__
 ``binance-connectors`` namespace (ms-markets ADR 0047), built with
 ``configured_interpolated_prices_storage(..., namespace=, storage_app=, base=)``. Its identity
 suffix derives from the source bars table, cadence, upsample frequency and interpolation rule, so
-each Environment has its own table. Environments migrated before the move still hold the Markets
-copy (``ms_markets__interpolated_prices__<suffix>`` in ``mainsequence.markets``);
-:func:`resolve_interpolated_prices_storage` keeps reading and writing it until the provider table
-is registered, and ``binance-connectors portfolio move-series`` copies it across.
+each Environment has its own table. Interpolation always reads and writes it; the prices are a
+deterministic function of the bars, so its first run rebuilds the history.
 """
 
 from __future__ import annotations
@@ -41,7 +39,7 @@ def configured_binance_interpolated_prices_storage(
 
     from .series_storage import interpolated_prices_storage_arguments
 
-    arguments = interpolated_prices_storage_arguments(provider_registered=True)
+    arguments = interpolated_prices_storage_arguments()
     return configured_interpolated_prices_storage(
         source_time_index_meta_table_uid=str(source_time_index_meta_table_uid),
         source_cadence=str(source_cadence),
@@ -50,27 +48,6 @@ def configured_binance_interpolated_prices_storage(
         namespace=arguments["storage_namespace"],
         storage_app=arguments["storage_app"],
         base=arguments["storage_base"],
-    )
-
-
-def markets_binance_interpolated_prices_storage(
-    *,
-    source_time_index_meta_table_uid: str,
-    source_cadence: str,
-    upsample_frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID,
-    intraday_bar_interpolation_rule: str = PRICE_INTERPOLATION_RULE,
-) -> type[Any]:
-    """Return the Markets-namespace copy earlier revisions created (``ms_markets__...``)."""
-
-    from msm_portfolios.time_index.prices.storage import (
-        configured_interpolated_prices_storage,
-    )
-
-    return configured_interpolated_prices_storage(
-        source_time_index_meta_table_uid=str(source_time_index_meta_table_uid),
-        source_cadence=str(source_cadence),
-        upsample_frequency_id=str(upsample_frequency_id),
-        intraday_bar_interpolation_rule=str(intraday_bar_interpolation_rule),
     )
 
 
@@ -226,39 +203,6 @@ def find_interpolated_prices_storage_for_source(
     )
 
 
-def resolve_interpolated_prices_storage(
-    *,
-    source_time_index_meta_table_uid: str,
-    source_cadence: str,
-    upsample_frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID,
-    intraday_bar_interpolation_rule: str = PRICE_INTERPOLATION_RULE,
-) -> tuple[type[Any], Any | None, bool]:
-    """Return ``(storage, registered row, provider)`` for the table interpolation writes.
-
-    This connector's table once it is registered; before that, the Markets copy if an earlier
-    revision registered one. Interpolated prices are a deterministic function of the bars, so an
-    Environment that migrates the provider table moves to it at once; ``portfolio move-series``
-    copies the Markets rows so the first run does not recompute them. With neither registered,
-    the provider storage is returned with ``None``.
-    """
-
-    arguments = {
-        "source_time_index_meta_table_uid": source_time_index_meta_table_uid,
-        "source_cadence": source_cadence,
-        "upsample_frequency_id": upsample_frequency_id,
-        "intraday_bar_interpolation_rule": intraday_bar_interpolation_rule,
-    }
-    provider = configured_binance_interpolated_prices_storage(**arguments)
-    registered = find_time_index_meta_table_by_physical_name(provider.__table__.name)
-    if registered is not None:
-        return provider, registered, True
-    markets = markets_binance_interpolated_prices_storage(**arguments)
-    registered = find_time_index_meta_table_by_physical_name(markets.__table__.name)
-    if registered is not None:
-        return markets, registered, False
-    return provider, None, True
-
-
 def assert_interpolated_prices_storage_registered(
     *,
     source_time_index_meta_table_uid: str,
@@ -267,7 +211,7 @@ def assert_interpolated_prices_storage_registered(
 ) -> tuple[type[Any], Any]:
     """Fail clearly if the dynamic interpolation storage was not migrated."""
 
-    storage_table, meta_table, _provider = resolve_interpolated_prices_storage(
+    storage_table, meta_table = find_interpolated_prices_storage_for_source(
         source_time_index_meta_table_uid=source_time_index_meta_table_uid,
         source_cadence=source_cadence,
         upsample_frequency_id=upsample_frequency_id,
@@ -300,8 +244,6 @@ __all__ = [
     "dynamic_storage_from_env",
     "find_interpolated_prices_storage_for_source",
     "find_time_index_meta_table_by_physical_name",
-    "markets_binance_interpolated_prices_storage",
-    "resolve_interpolated_prices_storage",
     "repair_source_cadence_metadata",
     "source_cadence_from_meta_table",
     "source_time_index_meta_table_uid",

@@ -524,13 +524,7 @@ def build_market_cap_portfolio(
             source_price_instance=source_bars_node,
         ),
         hash_namespace=namespace,
-        # This connector's table once registered, else the Markets copy (ADR 0047).
-        **interpolated_prices_storage_arguments(
-            provider_registered=(
-                interpolated_storage.__table__.info.get("markets_storage_app")
-                == PROJECT_TABLE_APP
-            )
-        ),
+        **interpolated_prices_storage_arguments(),
     )
     signal = BinanceMarketCapSignal.from_signal_configuration(
         MarketCapConfig(

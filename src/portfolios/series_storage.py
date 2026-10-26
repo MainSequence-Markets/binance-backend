@@ -302,14 +302,9 @@ def register_portfolio_series(
     return state
 
 
-def interpolated_prices_storage_arguments(*, provider_registered: bool) -> dict[str, Any]:
-    """``InterpolatedPrices`` keyword arguments that place its table in this namespace.
+def interpolated_prices_storage_arguments() -> dict[str, Any]:
+    """``InterpolatedPrices`` keyword arguments that place its table in this namespace."""
 
-    Empty (the Markets table) until the provider table is registered in the Environment.
-    """
-
-    if not provider_registered:
-        return {}
     from msm.base import MarketsBase
 
     from ..settings import PROJECT_TABLE_APP

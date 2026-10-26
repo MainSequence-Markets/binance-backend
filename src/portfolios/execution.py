@@ -126,9 +126,6 @@ class ResolvedPortfolioConfiguration:
     bars_time_index_meta_table_uid: str
     valuation_resolver: PortfolioValuationResolver
     exposure_mappings: tuple[BinancePortfolioExposureMapping, ...] = ()
-    # Whether interpolation writes this connector's InterpolatedPrices table (registered in the
-    # Environment) rather than the Markets copy earlier revisions created (ADR 0047).
-    interpolated_prices_in_provider_namespace: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -476,16 +473,15 @@ def preflight_portfolio_configuration(configuration_uid: Any) -> PortfolioPrefli
     cadence = None
     try:
         from src.portfolios.interpolated_prices_schema import (
-            resolve_interpolated_prices_storage,
+            find_interpolated_prices_storage_for_source,
             source_cadence_from_meta_table,
         )
 
         cadence = source_cadence_from_meta_table(bars_meta_table)
-        _storage, registered, _provider = resolve_interpolated_prices_storage(
+        _storage, registered = find_interpolated_prices_storage_for_source(
             source_time_index_meta_table_uid=str(bars_meta_table.uid),
             source_cadence=cadence,
             upsample_frequency_id=configuration.upsample_frequency_id,
-            intraday_bar_interpolation_rule=configuration.intraday_bar_interpolation_rule,
         )
         if registered is None:
             blockers.append(
@@ -562,17 +558,6 @@ def resolve_portfolio_configuration(configuration_uid: Any) -> ResolvedPortfolio
     )
     if bounds.first_observation_at is None:
         raise ValueError("The configured signal has no observation history.")
-    from src.portfolios.interpolated_prices_schema import (
-        resolve_interpolated_prices_storage,
-        source_cadence_from_meta_table,
-    )
-
-    _storage, _registered, interpolation_in_provider = resolve_interpolated_prices_storage(
-        source_time_index_meta_table_uid=str(bars.time_index_meta_table.uid),
-        source_cadence=source_cadence_from_meta_table(bars.time_index_meta_table),
-        upsample_frequency_id=configuration.upsample_frequency_id,
-        intraday_bar_interpolation_rule=configuration.intraday_bar_interpolation_rule,
-    )
     if configuration.exposure_type == "spot_currency":
         resolver = PortfolioValuationResolver.from_base_currency_assets(
             preflight.held_asset_identifiers,
@@ -597,7 +582,6 @@ def resolve_portfolio_configuration(configuration_uid: Any) -> ResolvedPortfolio
         bars_time_index_meta_table_uid=str(bars.time_index_meta_table.uid),
         valuation_resolver=resolver,
         exposure_mappings=preflight.exposure_mappings,
-        interpolated_prices_in_provider_namespace=interpolation_in_provider,
     )
 
 
@@ -771,9 +755,7 @@ def build_position_aware_portfolio_graph(
             upsample_frequency_id=configuration.upsample_frequency_id,
             intraday_bar_interpolation_rule=(configuration.intraday_bar_interpolation_rule),
         ),
-        **interpolated_prices_storage_arguments(
-            provider_registered=resolved.interpolated_prices_in_provider_namespace
-        ),
+        **interpolated_prices_storage_arguments(),
     )
     portfolio_marks = BinancePortfolioMarks(
         config=BinancePortfolioMarkConfig(
@@ -955,9 +937,7 @@ def build_portfolio_graph(
             upsample_frequency_id=configuration.upsample_frequency_id,
             intraday_bar_interpolation_rule=configuration.intraday_bar_interpolation_rule,
         ),
-        **interpolated_prices_storage_arguments(
-            provider_registered=resolved.interpolated_prices_in_provider_namespace
-        ),
+        **interpolated_prices_storage_arguments(),
     )
     calendar = ensure_crypto_24_7_calendar(
         valid_from=resolved.signal_start_time.date(),

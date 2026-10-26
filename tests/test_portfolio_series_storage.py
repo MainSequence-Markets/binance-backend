@@ -260,7 +260,7 @@ def test_catalog_registration_names_the_instances_that_hold_the_portfolio(
     )
 
 
-def test_interpolation_uses_the_connector_table_once_registered(monkeypatch) -> None:
+def test_interpolation_always_uses_the_connector_table(monkeypatch) -> None:
     from src.portfolios import interpolated_prices_schema as schema
 
     registered: set[str] = set()
@@ -271,18 +271,15 @@ def test_interpolation_uses_the_connector_table_once_registered(monkeypatch) -> 
     )
     arguments = {"source_time_index_meta_table_uid": "bars-uid", "source_cadence": "1d"}
     provider = schema.configured_binance_interpolated_prices_storage(**arguments)
-    markets = schema.markets_binance_interpolated_prices_storage(**arguments)
     assert provider.__table__.name.startswith("binance_connectors__interpolated_prices__")
-    assert markets.__table__.name.startswith("ms_markets__interpolated_prices__")
-    assert provider.__table__.name.rsplit("__", 1)[1] == markets.__table__.name.rsplit("__", 1)[1]
+    assert not hasattr(schema, "resolve_interpolated_prices_storage")
 
-    assert schema.resolve_interpolated_prices_storage(**arguments) == (provider, None, True)
-    registered.add(markets.__table__.name)
-    storage, meta_table, in_provider = schema.resolve_interpolated_prices_storage(**arguments)
-    assert (storage, meta_table.uid, in_provider) == (markets, markets.__table__.name, False)
+    # Not registered: interpolation refuses rather than falling back to the Markets copy.
+    with pytest.raises(RuntimeError, match=provider.__table__.name):
+        schema.assert_interpolated_prices_storage_registered(**arguments)
     registered.add(provider.__table__.name)
-    storage, meta_table, in_provider = schema.resolve_interpolated_prices_storage(**arguments)
-    assert (storage, in_provider) == (provider, True)
+    storage, meta_table = schema.find_interpolated_prices_storage_for_source(**arguments)
+    assert (storage, meta_table.uid) == (provider, provider.__table__.name)
 
 
 def test_new_configurations_start_on_the_connector_instances(monkeypatch) -> None:
