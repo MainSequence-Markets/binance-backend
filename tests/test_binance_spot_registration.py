@@ -114,64 +114,27 @@ class BinanceSpotRegistrationTests(unittest.TestCase):
                 "asset_type": "currency",
             },
         ]
-        search_calls: list[dict[str, object]] = []
+        from msm.api.assets import Asset
 
-        class FakeAsset:
-            __table__ = object()
+        filter_calls: list[dict[str, object]] = []
 
-            @staticmethod
-            def _active_context() -> str:
-                return "CTX"
-
-            @staticmethod
-            def model_validate(row: dict[str, object]) -> SimpleNamespace:
-                return SimpleNamespace(**row)
-
-        def fake_search_model(
-            context: str,
-            *,
-            model: object,
-            in_filters: dict[str, list[str]],
-            limit: int,
-        ) -> dict[str, object]:
-            search_calls.append(
-                {
-                    "context": context,
-                    "model": model,
-                    "in_filters": in_filters,
-                    "limit": limit,
-                }
-            )
-            return {"rows": rows}
+        def fake_filter(cls, **kwargs):
+            filter_calls.append(kwargs)
+            return [SimpleNamespace(**row) for row in rows]
 
         with (
             patch("src.assets.binance_spot.create_spot_markets_runtime"),
-            patch(
-                "src.assets.binance_spot._load_msm_assets_api",
-                return_value=(FakeAsset, object(), object()),
-            ),
-            patch(
-                "src.assets.binance_spot._load_msm_query_helpers",
-                return_value=(lambda result: result["rows"], fake_search_model),
-            ),
+            patch.object(Asset, "filter", classmethod(fake_filter)),
         ):
             existing_assets = _query_existing_assets_by_unique_identifier(
                 ["BTC__BINANCE", "USDT__BINANCE"]
             )
 
         self.assertEqual(set(existing_assets.keys()), {"BTC__BINANCE", "USDT__BINANCE"})
+        # One set-based Markets API row call, no compiled SQL on AssetTable.
         self.assertEqual(
-            search_calls,
-            [
-                {
-                    "context": "CTX",
-                    "model": FakeAsset.__table__,
-                    "in_filters": {
-                        "unique_identifier": ["BTC__BINANCE", "USDT__BINANCE"]
-                    },
-                    "limit": 500,
-                }
-            ],
+            filter_calls,
+            [{"limit": 2, "unique_identifier__in": ["BTC__BINANCE", "USDT__BINANCE"]}],
         )
 
     def test_resolve_binance_spot_registration_plan_reports_wrong_existing_asset_type(self) -> None:
@@ -325,10 +288,13 @@ class BinanceSpotRegistrationTests(unittest.TestCase):
         currency_rows: dict[str, SimpleNamespace] = {}
         pair_calls: list[dict[str, object]] = []
 
-        def fake_asset_upsert(*, unique_identifier: str, asset_type: str) -> SimpleNamespace:
-            row = _asset_row(unique_identifier, asset_type)
-            currency_rows[unique_identifier] = row
-            return row
+        def fake_asset_upsert_many(payloads: list[dict[str, str]]) -> list[SimpleNamespace]:
+            rows = []
+            for payload in payloads:
+                row = _asset_row(payload["unique_identifier"], payload["asset_type"])
+                currency_rows[payload["unique_identifier"]] = row
+                rows.append(row)
+            return rows
 
         def fake_currency_spot_upsert(
             *,
@@ -371,8 +337,8 @@ class BinanceSpotRegistrationTests(unittest.TestCase):
                 "src.assets.msm_asset_registry._load_msm_currency_spot_api",
                 return_value=SimpleNamespace(upsert=fake_currency_spot_upsert),
             ),
-            patch("msm.api.assets.AssetType.upsert") as asset_type_upsert_mock,
-            patch("msm.api.assets.Asset.upsert", side_effect=fake_asset_upsert),
+            patch("msm.api.assets.AssetType.upsert_many") as asset_type_upsert_mock,
+            patch("msm.api.assets.Asset.upsert_many", side_effect=fake_asset_upsert_many),
         ):
             writer_mock.side_effect = lambda **kwargs: {
                 "BTC__BINANCE": _sidecar_row(
@@ -403,9 +369,13 @@ class BinanceSpotRegistrationTests(unittest.TestCase):
             )
 
         asset_type_upsert_mock.assert_called_once_with(
-            asset_type="currency",
-            display_name="Currency",
-            description="Currency asset.",
+            [
+                {
+                    "asset_type": "currency",
+                    "display_name": "Currency",
+                    "description": "Currency asset.",
+                }
+            ]
         )
         self.assertEqual(
             pair_calls,

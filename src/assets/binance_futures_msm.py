@@ -182,37 +182,20 @@ def _load_msm_apis() -> tuple[Any, Any, Any, Any]:
     return Asset, AssetType, Future, Index
 
 
-def _load_query_helpers() -> tuple[Any, Any]:
-    from msm.api.base import operation_result_rows
-    from msm.repositories.crud import search_model
-
-    return operation_result_rows, search_model
-
-
 def _query_existing_assets_by_unique_identifier(
     unique_identifiers: list[str],
     *,
     timeout: float | None = None,
 ) -> dict[str, Any]:
+    """Registered Assets by identifier: one Markets API row call."""
+
     if not unique_identifiers:
         return {}
 
+    from ..markets_api import assets_by_unique_identifier
+
     create_futures_markets_runtime(timeout=timeout)
-    Asset, _, _, _ = _load_msm_apis()
-    operation_result_rows, search_model = _load_query_helpers()
-    query_identifiers = sorted(set(unique_identifiers))
-    result = search_model(
-        Asset._active_context(),
-        model=Asset.__table__,
-        in_filters={"unique_identifier": query_identifiers},
-        limit=max(500, len(query_identifiers)),
-    )
-    return {
-        asset.unique_identifier: asset
-        for asset in (
-            Asset.model_validate(row) for row in operation_result_rows(result)
-        )
-    }
+    return assets_by_unique_identifier(unique_identifiers)
 
 
 def _query_assets_by_uid(
@@ -220,25 +203,16 @@ def _query_assets_by_uid(
     *,
     timeout: float | None = None,
 ) -> dict[uuid.UUID, Any]:
+    """Registered Assets by uid: one Markets API row call."""
+
     normalized_uids = sorted({_coerce_uuid(asset_uid) for asset_uid in asset_uids}, key=str)
     if not normalized_uids:
         return {}
 
+    from ..markets_api import assets_by_uid
+
     create_futures_markets_runtime(timeout=timeout)
-    Asset, _, _, _ = _load_msm_apis()
-    operation_result_rows, search_model = _load_query_helpers()
-    result = search_model(
-        Asset._active_context(),
-        model=Asset.__table__,
-        in_filters={"uid": normalized_uids},
-        limit=max(500, len(normalized_uids)),
-    )
-    return {
-        _coerce_uuid(asset.uid): asset
-        for asset in (
-            Asset.model_validate(row) for row in operation_result_rows(result)
-        )
-    }
+    return assets_by_uid(normalized_uids)
 
 
 def _query_existing_indexes_by_unique_identifier(
@@ -246,25 +220,45 @@ def _query_existing_indexes_by_unique_identifier(
     *,
     timeout: float | None = None,
 ) -> dict[str, Any]:
+    """Registered Indexes by identifier: one Markets API row call."""
+
     if not unique_identifiers:
         return {}
 
+    from ..markets_api import indexes_by_unique_identifier
+
     create_futures_markets_runtime(timeout=timeout)
-    _, _, _, Index = _load_msm_apis()
-    operation_result_rows, search_model = _load_query_helpers()
-    query_identifiers = sorted(set(unique_identifiers))
+    return indexes_by_unique_identifier(unique_identifiers)
+
+
+def _future_details_context() -> Any:
+    """Read context for ``FutureAssetDetailsTable`` (an ms-markets gap).
+
+    ms-markets offers ``Future.upsert`` remotely but no read of the future details (by
+    ``asset_uid`` or by ``underlying_index_uid``), so the registration conflict checks and the
+    USD-M exposure evidence read that one Markets table with compiled SQL. Replace both readers
+    with the row operation once ms-markets ships it.
+    """
+
+    from msm.models import FutureAssetDetailsTable
+
+    from ..markets_api import unsupported_markets_read_context
+
+    return unsupported_markets_read_context(FutureAssetDetailsTable)
+
+
+def _search_future_details(*, in_filters: dict[str, list[Any]], limit: int) -> list[dict[str, Any]]:
+    from msm.api.base import operation_result_rows
+    from msm.models import FutureAssetDetailsTable
+    from msm.repositories.crud import search_model
+
     result = search_model(
-        Index._active_context(),
-        model=Index.__table__,
-        in_filters={"unique_identifier": query_identifiers},
-        limit=max(500, len(query_identifiers)),
+        _future_details_context(),
+        model=FutureAssetDetailsTable,
+        in_filters=in_filters,
+        limit=limit,
     )
-    return {
-        index.unique_identifier: index
-        for index in (
-            Index.model_validate(row) for row in operation_result_rows(result)
-        )
-    }
+    return operation_result_rows(result)
 
 
 def _query_future_details_by_asset_uid(
@@ -277,20 +271,11 @@ def _query_future_details_by_asset_uid(
         return {}
 
     create_futures_markets_runtime(timeout=timeout)
-    _, _, Future, _ = _load_msm_apis()
-    operation_result_rows, search_model = _load_query_helpers()
-    from msm.models import FutureAssetDetailsTable
-
-    result = search_model(
-        Future._active_context(),
-        model=FutureAssetDetailsTable,
+    rows = _search_future_details(
         in_filters={"asset_uid": normalized_uids},
         limit=max(500, len(normalized_uids)),
     )
-    return {
-        _coerce_uuid(row["asset_uid"]): row
-        for row in operation_result_rows(result)
-    }
+    return {_coerce_uuid(row["asset_uid"]): row for row in rows}
 
 
 def query_future_details_by_asset_uid(
@@ -313,17 +298,10 @@ def _query_future_details_by_underlying_index_uid(
         return []
 
     create_futures_markets_runtime(timeout=timeout)
-    _, _, Future, _ = _load_msm_apis()
-    operation_result_rows, search_model = _load_query_helpers()
-    from msm.models import FutureAssetDetailsTable
-
-    result = search_model(
-        Future._active_context(),
-        model=FutureAssetDetailsTable,
+    return _search_future_details(
         in_filters={"underlying_index_uid": normalized_uids},
         limit=max(500, len(normalized_uids) * 20),
     )
-    return operation_result_rows(result)
 
 
 def _json_equal(left: Any, right: Any) -> bool:

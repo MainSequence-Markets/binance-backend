@@ -9,6 +9,7 @@
 - `src/data_nodes/`: Binance bar DataNode definitions and package exports
 - `src/data_nodes/binance_bars_support.py`: Binance bar calculation and DataNode-only support helpers
 - `src/settings.py`: shared Binance connector constants
+- `src/markets_api.py`: the one door to MainSequence Markets: selects the remote row backend and holds the set-based Markets reads (ms-markets ADR 0047)
 - `src/registration/`: asset-registration workflows and registration comparison helpers
 - `src/cli/`: packaged CLI entrypoints
 - `src/jobs/`: Main Sequence Job entrypoints, including the deployment migration Job

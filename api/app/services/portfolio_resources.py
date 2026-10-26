@@ -436,8 +436,10 @@ def portfolio_accounting_results(
     if configuration.initial_nav is None:
         raise RuntimeError("USD-M portfolio configuration is missing its initial NAV.")
     identifier = portfolio_unique_identifier(configuration.uid)
+    from src.portfolios.series_storage import registered_time_index_meta_table
+
     ledger_ref = TimeIndexTableRef.from_uid(
-        str(PortfolioEventLedgerStorage.get_time_index_meta_table().uid)
+        str(registered_time_index_meta_table(PortfolioEventLedgerStorage).uid)
     )
     ledger = ledger_ref.get_df_between_dates(
         dimension_filters={"portfolio_identifier": [identifier]},

@@ -36,12 +36,9 @@ def _base_currency_asset_uids_from_spot_results(plan, results: dict) -> list[str
 
 
 def _resolve_registered_base_currency_asset_uids(base_symbols: list[str]) -> list[str]:
-    from msm.api.assets import Asset
-    from msm.api.base import operation_result_rows
-    from msm.repositories.crud import search_model
-
     from ..assets.binance_spot import build_currency_unique_identifier
     from ..assets.msm_runtime import create_spot_markets_runtime
+    from ..markets_api import assets_by_unique_identifier as load_assets
 
     unique_identifiers = list(
         dict.fromkeys(build_currency_unique_identifier(symbol) for symbol in base_symbols)
@@ -50,17 +47,7 @@ def _resolve_registered_base_currency_asset_uids(base_symbols: list[str]) -> lis
         return []
 
     create_spot_markets_runtime(include_categories=True)
-    result = search_model(
-        Asset._active_context(),
-        model=Asset.__table__,
-        in_filters={"unique_identifier": unique_identifiers},
-        limit=max(500, len(unique_identifiers)),
-    )
-    assets = [Asset.model_validate(row) for row in operation_result_rows(result)]
-    assets_by_unique_identifier = {
-        asset.unique_identifier: asset
-        for asset in assets
-    }
+    assets_by_unique_identifier = load_assets(unique_identifiers)
     missing = [
         unique_identifier
         for unique_identifier in unique_identifiers

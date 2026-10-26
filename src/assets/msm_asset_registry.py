@@ -89,32 +89,16 @@ def _load_msm_index_type_api() -> Any:
 def query_msm_assets_by_unique_identifier(
     unique_identifiers: list[str],
 ) -> dict[str, Any]:
-    if not unique_identifiers:
-        return {}
+    """Registered Markets Assets by identifier: one Markets API row call."""
 
-    from msm.api.base import operation_result_rows
-    from msm.repositories.crud import search_model
+    from ..markets_api import assets_by_unique_identifier
 
-    Asset, _ = _load_msm_assets_api()
-    identifiers = sorted(set(str(value) for value in unique_identifiers if str(value)))
-    if not identifiers:
-        return {}
-
-    result = search_model(
-        Asset._active_context(),
-        model=Asset.__table__,
-        in_filters={"unique_identifier": identifiers},
-        limit=max(500, len(identifiers)),
-    )
-    return {
-        asset.unique_identifier: asset
-        for asset in (
-            Asset.model_validate(row) for row in operation_result_rows(result)
-        )
-    }
+    return assets_by_unique_identifier(unique_identifiers)
 
 
 def ensure_msm_asset_types(asset_types: list[MsmAssetTypeDefinition]) -> None:
+    """Upsert the asset types in one Markets API call (``AssetType.upsert_many``)."""
+
     if not asset_types:
         return
 
@@ -129,12 +113,16 @@ def ensure_msm_asset_types(asset_types: list[MsmAssetTypeDefinition]) -> None:
             )
         deduped_asset_types[asset_type.asset_type] = asset_type
 
-    for asset_type in deduped_asset_types.values():
-        AssetType.upsert(
-            asset_type=asset_type.asset_type,
-            display_name=asset_type.display_name,
-            description=asset_type.description,
-        )
+    AssetType.upsert_many(
+        [
+            {
+                "asset_type": asset_type.asset_type,
+                "display_name": asset_type.display_name,
+                "description": asset_type.description,
+            }
+            for asset_type in deduped_asset_types.values()
+        ]
+    )
 
 
 def _snapshot_rows(
@@ -224,15 +212,25 @@ def ensure_msm_assets(
         )
 
     Asset, _ = _load_msm_assets_api()
+    missing_definitions = [
+        definition
+        for definition in deduped_definitions
+        if definition.unique_identifier not in existing_assets
+    ]
     created_assets: dict[str, Any] = {}
-    for definition in deduped_definitions:
-        if definition.unique_identifier in existing_assets:
-            continue
-        asset = Asset.upsert(
-            unique_identifier=definition.unique_identifier,
-            asset_type=definition.asset_type,
-        )
-        created_assets[asset.unique_identifier] = asset
+    if missing_definitions:
+        created_assets = {
+            str(asset.unique_identifier): asset
+            for asset in Asset.upsert_many(
+                [
+                    {
+                        "unique_identifier": definition.unique_identifier,
+                        "asset_type": definition.asset_type,
+                    }
+                    for definition in missing_definitions
+                ]
+            )
+        }
 
     assets = {
         unique_identifier: asset
@@ -294,6 +292,8 @@ def ensure_msm_currency_spot_assets(
     existing_assets = dict(existing_assets_by_unique_identifier or {})
     CurrencySpot = _load_msm_currency_spot_api()
     created_assets: dict[str, Any] = {}
+    # One Markets API call per missing pair: ms-markets offers CurrencySpot.upsert remotely but no
+    # CurrencySpot.upsert_many yet.
     for definition in deduped_definitions:
         if definition.unique_identifier in existing_assets:
             continue
@@ -385,6 +385,8 @@ def ensure_msm_future_assets(
     existing_assets = dict(existing_assets_by_unique_identifier or {})
     Future = _load_msm_future_api()
     created_assets: dict[str, Any] = {}
+    # One Markets API call per missing future: ms-markets offers Future.upsert remotely but no
+    # Future.upsert_many yet.
     for definition in deduped_definitions:
         if definition.unique_identifier in existing_assets:
             continue
@@ -468,16 +470,22 @@ def ensure_msm_indexes(
         # IndexType must exist before an Index can reference it.
         _load_msm_index_type_api().upsert(**INDEX_TYPE_CRYPTO_DEFINITION.as_payload())
         Index = _load_msm_index_api()
-        for definition in missing_definitions:
-            index = Index.upsert(
-                unique_identifier=definition.unique_identifier,
-                index_type=INDEX_TYPE_CRYPTO,
-                display_name=definition.display_name,
-                calculation_method="custom",
-                value_format="decimal",
-                metadata_json=definition.metadata_json,
-            )
-            created_indexes[index.unique_identifier] = index
+        # The missing indexes do not exist yet, so Index.upsert's calculation-method check has
+        # nothing to compare; one upsert_many writes them all.
+        for index in Index.upsert_many(
+            [
+                {
+                    "unique_identifier": definition.unique_identifier,
+                    "index_type": INDEX_TYPE_CRYPTO,
+                    "display_name": definition.display_name,
+                    "calculation_method": "custom",
+                    "value_format": "decimal",
+                    "metadata_json": definition.metadata_json,
+                }
+                for definition in missing_definitions
+            ]
+        ):
+            created_indexes[str(index.unique_identifier)] = index
 
     indexes = {
         definition.unique_identifier: index

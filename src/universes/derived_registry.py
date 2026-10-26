@@ -266,10 +266,9 @@ class DerivedUniverseMappingTable(
 class DerivedUniverse(MarketsMetaTableRow):
     model_config = ConfigDict(extra="ignore", frozen=True)
     __table__: ClassVar[type[DerivedUniverseTable]] = DerivedUniverseTable
+    # Own tables only: the AssetCategory and quote Asset it references are Markets registries.
     __required_tables__: ClassVar[list[type[Any]]] = [
         AssetUniverseTable,
-        AssetCategoryTable,
-        AssetTable,
         DerivedUniverseTable,
     ]
 
@@ -289,7 +288,6 @@ class DerivedUniverseMapping(MarketsMetaTableRow):
     __table__: ClassVar[type[DerivedUniverseMappingTable]] = DerivedUniverseMappingTable
     __required_tables__: ClassVar[list[type[Any]]] = [
         DerivedUniverseTable,
-        AssetTable,
         DerivedUniverseMappingTable,
     ]
 

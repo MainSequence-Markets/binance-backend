@@ -44,24 +44,24 @@ def require_asset_universe_links(universe_uid: uuid.UUID | str) -> tuple[Any, An
     return universe, source, category
 
 
-def get_asset_universe_view(universe_uid: uuid.UUID | str) -> dict[str, Any] | None:
+def _universe_source_rows(
+    *,
+    universe_uid: uuid.UUID | str | None = None,
+    locked: bool | None = None,
+) -> list[dict[str, Any]]:
+    """Own rows: each Asset Universe joined to its source, from this connector's tables only."""
+
     from msm.api.base import operation_result_rows
     from msm.bootstrap import resolve_runtime
-    from msm.models import AssetCategoryMembershipTable, AssetCategoryTable
     from msm.repositories.base import compile_markets_statement, execute_markets_operation
-    from sqlalchemy import func, select
+    from sqlalchemy import select
 
     from src.assets.msm_runtime import create_universe_markets_runtime
     from src.universes.sources import UniverseSourceTable
 
     create_universe_markets_runtime()
     runtime = resolve_runtime(
-        models=[
-            UniverseSourceTable,
-            AssetCategoryTable,
-            AssetCategoryMembershipTable,
-            AssetUniverseTable,
-        ],
+        models=[UniverseSourceTable, AssetUniverseTable],
         row_model_name="AssetUniverse",
     )
     statement = (
@@ -79,48 +79,90 @@ def get_asset_universe_view(universe_uid: uuid.UUID | str) -> dict[str, Any] | N
             UniverseSourceTable.denomination.label("denomination"),
             UniverseSourceTable.exclude_stablecoins.label("exclude_stablecoins"),
             UniverseSourceTable.excluded_currency_symbols.label("excluded_currency_symbols"),
-            AssetCategoryTable.unique_identifier.label("category_unique_identifier"),
-            AssetCategoryTable.display_name.label("display_name"),
-            AssetCategoryTable.description.label("description"),
-            func.count(AssetCategoryMembershipTable.asset_uid).label("asset_count"),
         )
         .select_from(AssetUniverseTable)
         .join(UniverseSourceTable, AssetUniverseTable.source_uid == UniverseSourceTable.uid)
-        .join(AssetCategoryTable, AssetUniverseTable.asset_category_uid == AssetCategoryTable.uid)
-        .outerjoin(
-            AssetCategoryMembershipTable,
-            AssetCategoryMembershipTable.category_uid == AssetCategoryTable.uid,
-        )
-        .where(AssetUniverseTable.uid == uuid.UUID(str(universe_uid)))
-        .group_by(AssetUniverseTable.uid, UniverseSourceTable.uid, AssetCategoryTable.uid)
     )
+    if universe_uid is not None:
+        statement = statement.where(AssetUniverseTable.uid == uuid.UUID(str(universe_uid)))
+    if locked is not None:
+        statement = statement.where(AssetUniverseTable.is_locked == locked)
     operation = compile_markets_statement(
         statement,
         context=runtime.context,
         operation="select",
     )
-    rows = operation_result_rows(execute_markets_operation(operation, context=runtime.context))
-    if not rows:
-        return None
-    row = rows[0]
+    return operation_result_rows(execute_markets_operation(operation, context=runtime.context))
+
+
+def _categories_by_uid(category_uids: list[str]) -> dict[str, Any]:
+    """The universes' AssetCategory rows, in one Markets API row call."""
+
+    from msm.api.assets import AssetCategory
+
+    uids = sorted(set(category_uids))
+    if not uids:
+        return {}
+    return {
+        str(category.uid): category
+        for category in AssetCategory.filter(uid__in=uids, limit=len(uids))
+    }
+
+
+def _membership_counts(category_uids: list[str]) -> dict[str, int]:
+    """Member count per AssetCategory, from one paged Markets API membership read."""
+
+    from msm.api.assets import AssetCategoryMembership
+
+    from src.markets_api import filter_rows
+
+    uids = sorted(set(category_uids))
+    if not uids:
+        return {}
+    counts = dict.fromkeys(uids, 0)
+    for membership in filter_rows(AssetCategoryMembership, category_uid__in=uids):
+        key = str(membership.category_uid)
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def _universe_row(
+    row: dict[str, Any], category: Any, *, asset_count: int
+) -> dict[str, Any]:
+    """The universe view shape the API serves: own columns plus the category's name."""
+
     return {
         **row,
         "uid": str(row["uid"]),
         "source_uid": str(row["source_uid"]),
         "asset_category_uid": str(row["asset_category_uid"]),
-        "asset_count": int(row.get("asset_count", 0)),
+        "category_unique_identifier": category.unique_identifier,
+        "display_name": category.display_name,
+        "description": category.description,
+        "asset_count": int(asset_count),
         "top_n": (
-            int(row.get("asset_count", 0))
-            if row.get("source_kind") == "stablecoins"
-            else int(row["top_n"])
+            int(asset_count) if row.get("source_kind") == "stablecoins" else int(row["top_n"])
         ),
-        "asset_category": {
-            "uid": str(row["asset_category_uid"]),
-            "unique_identifier": row["category_unique_identifier"],
-            "display_name": row["display_name"],
-            "description": row.get("description"),
-        },
     }
+
+
+def get_asset_universe_view(universe_uid: uuid.UUID | str) -> dict[str, Any] | None:
+    rows = _universe_source_rows(universe_uid=universe_uid)
+    if not rows:
+        return None
+    row = rows[0]
+    category_uid = str(row["asset_category_uid"])
+    category = _categories_by_uid([category_uid]).get(category_uid)
+    if category is None:
+        return None
+    view = _universe_row(row, category, asset_count=_membership_counts([category_uid])[category_uid])
+    view["asset_category"] = {
+        "uid": category_uid,
+        "unique_identifier": category.unique_identifier,
+        "display_name": category.display_name,
+        "description": category.description,
+    }
+    return view
 
 
 def list_asset_universes(
@@ -131,146 +173,68 @@ def list_asset_universes(
     locked: bool | None = None,
     ordering: str = "display_name",
 ) -> tuple[list[dict[str, Any]], int]:
-    from msm.api.base import operation_result_rows
-    from msm.bootstrap import resolve_runtime
-    from msm.models import AssetCategoryMembershipTable, AssetCategoryTable
-    from msm.repositories.base import compile_markets_statement, execute_markets_operation
-    from sqlalchemy import func, or_, select
+    """One page of Asset Universes.
 
-    from src.assets.msm_runtime import create_universe_markets_runtime
-    from src.universes.sources import UniverseSourceTable
+    The own rows are read with one statement; their categories (display name, description) and
+    member counts come from the Markets API in one call each. Universes are few, so search and
+    ordering on the category's display name run in memory.
+    """
 
-    create_universe_markets_runtime()
-    models = [
-        UniverseSourceTable,
-        AssetCategoryTable,
-        AssetCategoryMembershipTable,
-        AssetUniverseTable,
-    ]
-    runtime = resolve_runtime(models=models, row_model_name="AssetUniverse")
-    statement = (
-        select(
-            AssetUniverseTable.uid.label("uid"),
-            AssetUniverseTable.source_uid.label("source_uid"),
-            AssetUniverseTable.asset_category_uid.label("asset_category_uid"),
-            AssetUniverseTable.is_locked.label("is_locked"),
-            AssetUniverseTable.created_at.label("created_at"),
-            AssetUniverseTable.updated_at.label("updated_at"),
-            UniverseSourceTable.name.label("name"),
-            UniverseSourceTable.source_kind.label("source_kind"),
-            UniverseSourceTable.provider.label("provider"),
-            UniverseSourceTable.top_n.label("top_n"),
-            UniverseSourceTable.denomination.label("denomination"),
-            UniverseSourceTable.exclude_stablecoins.label("exclude_stablecoins"),
-            UniverseSourceTable.excluded_currency_symbols.label("excluded_currency_symbols"),
-            AssetCategoryTable.unique_identifier.label("category_unique_identifier"),
-            AssetCategoryTable.display_name.label("display_name"),
-            AssetCategoryTable.description.label("description"),
-            func.count(AssetCategoryMembershipTable.asset_uid).label("asset_count"),
-        )
-        .select_from(AssetUniverseTable)
-        .join(UniverseSourceTable, AssetUniverseTable.source_uid == UniverseSourceTable.uid)
-        .join(AssetCategoryTable, AssetUniverseTable.asset_category_uid == AssetCategoryTable.uid)
-        .outerjoin(
-            AssetCategoryMembershipTable,
-            AssetCategoryMembershipTable.category_uid == AssetCategoryTable.uid,
-        )
-    )
-    if locked is not None:
-        statement = statement.where(AssetUniverseTable.is_locked == locked)
-    if search:
-        pattern = f"%{search.strip()}%"
-        statement = statement.where(
-            or_(
-                UniverseSourceTable.name.ilike(pattern),
-                UniverseSourceTable.provider.ilike(pattern),
-                AssetCategoryTable.display_name.ilike(pattern),
-            )
-        )
-    statement = statement.group_by(
-        AssetUniverseTable.uid,
-        UniverseSourceTable.uid,
-        AssetCategoryTable.uid,
-    )
-    count_statement = select(func.count().label("count")).select_from(statement.subquery())
     descending = ordering.startswith("-")
     key = ordering.removeprefix("-")
-    columns = {
-        "display_name": AssetCategoryTable.display_name,
-        "top_n": UniverseSourceTable.top_n,
-        "updated_at": AssetUniverseTable.updated_at,
-    }
-    if key not in columns:
+    if key not in {"display_name", "top_n", "updated_at"}:
         raise ValueError(f"Unsupported universe ordering {ordering!r}.")
-    order = columns[key].desc() if descending else columns[key].asc()
-    page_operation = compile_markets_statement(
-        statement.order_by(order, AssetUniverseTable.uid.asc()).limit(limit).offset(offset),
-        context=runtime.context,
-        operation="select",
-    )
-    count_operation = compile_markets_statement(
-        count_statement,
-        context=runtime.context,
-        operation="select",
-    )
-    rows = operation_result_rows(execute_markets_operation(page_operation, context=runtime.context))
-    count_rows = operation_result_rows(
-        execute_markets_operation(count_operation, context=runtime.context)
-    )
-    items = [
-        {
-            **row,
-            "uid": str(row["uid"]),
-            "source_uid": str(row["source_uid"]),
-            "asset_category_uid": str(row["asset_category_uid"]),
-            "asset_count": int(row.get("asset_count", 0)),
-            "top_n": (
-                int(row.get("asset_count", 0))
-                if row.get("source_kind") == "stablecoins"
-                else int(row["top_n"])
-            ),
-        }
+
+    rows = _universe_source_rows(locked=locked)
+    categories = _categories_by_uid([str(row["asset_category_uid"]) for row in rows])
+    joined = [
+        (row, categories[str(row["asset_category_uid"])])
         for row in rows
+        if str(row["asset_category_uid"]) in categories
     ]
-    return items, int(count_rows[0].get("count", 0)) if count_rows else 0
+    if search:
+        needle = search.strip().casefold()
+        joined = [
+            (row, category)
+            for row, category in joined
+            if needle in str(row.get("name") or "").casefold()
+            or needle in str(row.get("provider") or "").casefold()
+            or needle in str(category.display_name or "").casefold()
+        ]
+
+    def sort_value(item: tuple[dict[str, Any], Any]) -> Any:
+        row, category = item
+        if key == "display_name":
+            return str(category.display_name)
+        return row[key]
+
+    joined.sort(key=lambda item: str(item[0]["uid"]))
+    joined.sort(key=sort_value, reverse=descending)
+    page = joined[offset : offset + limit]
+    counts = _membership_counts([str(row["asset_category_uid"]) for row, _ in page])
+    items = [
+        _universe_row(row, category, asset_count=counts.get(str(row["asset_category_uid"]), 0))
+        for row, category in page
+    ]
+    return items, len(joined)
 
 
 def list_asset_universe_assets(universe_uid: uuid.UUID | str) -> list[dict[str, Any]]:
-    from msm.api.base import operation_result_rows
-    from msm.bootstrap import resolve_runtime
-    from msm.models import AssetCategoryMembershipTable, AssetTable
-    from msm.repositories.base import compile_markets_statement, execute_markets_operation
-    from sqlalchemy import select
+    """The universe's member Assets, ordered by identifier: two Markets API row calls."""
 
     from src.assets.msm_runtime import create_universe_markets_runtime
+    from src.markets_api import assets_by_uid, category_member_asset_uids
 
     universe, _, _ = require_asset_universe_links(universe_uid)
     create_universe_markets_runtime()
-    models = [AssetCategoryMembershipTable, AssetTable]
-    runtime = resolve_runtime(models=models, row_model_name="AssetCategoryMembership")
-    statement = (
-        select(
-            AssetTable.uid.label("uid"),
-            AssetTable.unique_identifier.label("unique_identifier"),
-            AssetTable.asset_type.label("asset_type"),
-        )
-        .join(
-            AssetCategoryMembershipTable,
-            AssetCategoryMembershipTable.asset_uid == AssetTable.uid,
-        )
-        .where(AssetCategoryMembershipTable.category_uid == universe.asset_category_uid)
-        .order_by(AssetTable.unique_identifier.asc())
-    )
-    operation = compile_markets_statement(
-        statement,
-        context=runtime.context,
-        operation="select",
-    )
+    assets = assets_by_uid(category_member_asset_uids(universe.asset_category_uid))
     return [
-        {**row, "uid": str(row["uid"])}
-        for row in operation_result_rows(
-            execute_markets_operation(operation, context=runtime.context)
-        )
+        {
+            "uid": str(asset.uid),
+            "unique_identifier": asset.unique_identifier,
+            "asset_type": asset.asset_type,
+        }
+        for asset in sorted(assets.values(), key=lambda asset: str(asset.unique_identifier))
     ]
 
 
@@ -518,12 +482,6 @@ def update_asset_universe(
 
 def delete_asset_universe(universe_uid: uuid.UUID | str) -> dict[str, Any]:
     from msm.api.assets import AssetCategory
-    from msm.repositories.asset_categories import (
-        build_delete_asset_category_memberships_for_category_operation,
-    )
-    from msm.repositories.base import execute_markets_operation
-
-    from src.assets.msm_runtime import create_universe_markets_runtime
 
     current = get_asset_universe_view(universe_uid)
     if current is None:
@@ -532,12 +490,8 @@ def delete_asset_universe(universe_uid: uuid.UUID | str) -> dict[str, Any]:
         raise ValueError(
             "The required Stablecoins Universe cannot be removed; edit its membership instead."
         )
-    runtime = create_universe_markets_runtime()
-    operation = build_delete_asset_category_memberships_for_category_operation(
-        runtime.context,
-        category_uid=current["asset_category_uid"],
-    )
-    execute_markets_operation(operation, context=runtime.context)
+    # Replacing the membership with an empty set removes every member through the Markets API.
+    AssetCategory.replace_memberships(category_uid=current["asset_category_uid"], asset_uids=[])
     AssetUniverse.delete(universe_uid)
     AssetCategory.delete(current["asset_category_uid"])
     return {

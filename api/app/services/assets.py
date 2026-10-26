@@ -10,7 +10,6 @@ from msm.api.http import (
     OperationNotFoundError,
 )
 from msm.repositories.crud import get_model_by_uid, search_model
-from msm.services import get_asset_record, list_asset_rows_response
 
 from src.assets.binance_asset_characteristics import BinanceAssetCharacteristicsTable
 from src.registration.single_asset import (
@@ -37,18 +36,37 @@ def _context():
     return get_runtime().context
 
 
+_BINANCE_SUFFIXES = (
+    "__BINANCE",
+    "__BINANCE_FUTURES",
+    "__BINANCE_OPTIONS",
+    "__BINANCE_COIN_FUTURES",
+)
+_ASSET_LIST_LIMIT = 500
+
+
+def _binance_asset_rows() -> list[dict[str, Any]]:
+    """Binance Assets from Markets: one row call filtered on the identifier suffix."""
+
+    from msm.api.assets import Asset
+
+    assets = Asset.filter(
+        unique_identifier_contains="__BINANCE",
+        order_by="unique_identifier",
+        limit=_ASSET_LIST_LIMIT,
+    )
+    return [asset.model_dump(mode="json") for asset in assets]
+
+
 def _asset_rows() -> list[dict[str, Any]]:
+    """Binance Assets (Markets API) merged with this connector's characteristics rows."""
+
     details = operation_result_rows(
         search_model(_context(), model=BinanceAssetCharacteristicsTable, limit=500)
     )
     details_by_uid = {str(row["asset_uid"]): row for row in details}
-    assets = list_asset_rows_response(_context(), limit=500, offset=0)["results"]
-    suffixes = (
-        "__BINANCE",
-        "__BINANCE_FUTURES",
-        "__BINANCE_OPTIONS",
-        "__BINANCE_COIN_FUTURES",
-    )
+    assets = _binance_asset_rows()
+    suffixes = _BINANCE_SUFFIXES
     return [
         {
             **asset,
@@ -142,14 +160,12 @@ def list_currency_assets(*, limit: int, offset: int, search: str | None):
 
 
 def get_asset(asset_uid: str) -> dict[str, Any] | None:
-    asset = get_asset_record(_context(), uid=asset_uid)
-    suffixes = (
-        "__BINANCE",
-        "__BINANCE_FUTURES",
-        "__BINANCE_OPTIONS",
-        "__BINANCE_COIN_FUTURES",
-    )
-    if asset is None or not str(asset.get("unique_identifier") or "").endswith(suffixes):
+    """One Binance asset: the Markets asset detail (with its current snapshot) and its own row."""
+
+    from src.markets_api import asset_detail
+
+    asset = asset_detail(asset_uid)
+    if asset is None or not str(asset.get("unique_identifier") or "").endswith(_BINANCE_SUFFIXES):
         return None
     detail_rows = operation_result_rows(
         get_model_by_uid(_context(), model=BinanceAssetCharacteristicsTable, uid=asset_uid)

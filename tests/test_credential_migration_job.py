@@ -8,9 +8,10 @@ import json
 import logging
 import unittest
 from contextlib import redirect_stdout
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from msm import services as msm_services
+from msm.api.accounts import Account
 from msm.repositories import crud
 
 from src.account import api_key_fingerprint, services
@@ -41,18 +42,25 @@ class CredentialMigrationJobTests(unittest.TestCase):
         self.stored: list[dict] = []
         self.metadata_updates: list[dict] = []
         self.loaded: dict[str, services.BinanceCredentials] = {}
+        self.account_filters: list[dict] = []
 
     def run_job(self, *, dry_run: bool = False) -> job.CredentialMigrationReport:
-        def list_rows(context, *, limit, offset, search=""):
-            return {"results": self.accounts[offset : offset + limit]}
+        # The Accounts come from the Markets API (ms-markets ADR 0047): one paged filter call
+        # on the Binance identifier suffix, and one update per account whose references go.
+        def account_filter(cls, *, limit, offset, order_by=None, **filters):
+            self.account_filters.append(filters)
+            return [
+                SimpleNamespace(model_dump=lambda mode="python", row=row: dict(row))
+                for row in self.accounts[offset : offset + limit]
+            ]
+
+        def account_update(cls, uid, payload=None, **changes):
+            self.metadata_updates.append({"uid": uid, **dict(payload or {}), **changes})
+            return None
 
         def get_model_by_uid(context, *, model, uid):
             detail = self.details.get(uid)
             return {"rows": [detail] if detail else []}
-
-        def update_account(context, *, uid, **changes):
-            self.metadata_updates.append({"uid": uid, **changes})
-            return {"rows": []}
 
         def store(*, account_uid, account_family, credentials, acting_user_uid, context):
             self.stored.append(
@@ -64,8 +72,8 @@ class CredentialMigrationJobTests(unittest.TestCase):
             return self.loaded[account_uid]
 
         with (
-            patch.object(msm_services, "list_account_rows_response", list_rows),
-            patch.object(msm_services, "update_account", update_account),
+            patch.object(Account, "filter", classmethod(account_filter)),
+            patch.object(Account, "update", classmethod(account_update)),
             patch.object(crud, "get_model_by_uid", get_model_by_uid),
             patch.object(services, "store_account_credentials", store),
             patch.object(services, "load_account_credentials", load),
@@ -87,6 +95,7 @@ class CredentialMigrationJobTests(unittest.TestCase):
         report = self.run_job()
 
         self.assertEqual((report.accounts, report.migrated, report.pending), (1, 1, 0))
+        self.assertEqual(self.account_filters, [{"unique_identifier_contains": "__BINANCE"}])
         self.assertEqual(self.stored, [{"account_uid": "a1", "family": "spot", "by": None}])
         self.assertEqual(self.loaded["a1"].api_secret, SECRET)
         self.assertEqual(

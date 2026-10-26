@@ -91,59 +91,34 @@ def _require_single_row(rows: list[dict[str, Any]], *, label: str) -> dict[str, 
 def _load_asset_by_unique_identifier(unique_identifier: str) -> Any:
     from msm.api.assets import Asset
 
-    rows = _search_model_rows(
-        Asset._active_context(),
-        model=Asset.__table__,
-        filters={"unique_identifier": unique_identifier},
-        limit=2,
-    )
-    return Asset.model_validate(
-        _require_single_row(rows, label=f"AssetTable {unique_identifier!r}")
-    )
+    rows = Asset.filter(unique_identifier=unique_identifier, limit=2)
+    if len(rows) != 1:
+        raise AssertionError(f"Expected one AssetTable {unique_identifier!r} row, found {len(rows)}.")
+    return rows[0]
 
 
 def _load_assets_by_uid(asset_uids: Iterable[uuid.UUID | str]) -> dict[uuid.UUID, Any]:
-    from msm.api.assets import Asset
+    from src.markets_api import assets_by_uid
 
-    normalized_uids = sorted({_coerce_uuid(asset_uid) for asset_uid in asset_uids}, key=str)
-    if not normalized_uids:
-        return {}
-    rows = _search_model_rows(
-        Asset._active_context(),
-        model=Asset.__table__,
-        in_filters={"uid": normalized_uids},
-        limit=max(500, len(normalized_uids)),
-    )
-    return {
-        _coerce_uuid(asset.uid): asset
-        for asset in (Asset.model_validate(row) for row in rows)
-    }
+    return assets_by_uid(asset_uids)
 
 
 def _load_index_by_unique_identifier(unique_identifier: str) -> Any:
     from msm.api.indices import Index
 
-    rows = _search_model_rows(
-        Index._active_context(),
-        model=Index.__table__,
-        filters={"unique_identifier": unique_identifier},
-        limit=2,
-    )
-    return Index.model_validate(
-        _require_single_row(rows, label=f"IndexTable {unique_identifier!r}")
-    )
+    rows = Index.filter(unique_identifier=unique_identifier, limit=2)
+    if len(rows) != 1:
+        raise AssertionError(f"Expected one IndexTable {unique_identifier!r} row, found {len(rows)}.")
+    return rows[0]
 
 
 def _load_future_detail_by_asset_uid(asset_uid: uuid.UUID | str) -> dict[str, Any]:
-    from msm.api.derivatives import Future
-    from msm.models import FutureAssetDetailsTable
+    """FutureAssetDetailsTable row: ms-markets offers no remote read of it (see binance_futures_msm)."""
 
-    rows = _search_model_rows(
-        Future._active_context(),
-        model=FutureAssetDetailsTable,
-        filters={"asset_uid": _coerce_uuid(asset_uid)},
-        limit=2,
-    )
+    from src.assets.binance_futures_msm import query_future_details_by_asset_uid
+
+    detail = query_future_details_by_asset_uid([asset_uid]).get(_coerce_uuid(asset_uid))
+    rows = [detail] if detail is not None else []
     return _require_single_row(rows, label=f"FutureAssetDetailsTable asset_uid={asset_uid!s}")
 
 
@@ -375,24 +350,19 @@ def _load_category_and_memberships(
 ) -> tuple[Any, list[dict[str, Any]]]:
     from msm.api.assets import AssetCategory, AssetCategoryMembership
 
-    category_rows = _search_model_rows(
-        AssetCategory._active_context(),
-        model=AssetCategory.__table__,
-        filters={"unique_identifier": category_unique_identifier},
-        limit=2,
-    )
-    category = AssetCategory.model_validate(
-        _require_single_row(
-            category_rows,
-            label=f"AssetCategoryTable {category_unique_identifier!r}",
+    categories = AssetCategory.filter(unique_identifier=category_unique_identifier, limit=2)
+    if len(categories) != 1:
+        raise AssertionError(
+            f"Expected one AssetCategoryTable {category_unique_identifier!r} row, "
+            f"found {len(categories)}."
         )
-    )
-    membership_rows = _search_model_rows(
-        AssetCategoryMembership._active_context(),
-        model=AssetCategoryMembership.__table__,
-        filters={"category_uid": _coerce_uuid(category.uid)},
-        limit=500,
-    )
+    category = categories[0]
+    membership_rows = [
+        membership.model_dump(mode="python")
+        for membership in AssetCategoryMembership.filter(
+            category_uid=str(category.uid), limit=500
+        )
+    ]
     return category, membership_rows
 
 

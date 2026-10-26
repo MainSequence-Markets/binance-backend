@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Iterable
-from dataclasses import dataclass
 from typing import Any, Callable
 
 from .config import (
@@ -14,19 +13,6 @@ from .config import (
 )
 
 EmitFn = Callable[[str], None]
-
-
-@dataclass(frozen=True)
-class _CoverageBounds:
-    min_date: dt.date | None
-    max_date: dt.date | None
-    row_count: int
-
-
-@dataclass(frozen=True)
-class _CalendarCoverageBounds:
-    date_bounds: _CoverageBounds
-    session_bounds: _CoverageBounds
 
 
 def _iter_local_dates(start: dt.date, end: dt.date) -> Iterable[dt.date]:
@@ -74,139 +60,72 @@ def _emit(emit: EmitFn | None, line: str) -> None:
         emit(line)
 
 
-def _coverage_bounds_cover(
-    bounds: _CoverageBounds,
-    *,
-    valid_from: dt.date,
-    valid_to: dt.date,
-    expected_count: int,
-) -> bool:
+_CALENDAR_ROW_BATCH = 1_000
+_PRIMARY_SESSION_LABEL = "regular"
+
+
+def _calendar_row_classes() -> tuple[Any, Any, Any]:
+    from msm.api.calendars import CalendarDate, CalendarEvent, CalendarSession
+
+    return CalendarDate, CalendarSession, CalendarEvent
+
+
+def _date_filters(calendar_uid: str, dates: Iterable[dt.date]) -> dict[str, Any]:
+    return {
+        "calendar_uid": calendar_uid,
+        "local_date__in": sorted(dates),
+    }
+
+
+def _session_filters(calendar_uid: str, dates: Iterable[dt.date]) -> dict[str, Any]:
+    return {
+        **_date_filters(calendar_uid, dates),
+        "session_label": _PRIMARY_SESSION_LABEL,
+        "is_primary": True,
+    }
+
+
+def _calendar_coverage_counts(
+    *, calendar_uid: str, expected_dates: set[dt.date]
+) -> tuple[int, int]:
+    """How many expected dates already have a date row and a primary session (two counts)."""
+
+    CalendarDate, CalendarSession, _ = _calendar_row_classes()
     return (
-        bounds.min_date is not None
-        and bounds.max_date is not None
-        and bounds.min_date <= valid_from
-        and bounds.max_date >= valid_to
-        and bounds.row_count >= expected_count
-    )
-
-
-def _coverage_bounds_summary(bounds: _CoverageBounds) -> str:
-    if bounds.row_count == 0 or bounds.min_date is None or bounds.max_date is None:
-        return "0 rows"
-    return f"{bounds.row_count:,} rows, {bounds.min_date} -> {bounds.max_date}"
-
-
-def _operation_first_row(result: Any) -> dict[str, Any]:
-    from msm.api.base import operation_result_rows
-
-    rows = operation_result_rows(result)
-    return dict(rows[0]) if rows else {}
-
-
-def _aggregate_calendar_coverage(
-    context: Any,
-    *,
-    model: Any,
-    calendar_uid: str,
-    valid_from: dt.date,
-    valid_to: dt.date,
-    session_label: str | None = None,
-    is_primary: bool | None = None,
-) -> _CoverageBounds:
-    from msm.repositories.base import compile_markets_statement, execute_markets_operation
-    from sqlalchemy import func, select
-
-    statement = select(
-        func.min(model.local_date).label("min_date"),
-        func.max(model.local_date).label("max_date"),
-        func.count(model.uid).label("row_count"),
-    ).where(
-        model.calendar_uid == calendar_uid,
-        model.local_date >= valid_from,
-        model.local_date <= valid_to,
-    )
-    if session_label not in (None, ""):
-        statement = statement.where(model.session_label == str(session_label))
-    if is_primary is not None:
-        statement = statement.where(model.is_primary == is_primary)
-
-    operation = compile_markets_statement(
-        statement,
-        context=context,
-        operation="select",
-    )
-    row = _operation_first_row(execute_markets_operation(operation, context=context))
-    min_date = row.get("min_date")
-    max_date = row.get("max_date")
-    return _CoverageBounds(
-        min_date=_coerce_local_date(min_date) if min_date is not None else None,
-        max_date=_coerce_local_date(max_date) if max_date is not None else None,
-        row_count=int(row.get("row_count") or 0),
-    )
-
-
-def _existing_calendar_coverage_bounds(
-    context: Any,
-    *,
-    calendar_uid: str,
-    valid_from: dt.date,
-    valid_to: dt.date,
-) -> _CalendarCoverageBounds:
-    from msm.models import CalendarDateTable, CalendarSessionTable
-
-    return _CalendarCoverageBounds(
-        date_bounds=_aggregate_calendar_coverage(
-            context,
-            model=CalendarDateTable,
-            calendar_uid=calendar_uid,
-            valid_from=valid_from,
-            valid_to=valid_to,
-        ),
-        session_bounds=_aggregate_calendar_coverage(
-            context,
-            model=CalendarSessionTable,
-            calendar_uid=calendar_uid,
-            valid_from=valid_from,
-            valid_to=valid_to,
-            session_label="regular",
-            is_primary=True,
-        ),
+        CalendarDate.count(**_date_filters(calendar_uid, expected_dates)),
+        CalendarSession.count(**_session_filters(calendar_uid, expected_dates)),
     )
 
 
 def _existing_calendar_coverage(
-    context: Any,
-    *,
-    calendar_uid: str,
-    valid_from: dt.date,
-    valid_to: dt.date,
+    *, calendar_uid: str, expected_dates: set[dt.date]
 ) -> tuple[set[dt.date], set[dt.date]]:
-    from msm.services.calendars import (
-        list_calendar_date_records,
-        list_calendar_session_records,
-    )
+    """The expected dates that already have a date row, and those with a primary session."""
 
-    expected_count = (valid_to - valid_from).days + 1
-    date_rows = list_calendar_date_records(
-        context,
-        calendar_uid=calendar_uid,
-        start_date=valid_from,
-        end_date=valid_to,
-        limit=expected_count + 1,
-    )
-    session_rows = list_calendar_session_records(
-        context,
-        calendar_uid=calendar_uid,
-        start_date=valid_from,
-        end_date=valid_to,
-        session_label="regular",
-        is_primary=True,
-        limit=expected_count + 1,
+    CalendarDate, CalendarSession, _ = _calendar_row_classes()
+    limit = len(expected_dates) + 1
+    date_rows = CalendarDate.filter(limit=limit, **_date_filters(calendar_uid, expected_dates))
+    session_rows = CalendarSession.filter(
+        limit=limit, **_session_filters(calendar_uid, expected_dates)
     )
     return (
-        {_coerce_local_date(row["local_date"]) for row in date_rows},
-        {_coerce_local_date(row["local_date"]) for row in session_rows},
+        {_coerce_local_date(row.local_date) for row in date_rows},
+        {_coerce_local_date(row.local_date) for row in session_rows},
     )
+
+
+def _upsert_in_batches(row_class: Any, rows: list[dict[str, Any]]) -> None:
+    for start in range(0, len(rows), _CALENDAR_ROW_BATCH):
+        row_class.upsert_many(rows[start : start + _CALENDAR_ROW_BATCH])
+
+
+def _materialize_calendar_rows(rows: Any) -> None:
+    """Write the missing date, session and event rows through the Markets API."""
+
+    CalendarDate, CalendarSession, CalendarEvent = _calendar_row_classes()
+    _upsert_in_batches(CalendarDate, list(rows.dates))
+    _upsert_in_batches(CalendarSession, list(rows.sessions))
+    _upsert_in_batches(CalendarEvent, list(getattr(rows, "events", []) or []))
 
 
 def _contiguous_date_ranges(dates: set[dt.date]) -> list[tuple[dt.date, dt.date]]:
@@ -279,20 +198,14 @@ def ensure_crypto_24_7_calendar(
     Mirrors the ms-markets calendar materialization example: the identity is a
     normal ``Calendar`` row and the date/session rows are generated with the
     always-open calendar service. Existing coverage is reused; repeated example
-    runs must not rewrite the full calendar horizon.
+    runs must not rewrite the full calendar horizon. Every read and write is a
+    set-based row call on the Markets API (ms-markets ADR 0047): two counts when
+    the horizon is covered, two reads and batched ``upsert_many`` calls when not.
     """
 
     from msm.api.calendars import Calendar, CalendarType
-    from msm.bootstrap import resolve_runtime
-    from msm.services.calendars import (
-        build_always_open_calendar_materialization,
-        materialize_calendar_rows,
-    )
+    from msm.services.calendars import build_always_open_calendar_materialization
 
-    runtime = resolve_runtime(
-        models=["Calendar", "CalendarDate", "CalendarSession"],
-        row_model_name="Crypto24x7Calendar",
-    )
     calendar = Calendar.get_by_unique_identifier(PORTFOLIO_CALENDAR_IDENTIFIER)
     if calendar is None:
         calendar = Calendar.upsert(
@@ -330,29 +243,16 @@ def ensure_crypto_24_7_calendar(
 
     expected_dates = set(_iter_local_dates(valid_from, valid_to))
     expected_count = len(expected_dates)
-    coverage_bounds = _existing_calendar_coverage_bounds(
-        runtime.context,
-        calendar_uid=str(calendar.uid),
-        valid_from=valid_from,
-        valid_to=valid_to,
+    calendar_uid = str(calendar.uid)
+    date_count, session_count = _calendar_coverage_counts(
+        calendar_uid=calendar_uid, expected_dates=expected_dates
     )
     _emit(
         emit,
-        "calendar coverage bounds: "
-        f"dates={_coverage_bounds_summary(coverage_bounds.date_bounds)}; "
-        f"sessions={_coverage_bounds_summary(coverage_bounds.session_bounds)}",
+        f"calendar coverage: {date_count:,}/{expected_count:,} dates, "
+        f"{session_count:,}/{expected_count:,} sessions for {valid_from} -> {valid_to}",
     )
-    if _coverage_bounds_cover(
-        coverage_bounds.date_bounds,
-        valid_from=valid_from,
-        valid_to=valid_to,
-        expected_count=expected_count,
-    ) and _coverage_bounds_cover(
-        coverage_bounds.session_bounds,
-        valid_from=valid_from,
-        valid_to=valid_to,
-        expected_count=expected_count,
-    ):
+    if date_count >= expected_count and session_count >= expected_count:
         _emit(
             emit,
             f"calendar {PORTFOLIO_CALENDAR_IDENTIFIER} already covers "
@@ -366,10 +266,7 @@ def ensure_crypto_24_7_calendar(
         "checking exact missing dates/sessions",
     )
     covered_dates, covered_sessions = _existing_calendar_coverage(
-        runtime.context,
-        calendar_uid=str(calendar.uid),
-        valid_from=valid_from,
-        valid_to=valid_to,
+        calendar_uid=calendar_uid, expected_dates=expected_dates
     )
     missing_dates = expected_dates - covered_dates
     missing_sessions = expected_dates - covered_sessions
@@ -386,17 +283,16 @@ def ensure_crypto_24_7_calendar(
         f"calendar materializing missing rows: {len(missing_dates):,} dates, "
         f"{len(missing_sessions):,} sessions",
     )
-    materialize_calendar_rows(
-        runtime.context,
+    _materialize_calendar_rows(
         _build_missing_materialization_rows(
-            calendar_uid=str(calendar.uid),
+            calendar_uid=calendar_uid,
             missing_dates=missing_dates,
             missing_sessions=missing_sessions,
             timezone="UTC",
             build_always_open_calendar_materialization=(
                 build_always_open_calendar_materialization
             ),
-        ),
+        )
     )
     return calendar
 

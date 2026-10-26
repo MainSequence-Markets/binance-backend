@@ -27,7 +27,7 @@ def resolve_category_asset_identifiers(
     """Member assets' ``unique_identifier``s for a market-cap category, or ``None`` if it doesn't exist.
 
     Class-agnostic (spot or USD-M futures): both are ms-markets ``AssetCategory`` rows, so resolve via
-    the msm catalog (`AssetCategory` + `AssetCategoryMembership` + `search_model`), attaching the runtime
+    the Markets API (`AssetCategory` + `AssetCategoryMembership` + one batch `Asset` read), attaching the runtime
     that matches the asset class. Returns ``[]`` for an existing-but-empty category.
     """
 
@@ -42,9 +42,9 @@ def resolve_category_asset_identifiers(
     else:
         create_futures_markets_runtime(include_categories=True)
 
-    from msm.api.assets import Asset, AssetCategory, AssetCategoryMembership
-    from msm.api.base import operation_result_rows
-    from msm.repositories.crud import search_model
+    from msm.api.assets import AssetCategory, AssetCategoryMembership
+
+    from ..markets_api import assets_by_uid
 
     category = AssetCategory.get_by_unique_identifier(category_unique_identifier)
     if category is None:
@@ -55,16 +55,7 @@ def resolve_category_asset_identifiers(
     asset_uids = [str(m.asset_uid) for m in memberships]
     if not asset_uids:
         return []
-    result = search_model(
-        Asset._active_context(),
-        model=Asset.__table__,
-        in_filters={"uid": asset_uids},
-        limit=max(500, len(asset_uids)),
-    )
-    return [
-        str(Asset.model_validate(row).unique_identifier)
-        for row in operation_result_rows(result)
-    ]
+    return [str(asset.unique_identifier) for asset in assets_by_uid(asset_uids).values()]
 
 
 def create_market_cap_portfolio_full(

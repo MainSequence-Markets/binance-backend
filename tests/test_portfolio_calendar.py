@@ -36,20 +36,13 @@ class PortfolioCalendarTests(unittest.TestCase):
         valid_from: dt.date = dt.date(2026, 1, 1),
         valid_to: dt.date = dt.date(2026, 1, 3),
     ):
+        """Run the helper against row-class fakes: every read and write is a Markets row call."""
+
         from src.portfolios import calendar as calendar_module
 
         ensure_crypto_24_7_calendar = calendar_module.ensure_crypto_24_7_calendar
 
         calls: dict[str, object] = {}
-        runtime = types.SimpleNamespace(context="runtime-context")
-
-        bootstrap_module = types.ModuleType("msm.bootstrap")
-
-        def resolve_runtime(**kwargs):
-            calls["resolve_runtime"] = kwargs
-            return runtime
-
-        bootstrap_module.resolve_runtime = resolve_runtime
 
         calendars_module = types.ModuleType("msm.api.calendars")
 
@@ -78,67 +71,54 @@ class PortfolioCalendarTests(unittest.TestCase):
                     metadata_json=kwargs["metadata_json"],
                 )
 
+        def row_class(name: str, existing: list[dict]):
+            class FakeRows:
+                @staticmethod
+                def count(**filters):
+                    calls.setdefault("coverage_counts", []).append((name, filters))
+                    wanted = set(filters["local_date__in"])
+                    return sum(1 for row in existing if row["local_date"] in wanted)
+
+                @staticmethod
+                def filter(*, limit, **filters):
+                    calls[f"list_{name}"] = filters
+                    wanted = set(filters["local_date__in"])
+                    return [
+                        types.SimpleNamespace(**row)
+                        for row in existing
+                        if row["local_date"] in wanted
+                    ][:limit]
+
+                @staticmethod
+                def upsert_many(rows):
+                    calls.setdefault(f"materialized_{name}", []).extend(rows)
+                    return []
+
+            return FakeRows
+
         calendars_module.Calendar = FakeCalendar
         calendars_module.CalendarType = FakeCalendarType
+        calendars_module.CalendarDate = row_class("dates", existing_dates)
+        calendars_module.CalendarSession = row_class("sessions", existing_sessions)
+        calendars_module.CalendarEvent = row_class("events", [])
 
         services_module = types.ModuleType("msm.services.calendars")
         services_module.CalendarMaterializationRows = FakeCalendarRows
-
-        def list_calendar_date_records(context, **kwargs):
-            calls["list_dates"] = (context, kwargs)
-            return existing_dates
-
-        def list_calendar_session_records(context, **kwargs):
-            calls["list_sessions"] = (context, kwargs)
-            return existing_sessions
 
         def build_always_open_calendar_materialization(**kwargs):
             calls.setdefault("build_rows", []).append(kwargs)
             return _rows(kwargs["start_date"], kwargs["end_date"])
 
-        def materialize_calendar_rows(context, materialization_rows):
-            calls["materialize"] = (context, materialization_rows)
-            return {"dates": [], "sessions": []}
-
-        services_module.list_calendar_date_records = list_calendar_date_records
-        services_module.list_calendar_session_records = list_calendar_session_records
         services_module.build_always_open_calendar_materialization = (
             build_always_open_calendar_materialization
         )
-        services_module.materialize_calendar_rows = materialize_calendar_rows
-
-        def coverage_bounds(rows: list[dict]) -> object:
-            dates = [calendar_module._coerce_local_date(row["local_date"]) for row in rows]
-            if not dates:
-                return calendar_module._CoverageBounds(
-                    min_date=None,
-                    max_date=None,
-                    row_count=0,
-                )
-            return calendar_module._CoverageBounds(
-                min_date=min(dates),
-                max_date=max(dates),
-                row_count=len(dates),
-            )
-
-        def existing_calendar_coverage_bounds(context, **kwargs):
-            calls["coverage_bounds"] = (context, kwargs)
-            return calendar_module._CalendarCoverageBounds(
-                date_bounds=coverage_bounds(existing_dates),
-                session_bounds=coverage_bounds(existing_sessions),
-            )
 
         with patch.dict(
             sys.modules,
             {
-                "msm.bootstrap": bootstrap_module,
                 "msm.api.calendars": calendars_module,
                 "msm.services.calendars": services_module,
             },
-        ), patch.object(
-            calendar_module,
-            "_existing_calendar_coverage_bounds",
-            side_effect=existing_calendar_coverage_bounds,
         ):
             result = ensure_crypto_24_7_calendar(
                 valid_from=valid_from,
@@ -161,10 +141,6 @@ class PortfolioCalendarTests(unittest.TestCase):
         )
 
         self.assertEqual(result.unique_identifier, PORTFOLIO_CALENDAR_IDENTIFIER)
-        self.assertEqual(
-            calls["resolve_runtime"]["models"],
-            ["Calendar", "CalendarDate", "CalendarSession"],
-        )
         self.assertEqual(calls["lookup"], PORTFOLIO_CALENDAR_IDENTIFIER)
         self.assertEqual(
             calls["upserts"][0],
@@ -194,8 +170,15 @@ class PortfolioCalendarTests(unittest.TestCase):
                 }
             ],
         )
-        self.assertEqual(len(calls["materialize"][1].dates), 3)
-        self.assertEqual(len(calls["materialize"][1].sessions), 3)
+        self.assertEqual(len(calls["materialized_dates"]), 3)
+        self.assertEqual(len(calls["materialized_sessions"]), 3)
+        self.assertEqual(
+            [name for name, _filters in calls["coverage_counts"]], ["dates", "sessions"]
+        )
+        session_filters = calls["coverage_counts"][1][1]
+        self.assertEqual(
+            (session_filters["session_label"], session_filters["is_primary"]), ("regular", True)
+        )
 
     def test_existing_crypto_calendar_with_full_coverage_is_reused_without_materialization(
         self,
@@ -221,11 +204,12 @@ class PortfolioCalendarTests(unittest.TestCase):
 
         self.assertIs(result, calendar)
         self.assertNotIn("upserts", calls)
-        self.assertIn("coverage_bounds", calls)
+        self.assertEqual(len(calls["coverage_counts"]), 2)
         self.assertNotIn("list_dates", calls)
         self.assertNotIn("list_sessions", calls)
         self.assertNotIn("build_rows", calls)
-        self.assertNotIn("materialize", calls)
+        self.assertNotIn("materialized_dates", calls)
+        self.assertNotIn("materialized_sessions", calls)
 
     def test_existing_crypto_calendar_materializes_only_missing_dates_and_sessions(
         self,
@@ -259,13 +243,12 @@ class PortfolioCalendarTests(unittest.TestCase):
                 }
             ],
         )
-        materialized = calls["materialize"][1]
         self.assertEqual(
-            [row["local_date"] for row in materialized.dates],
+            [row["local_date"] for row in calls["materialized_dates"]],
             [dt.date(2026, 1, 2), dt.date(2026, 1, 3)],
         )
         self.assertEqual(
-            [row["local_date"] for row in materialized.sessions],
+            [row["local_date"] for row in calls["materialized_sessions"]],
             [dt.date(2026, 1, 3)],
         )
 
@@ -311,13 +294,12 @@ class PortfolioCalendarTests(unittest.TestCase):
                 },
             ],
         )
-        materialized = calls["materialize"][1]
         self.assertEqual(
-            [row["local_date"] for row in materialized.dates],
+            [row["local_date"] for row in calls["materialized_dates"]],
             [dt.date(2026, 1, 2), dt.date(2026, 1, 4)],
         )
         self.assertEqual(
-            [row["local_date"] for row in materialized.sessions],
+            [row["local_date"] for row in calls["materialized_sessions"]],
             [dt.date(2026, 1, 2), dt.date(2026, 1, 4)],
         )
 

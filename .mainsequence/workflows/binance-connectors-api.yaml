@@ -2,9 +2,14 @@ api_version: "2.3.0"
 name: binance-connectors-api
 # Every workload discovers the Environment's MetaTables API, so each declares view on the MetaTables
 # branch. Table access comes from the Environment's Team that owns this application's tables, not
-# from this file (ADR 0020). Binance account credentials are application-encrypted columns sealed
-# under the BINANCE_CONNECTORS_DATA_KEY Secret; the workloads that write or read them declare
-# value_reader on it here, and no workload reads per-account Secrets any more (ADR 0021).
+# from this file (ADR 0020). The workloads that reach Markets registries (assets, categories,
+# calendars, accounts, holdings, portfolios, signal metadata) call the Markets API instead of
+# holding grants on mainsequence.markets (ms-markets ADR 0047): each declares view on the
+# MainSequenceMarkets branch, which lets it find the Markets API release, and its workload User is
+# listed in the Markets MARKETS_REGISTRY_WRITERS constant (docs/operations/index.md). Binance
+# account credentials are application-encrypted columns sealed under the BINANCE_CONNECTORS_DATA_KEY
+# Secret; the workloads that write or read them declare value_reader on it here, and no workload
+# reads per-account Secrets any more (ADR 0021).
 resources:
   - key: binance-connectors-api
     kind: fastapi
@@ -20,6 +25,8 @@ resources:
     access:
       branches:
         - repository: MetaTables
+          level: view
+        - repository: MainSequenceMarkets
           level: view
       # The API stores and reads account credentials in encrypted columns (ADR 0021).
       secrets:
@@ -73,6 +80,8 @@ resources:
       branches:
         - repository: MetaTables
           level: view
+        - repository: MainSequenceMarkets
+          level: view
       secrets:
         - name: BINANCE_CONNECTORS_DATA_KEY
           policy: value_reader
@@ -96,6 +105,8 @@ resources:
     access:
       branches:
         - repository: MetaTables
+          level: view
+        - repository: MainSequenceMarkets
           level: view
 
   # One shared Job per configuration kind (ADR 0018). The API starts a manual run with
@@ -126,6 +137,8 @@ resources:
       branches:
         - repository: MetaTables
           level: view
+        - repository: MainSequenceMarkets
+          level: view
 
   - key: binance-market-cap-portfolio
     kind: job
@@ -149,6 +162,8 @@ resources:
     access:
       branches:
         - repository: MetaTables
+          level: view
+        - repository: MainSequenceMarkets
           level: view
 
 execution:

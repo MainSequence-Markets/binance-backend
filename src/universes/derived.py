@@ -411,41 +411,27 @@ def create_derived_universe(
 
 
 def _category_assets(category_uid: uuid.UUID | str) -> list[dict[str, Any]]:
-    from msm.api.base import operation_result_rows
-    from msm.bootstrap import resolve_runtime
-    from msm.models import AssetCategoryMembershipTable, AssetTable
-    from msm.repositories.base import compile_markets_statement, execute_markets_operation
-    from sqlalchemy import select
+    """The category's member Assets, ordered by identifier: two Markets API row calls."""
 
     from src.assets.msm_runtime import create_universe_markets_runtime
+    from src.markets_api import assets_by_uid, category_member_asset_uids
 
     create_universe_markets_runtime()
-    models = [AssetCategoryMembershipTable, AssetTable]
-    runtime = resolve_runtime(models=models, row_model_name="AssetCategoryMembership")
-    statement = (
-        select(
-            AssetTable.uid.label("uid"),
-            AssetTable.unique_identifier.label("unique_identifier"),
-            AssetTable.asset_type.label("asset_type"),
-        )
-        .join(
-            AssetCategoryMembershipTable,
-            AssetCategoryMembershipTable.asset_uid == AssetTable.uid,
-        )
-        .where(AssetCategoryMembershipTable.category_uid == uuid.UUID(str(category_uid)))
-        .order_by(AssetTable.unique_identifier.asc())
-    )
-    operation = compile_markets_statement(
-        statement,
-        context=runtime.context,
-        operation="select",
-    )
+    assets = assets_by_uid(category_member_asset_uids(category_uid))
     return [
-        {**row, "uid": str(row["uid"])}
-        for row in operation_result_rows(
-            execute_markets_operation(operation, context=runtime.context)
-        )
+        {
+            "uid": str(asset.uid),
+            "unique_identifier": asset.unique_identifier,
+            "asset_type": asset.asset_type,
+        }
+        for asset in sorted(assets.values(), key=lambda asset: str(asset.unique_identifier))
     ]
+
+
+def _category_asset_count(category_uid: uuid.UUID | str) -> int:
+    from msm.api.assets import AssetCategoryMembership
+
+    return AssetCategoryMembership.count(category_uid=str(category_uid))
 
 
 def get_derived_universe_view(value: uuid.UUID | str) -> dict[str, Any] | None:
@@ -463,7 +449,7 @@ def get_derived_universe_view(value: uuid.UUID | str) -> dict[str, Any] | None:
     return {
         **row.model_dump(mode="json"),
         "display_name": category.display_name,
-        "asset_count": len(_category_assets(row.asset_category_uid)),
+        "asset_count": _category_asset_count(row.asset_category_uid),
         "mapping_count": len(mappings),
         "asset_category": {
             "uid": str(category.uid),
@@ -516,22 +502,12 @@ def update_derived_universe(
 
 def delete_derived_universe(value: uuid.UUID | str) -> dict[str, Any]:
     from msm.api.assets import AssetCategory
-    from msm.repositories.asset_categories import (
-        build_delete_asset_category_memberships_for_category_operation,
-    )
-    from msm.repositories.base import execute_markets_operation
-
-    from src.assets.msm_runtime import create_universe_markets_runtime
 
     row = get_derived_universe(value)
     if row is None:
         raise LookupError(f"Derived Universe {value!s} does not exist.")
-    runtime = create_universe_markets_runtime()
-    operation = build_delete_asset_category_memberships_for_category_operation(
-        runtime.context,
-        category_uid=row.asset_category_uid,
-    )
-    execute_markets_operation(operation, context=runtime.context)
+    # Replacing the membership with an empty set removes every member through the Markets API.
+    AssetCategory.replace_memberships(category_uid=row.asset_category_uid, asset_uids=[])
     DerivedUniverse.delete(row.uid)
     AssetCategory.delete(row.asset_category_uid)
     return {

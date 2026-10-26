@@ -12,8 +12,7 @@ the pieces you need:
        (bars -> market-cap series -> MarketCap signal -> weights -> NAV).
                                                             -> src.portfolios.builder.build_market_cap_portfolio
     4. Publish an **account target position** that routes **100% of the account's exposure** to the
-       portfolio built in step 3, using the ms-markets target-allocation ("plan") workflow
-       (AccountAllocationModel -> AccountTargetAllocation -> PositionSet -> TargetPositions DataNode).
+       portfolio built in step 3, through the Markets API's add-target-positions route.
 
 Nothing here is mocked: step 1 performs a signed Binance account read, steps 2–3 hit the market-cap
 source and run real DataNodes, and step 4 persists real target-position rows.
@@ -33,10 +32,11 @@ Prerequisites (all real, all required — the script will fail fast with guidanc
             `binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d`
         In hosted environments the deployment workflow's migration Job registers it once a committed
         revision creates that environment's table.
-      - ms-markets tables (Account, AccountTargetAllocation, PositionSet, TargetPositionsStorage,
-        Portfolio, AssetCategory, CurrencySpot, ...): owned and migrated by the ms-markets
-        deployment. If they are missing, runtime attachment fails before any workflow rows are
-        published.
+      - ms-markets tables (Account, holdings, target positions, Portfolio, AssetCategory,
+        CurrencySpot, ...): owned and migrated by the ms-markets deployment, and reached only
+        through its Markets API (ms-markets ADR 0047). The process needs `MARKETS_API_URL` locally,
+        or a workload whose workflow grants view on the MainSequenceMarkets branch, and its User
+        in the Markets `MARKETS_REGISTRY_WRITERS` constant for the registries it writes.
     Everything runs under your active namespace (`MSM_AUTO_REGISTER_NAMESPACE`).
   * Provide the Binance API key with `--api-key` and type the secret at the prompt (or pipe it on
     stdin with `--api-secret-stdin`). The script validates both against Binance and stores them in
@@ -196,7 +196,7 @@ def verify_example_schema(*, frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID)
     environments are migrated by the deployment workflow's migration Job.
 
     IMPORTANT — this covers **project** tables only. The ms-markets-owned account/portfolio tables
-    are migrated by the ms-markets deployment; runtime attachment fails if they are missing.
+    are migrated by the ms-markets deployment and reached through its Markets API.
     """
 
     from src.account.binance_account_details import BinanceSpotAccountDetails
@@ -225,84 +225,40 @@ def verify_example_schema(*, frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID)
     _print_kv("project tables registered", "yes")
 
 
-# Every ms-markets MetaTable the four steps touch, resolved by name (same style as the ms-markets full
-# example's ACCOUNT_WORKFLOW_RUNTIME_MODELS). The spot-pair and project tables don't resolve by these
-# short names, so _runtime_models() appends them by class.
-_MARKETS_RUNTIME_MODELS = [
-    "AssetType",
-    "Asset",
-    "AssetCategory",
-    "AssetCategoryMembership",
-    "Calendar",
-    "CalendarDate",
-    "CalendarSession",
-    "IndexType",
-    "Index",
-    "AccountAllocationModel",
-    "AccountGroup",
-    "Account",
-    "AccountHoldingsSet",
-    "AccountTargetAllocation",
-    "PositionSet",
-    "AccountHoldingsStorage",
-    "TargetPositionsStorage",
-    "Portfolio",
-    "SignalMetadata",
-    "RebalanceStrategyMetadata",
-    "ExternalPricesStorage",
-    "PortfolioWeightsStorage",
-    "SignalWeightsStorage",
-    "PortfoliosStorage",
-]
-
-
 def _runtime_models(frequency_id: str) -> list[Any]:
-    """Every MetaTable the four steps touch — ms-markets tables (by name) + spot/project tables (by class).
+    """The connector's own tables the four steps touch, attached up front.
 
-    The markets runtime is process-global and single-shot, and the SDK raises if a later step needs a
-    table the active runtime lacks, so the whole workflow's tables must be attached together up front
-    (this is exactly what the ms-markets full example does). The building blocks in steps 1-4 then reuse
-    this one runtime instead of each attaching a narrower, conflicting one.
+    The markets runtime is process-global and single-shot, so every own table the workflow needs is
+    attached together. Markets registries and the Markets tables this example publishes into
+    (accounts, holdings, assets, categories, calendars, portfolios, target positions) are reached
+    through the Markets API (ms-markets ADR 0047); none of them is attached.
     """
 
-    from msm.api.assets import CurrencySpot
-
     from src.account.binance_account_details import BinanceSpotAccountDetails
-    from src.assets.binance_asset_characteristics import (
-        BinanceAssetCharacteristicsTable,
-    )
-    from src.data_nodes.binance_bars_storage import trade_time_bars_storage
     from src.portfolios.market_cap_series import BinanceMarketCapStorage
 
     return [
-        *_MARKETS_RUNTIME_MODELS,
-        *CurrencySpot.__required_tables__,  # spot-pair detail table (step 2 registration)
         BinanceSpotAccountDetails,  # project: spot account detail sidecar (step 1)
-        BinanceAssetCharacteristicsTable,  # project: asset_char (written by spot registration)
         BinanceMarketCapStorage,  # project: mktcap series (step 3)
-        trade_time_bars_storage(frequency_id),  # project: trade-time bars / prices (step 3)
     ]
 
 
 def start_example_runtime(*, frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID) -> Any:
-    """Attach the single comprehensive markets runtime for the whole workflow (ms-markets-style).
+    """Select the Markets API and attach the connector's own tables for the whole workflow.
 
-    Uses ``msm_portfolios.start_engine`` (the portfolio bootstrap) so the portfolio-engine tables
-    resolve alongside the account/asset tables. Every listed table must already exist: this example
-    never migrates; it verifies the Binance project tables and treats ms-markets tables as
-    prerequisites.
+    Every listed table must already exist: this example never migrates; it verifies the Binance
+    project tables. The ms-markets tables are the Markets deployment's and are reached through
+    the Markets API.
     """
 
-    import msm_portfolios
+    from src.assets.msm_runtime import create_portfolio_markets_runtime
 
     try:
-        return msm_portfolios.start_engine(models=_runtime_models(frequency_id))
+        return create_portfolio_markets_runtime(models=_runtime_models(frequency_id))
     except Exception as exc:
         raise RuntimeError(
-            "Failed to attach the markets runtime. The ms-markets account/portfolio tables are "
-            "owned and migrated by the ms-markets deployment and must already exist. If you "
-            "passed --skip-schema-check, also ensure the Binance project tables are migrated: "
-            f"{MIGRATION_GUIDANCE} Original error: {exc}"
+            "Failed to attach the connector's runtime. If you passed --skip-schema-check, ensure "
+            f"the Binance project tables are migrated: {MIGRATION_GUIDANCE} Original error: {exc}"
         ) from exc
 
 
@@ -330,9 +286,9 @@ def run_full_account_portfolio_workflow(
     if verify_schema:
         verify_example_schema(frequency_id=frequency_id)
 
-    # ── Step 0b: attach ONE comprehensive markets runtime for the whole workflow ─────────────────
-    # Like the ms-markets full example, attach every table the four steps touch up front (the runtime
-    # is process-global + single-shot). The building blocks in steps 1-4 reuse this one runtime.
+    # ── Step 0b: select the Markets API and attach the own tables for the whole workflow ─────────
+    # The runtime is process-global + single-shot, so every own table the four steps touch is
+    # attached up front; the building blocks in steps 1-4 reuse this one runtime.
     _print_section("Step 0 — Attach the markets runtime")
     runtime = start_example_runtime(frequency_id=frequency_id)
     _print_kv("runtime attached", "yes")
@@ -409,81 +365,43 @@ def run_full_account_portfolio_workflow(
     _print_kv("portfolio frequency", build_result.frequency_id)
 
     # ── Step 4: account target position — 100% of exposure to the portfolio ──────────────────────
-    # This is the ms-markets target-allocation ("plan") workflow:
-    #   AccountAllocationModel  – a reusable, named allocation policy
-    #   AccountTargetAllocation – binds that policy to THIS account
-    #   PositionSet             – one timestamped set of target positions for that allocation
-    #   TargetPositions DataNode – persists the actual exposure rows
-    # We declare exactly one target position: 100% (weight_notional_exposure = 1.0) to the portfolio.
+    # The Markets API's add-target-positions route writes one target-position snapshot for the
+    # account (ms-markets ADR 0047): it derives the allocation model, the account target allocation
+    # and the position set from the account, and persists the exposure rows. We declare exactly one
+    # target position: 100% (weight_notional_exposure = 1.0) to the portfolio.
     _print_section("Step 4 — Target position: route 100% of the account to the portfolio")
 
-    # ms-markets account/target APIs are imported here (deferred) so the module imports offline.
-    from msm.api.accounts import (
-        AccountAllocationModel,
-        AccountTargetAllocation,
-        PositionSet,
-    )
-    from msm.data_nodes.accounts import TargetPositions
-    from msm.data_nodes.accounts.constants import TARGET_TYPE_PORTFOLIO
-    from msm.services import build_target_positions_frame
+    from msm.client import API_PREFIX
+
+    from src.markets_api import markets_client
 
     workflow_time = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
     _print_kv("target position timestamp", workflow_time.isoformat())
-
-    allocation_model = AccountAllocationModel.upsert(
-        allocation_model_name=f"Binance Top-{top_n} Market-Cap — full allocation",
-        allocation_model_description=(
-            f"Routes the account's full exposure to {build_result.portfolio_unique_identifier} "
-            f"(a top-{top_n} market-cap portfolio)."
-        ),
-        metadata_json={
-            "source": WORKFLOW_SOURCE,
-            "universe_top_n": top_n,
-            "exposure_weight": 1.0,
+    snapshot = markets_client().request(
+        "POST",
+        f"{API_PREFIX}/account/{registration.account_uid}/add-target-positions/",
+        json={
+            "target_positions_date": workflow_time.isoformat(),
+            "overwrite": True,
+            "positions": [
+                {
+                    "target_type": "portfolio",
+                    "target_uid": str(build_result.portfolio_uid),
+                    "portfolio_uid": str(build_result.portfolio_uid),
+                    # 100% of the account's exposure → this portfolio
+                    "weight_notional_exposure": 1.0,
+                    "metadata_json": {
+                        "role": "core",
+                        "weight_pct": 100,
+                        "source": WORKFLOW_SOURCE,
+                    },
+                }
+            ],
         },
     )
-    _print_kv("allocation model uid", allocation_model.uid)
-
-    target_allocation = AccountTargetAllocation.upsert(
-        unique_identifier=f"{registration.account_unique_identifier}__MKTCAP_TARGET",
-        display_name=f"{registration.account_unique_identifier} → top-{top_n} market cap",
-        account_uid=registration.account_uid,
-        account_allocation_model_uid=allocation_model.uid,
-        is_active=True,
-        source=WORKFLOW_SOURCE,
-        metadata_json={"account_identifier": registration.account_unique_identifier},
-    )
-    _print_kv("target allocation uid", target_allocation.uid)
-
-    position_set = PositionSet.upsert(
-        account_target_allocation_uid=target_allocation.uid,
-        position_set_time=workflow_time,
-        source=WORKFLOW_SOURCE,
-        metadata_json={"account_identifier": registration.account_unique_identifier},
-    )
-    _print_kv("position set uid", position_set.uid)
-
-    # The single 100% target: a portfolio target with full notional weight.
-    target_positions = [
-        {
-            "target_type": TARGET_TYPE_PORTFOLIO,
-            "portfolio_uid": build_result.portfolio_uid,
-            "weight_notional_exposure": 1.0,  # 100% of the account's exposure → this portfolio
-            "metadata_json": {"role": "core", "weight_pct": 100},
-        }
-    ]
-    target_positions_frame = build_target_positions_frame(
-        target_positions_date=workflow_time,
-        position_set_uid=position_set.uid,
-        positions=target_positions,
-    )
-
-    target_positions_node = TargetPositions(config=TargetPositions.default_config())
-    target_positions_node.set_frame(target_positions_frame)
-    error_on_update, persisted_frame = target_positions_node.run()
-    if error_on_update:
-        raise RuntimeError("TargetPositions update failed; inspect the DataNode run logs above.")
-    _print_kv("target-position rows persisted", len(persisted_frame))
+    positions = list((snapshot or {}).get("positions") or [])
+    _print_kv("position set uid", (snapshot or {}).get("position_set_uid"))
+    _print_kv("target-position rows persisted", len(positions))
     _print_kv("exposure routed to portfolio", "100% (weight_notional_exposure=1.0)")
 
     # ── Summary ──────────────────────────────────────────────────────────────────────────────────
@@ -491,7 +409,7 @@ def run_full_account_portfolio_workflow(
     _print_kv("account", registration.account_unique_identifier)
     _print_kv("category", category_unique_identifier)
     _print_kv("portfolio", build_result.portfolio_unique_identifier)
-    _print_kv("target allocation", target_allocation.unique_identifier)
+    _print_kv("position set", (snapshot or {}).get("position_set_uid"))
     print(
         f"\n   The account {registration.account_unique_identifier!r} now targets 100% of its exposure "
         f"to the\n   top-{top_n} market-cap portfolio {build_result.portfolio_unique_identifier!r}."
@@ -503,10 +421,8 @@ def run_full_account_portfolio_workflow(
         "category_unique_identifier": category_unique_identifier,
         "category_members": members,
         "portfolio_build_result": build_result,
-        "allocation_model_uid": str(allocation_model.uid),
-        "target_allocation_uid": str(target_allocation.uid),
-        "position_set_uid": str(position_set.uid),
-        "target_positions_frame": persisted_frame,
+        "position_set_uid": (snapshot or {}).get("position_set_uid"),
+        "target_positions": positions,
         "workflow_time": workflow_time,
     }
 

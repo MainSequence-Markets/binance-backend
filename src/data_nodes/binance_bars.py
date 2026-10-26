@@ -320,9 +320,9 @@ class BaseBinanceBarsNode(AssetIndexedDataNode):
             spot_identifiers = [str(asset.unique_identifier) for asset in spot_assets]
             return self.validate_asset_list(spot_identifiers, allow_empty=True) or []
 
-        from msm.api.assets import Asset, AssetCategory, AssetCategoryMembership
-        from msm.api.base import operation_result_rows
-        from msm.repositories.crud import search_model
+        from msm.api.assets import AssetCategory, AssetCategoryMembership
+
+        from ..markets_api import assets_by_uid as load_assets_by_uid
 
         asset_category = AssetCategory.get_by_unique_identifier(
             asset_category_unique_identifier
@@ -341,19 +341,7 @@ class BaseBinanceBarsNode(AssetIndexedDataNode):
         if not asset_uids:
             return []
 
-        normalized_asset_uids = sorted({_coerce_uuid(asset_uid) for asset_uid in asset_uids}, key=str)
-        result = search_model(
-            Asset._active_context(),
-            model=Asset.__table__,
-            in_filters={"uid": normalized_asset_uids},
-            limit=max(500, len(normalized_asset_uids)),
-        )
-        assets_by_uid = {
-            _coerce_uuid(asset.uid): asset
-            for asset in (
-                Asset.model_validate(row) for row in operation_result_rows(result)
-            )
-        }
+        assets_by_uid = load_assets_by_uid(asset_uids)
         missing = [
             str(asset_uid)
             for asset_uid in asset_uids

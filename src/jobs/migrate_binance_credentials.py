@@ -81,30 +81,34 @@ class CredentialMigrationReport:
 
 
 def _binance_account_rows(context: Any) -> Iterable[Mapping[str, Any]]:
-    from msm.services import list_account_rows_response
+    """Every Binance ``Account``, paged through the Markets API (ms-markets ADR 0047).
+
+    The connector's account identifiers end in ``__BINANCE`` or ``__BINANCE_FUTURES``.
+    """
+
+    from msm.api.accounts import Account
 
     from src.account.services import is_binance_account_row
+    from src.markets_api import filter_rows
 
-    offset = 0
-    while True:
-        page = list_account_rows_response(context, limit=PAGE_SIZE, offset=offset)
-        rows = page.get("results") or []
-        for row in rows:
-            if is_binance_account_row(row):
-                yield row
-        if len(rows) < PAGE_SIZE:
-            return
-        offset += len(rows)
+    _ = context
+    for account in filter_rows(
+        Account, page_size=PAGE_SIZE, order_by="uid", unique_identifier_contains="__BINANCE"
+    ):
+        row = account.model_dump(mode="python")
+        if is_binance_account_row(row):
+            yield row
 
 
 def _forget_references(
     context: Any, *, account_uid: str, metadata: Mapping[str, Any], now: dt.datetime
 ) -> None:
-    from msm.services import update_account
+    from msm.api.accounts import Account
 
+    _ = context
     cleaned = {key: value for key, value in metadata.items() if key != REFERENCES_KEY}
     cleaned[MIGRATED_AT_KEY] = now.isoformat()
-    update_account(context, uid=account_uid, metadata_json=cleaned)
+    Account.update(account_uid, {"metadata_json": cleaned})
 
 
 def migrate_account_credentials(

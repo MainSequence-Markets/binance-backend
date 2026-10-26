@@ -16,21 +16,28 @@ from src.assets.binance_options import (
 
 
 class _FakeAssetType:
+    """Records each payload of the set-based ``AssetType.upsert_many`` row call."""
+
     calls: list[dict] = []
 
     @classmethod
-    def upsert(cls, **kwargs):
-        cls.calls.append(kwargs)
-        return SimpleNamespace(**kwargs)
+    def upsert_many(cls, payloads):
+        cls.calls.extend(payloads)
+        return [SimpleNamespace(**payload) for payload in payloads]
 
 
 class _FakeAsset:
+    """Records each payload of the set-based ``Asset.upsert_many`` row call."""
+
     calls: list[dict] = []
 
     @classmethod
-    def upsert(cls, **kwargs):
-        cls.calls.append(kwargs)
-        return SimpleNamespace(uid=f"uid-{kwargs['unique_identifier']}", **kwargs)
+    def upsert_many(cls, payloads):
+        cls.calls.extend(payloads)
+        return [
+            SimpleNamespace(uid=f"uid-{payload['unique_identifier']}", **payload)
+            for payload in payloads
+        ]
 
 
 def _currency(symbol: str) -> BinanceOptionsCurrencyAssetDefinition:

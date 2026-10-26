@@ -1,3 +1,24 @@
+"""Process runtime for binance-connectors (ms-markets ADR 0047).
+
+Every entrypoint (CLI commands, Job launchers, the API's startup) calls one of the ``create_*``
+helpers below before its first ms-markets call. Each helper:
+
+1. selects ms-markets' remote row backend (:func:`src.markets_api.use_markets_api`), so the
+   ``msm.api`` row calls on Markets registries (assets, categories, calendars, accounts, holdings,
+   portfolios, signal metadata ...) run on the Markets API; and
+2. attaches this connector's own tables (namespace ``binance-connectors``) with
+   ``msm.start_engine``. Their foreign keys to Markets tables (``AssetTable``, ``AccountTable``,
+   ``AssetCategoryTable`` ...) are references by physical name, not attachments, so the process
+   holds no grant on ``mainsequence.markets``.
+
+``msm.start_engine(...)`` is attach-only (ADR 0006): the tables must already be migrated by the
+``metatables`` migration engine with ``src.migrations:migration`` (locally
+``metatables --local migrations upgrade --provider src.migrations:migration``; hosted environments
+through the deployment workflow's migration Job). It is also startup-scoped: a second call with a
+different model selection raises, so whichever helper runs first in a process must request every
+own table the process needs; :func:`_ensure_markets_engine` reuses the runtime afterwards.
+"""
+
 from __future__ import annotations
 
 import os
@@ -16,37 +37,48 @@ def _apply_runtime_data_source_uid(schema_kwargs: dict[str, Any]) -> None:
         schema_kwargs["data_source_uid"] = data_source_uid
 
 
+def _require_own_tables(models: Sequence[Any]) -> None:
+    """Refuse any table outside the connector's namespace (Markets tables in particular)."""
+
+    from msm.settings import markets_configured_namespace
+
+    from ..settings import PROJECT_NAMESPACE
+
+    own_namespace = markets_configured_namespace(PROJECT_NAMESPACE)
+    refused = []
+    for model in models:
+        table = getattr(model, "__table__", None)
+        namespace = (getattr(table, "info", None) or {}).get("namespace")
+        if namespace != own_namespace:
+            refused.append(getattr(model, "__name__", str(model)))
+    if refused:
+        raise ValueError(
+            "The connector attaches only its own binance-connectors tables; reach Markets "
+            f"tables through the Markets API (src.markets_api) instead of attaching {refused!r}."
+        )
+
+
 def _ensure_markets_engine(models: Sequence[Any], **schema_kwargs: Any) -> Any:
-    """Attach the markets runtime once, reusing it on subsequent calls.
+    """Select the Markets API for registries and attach the own tables once per process.
 
-    Under mainsequence 4.2.x / ms-markets 0.0.26 (ADR 0006), ``msm.start_engine(...)`` is
-    **attach-only**: it attaches the requested models from the finalized MetaTable catalog and does
-    **not** register/create tables. Tables must already be migrated into the catalog by the
-    ``metatables`` migration engine with this project's ``src.migrations:migration`` provider:
-    locally with ``metatables --local migrations upgrade --provider src.migrations:migration``, in
-    hosted environments by the deployment workflow's migration Job. If a requested model has no
-    catalog row, ``start_engine`` raises ``CatalogBootstrapError`` telling you to run migrations
-    first.
-
-    ``start_engine`` is also startup-scoped: it raises if called again in the same process with a
-    *different* schema configuration. This helper makes attachment re-entrant: if a runtime is
-    already up it is reused as-is; otherwise it attaches once with the requested models. So whichever
-    caller runs first must request every model the process will need (for a bars run that union is
-    assembled in :func:`attach_bars_runtime`).
+    If a runtime is already up it is reused as-is; otherwise the remote backend is selected and
+    ``msm.start_engine`` attaches ``models``, which must all be this connector's own tables.
     """
 
     import msm
     from msm.bootstrap import get_runtime
 
+    from ..markets_api import use_markets_api
+
     requested_models = list(models)
     if not requested_models:
         raise ValueError("_ensure_markets_engine requires at least one model.")
+    _require_own_tables(requested_models)
 
+    use_markets_api()
     try:
         # Reuse an already-attached runtime instead of re-running start_engine with a
         # different schema config (which would raise "already initialized ...").
-        # `get_runtime` lives in `msm.bootstrap`; it is no longer re-exported as
-        # `msm.get_runtime` in ms-markets >= 0.0.44, so import it from there.
         return get_runtime()
     except RuntimeError:
         pass
@@ -55,37 +87,27 @@ def _ensure_markets_engine(models: Sequence[Any], **schema_kwargs: Any) -> Any:
     return msm.start_engine(models=requested_models, **schema_kwargs)
 
 
-def _spot_markets_models(*, include_categories: bool) -> list[Any]:
-    from msm.api.assets import AssetCategoryMembership, CurrencySpot
-    from msm.data_nodes.assets.storage import AssetSnapshotsStorage
-
+def _asset_models() -> list[Any]:
     # Deferred import avoids a cycle (binance_asset_characteristics imports this module at top).
     from .binance_asset_characteristics import BinanceAssetCharacteristicsTable
 
-    models: list[Any] = list(CurrencySpot.__required_tables__)
-    if include_categories:
-        models.extend(AssetCategoryMembership.__required_tables__)
-    # Attach the Binance asset-characteristics sidecar (ADR 0001). Spot registration writes it, and
-    # ms-markets >= 0.0.44 resolves a model's MetaTable from the *bound class* (set on attach), so the
-    # table must be attached here for its CRUD to resolve through the runtime context.
-    models.append(BinanceAssetCharacteristicsTable)
-    models.append(AssetSnapshotsStorage)
-    return models
+    # The Binance asset-characteristics sidecar (ADR 0001): registration writes it and every
+    # asset scope reads it. Its CRUD resolves through the bound class, so it is attached.
+    return [BinanceAssetCharacteristicsTable]
 
 
-def _futures_markets_models(*, include_categories: bool) -> list[Any]:
-    from msm.api.assets import AssetCategoryMembership
-    from msm.api.derivatives import Future
-    from msm.data_nodes.assets.storage import AssetSnapshotsStorage
+def _spot_markets_models(*, include_categories: bool = False) -> list[Any]:
+    """Own tables of a spot process; categories are Markets registries, read through the API."""
 
-    from .binance_asset_characteristics import BinanceAssetCharacteristicsTable
+    _ = include_categories
+    return _asset_models()
 
-    models: list[Any] = list(Future.__required_tables__)
-    if include_categories:
-        models.extend(AssetCategoryMembership.__required_tables__)
-    models.append(BinanceAssetCharacteristicsTable)
-    models.append(AssetSnapshotsStorage)
-    return models
+
+def _futures_markets_models(*, include_categories: bool = False) -> list[Any]:
+    """Own tables of a futures process; categories are Markets registries, read through the API."""
+
+    _ = include_categories
+    return _asset_models()
 
 
 def create_spot_markets_runtime(
@@ -94,11 +116,15 @@ def create_spot_markets_runtime(
     models: Sequence[Any] | None = None,
     **schema_kwargs: Any,
 ) -> Any:
-    """Attach (or reuse) the ms-markets runtime for spot resolution. Tables must be migrated first."""
+    """Attach (or reuse) the runtime of a spot process. Tables must be migrated first.
+
+    ``include_categories`` is accepted for compatibility; AssetCategory and its memberships are
+    Markets registries reached through the Markets API.
+    """
 
     requested = _spot_markets_models(include_categories=include_categories)
     requested.extend(models or ())
-    return _ensure_markets_engine(requested, **schema_kwargs)
+    return _ensure_markets_engine(list(dict.fromkeys(requested)), **schema_kwargs)
 
 
 def create_futures_markets_runtime(
@@ -107,30 +133,19 @@ def create_futures_markets_runtime(
     models: Sequence[Any] | None = None,
     **schema_kwargs: Any,
 ) -> Any:
-    """Attach (or reuse) the ms-markets runtime for futures resolution. Tables must be migrated first."""
+    """Attach (or reuse) the runtime of a futures process. Tables must be migrated first."""
 
     requested = _futures_markets_models(include_categories=include_categories)
     requested.extend(models or ())
-    return _ensure_markets_engine(requested, **schema_kwargs)
-
-
-def _api_portfolio_models() -> list[Any]:
-    from msm_portfolios.models import portfolio_sqlalchemy_models
-
-    # The API reads the canonical PortfolioEventLedgerTS and derives every
-    # accounting projection in memory. It never writes projection tables.
-    return list(portfolio_sqlalchemy_models())
+    return _ensure_markets_engine(list(dict.fromkeys(requested)), **schema_kwargs)
 
 
 def create_api_markets_runtime(**schema_kwargs: Any) -> Any:
-    """Attach the complete model union required by the Binance capability API.
+    """Attach the complete own-table union required by the Binance capability API.
 
     Runtime attachment is process-scoped in ms-markets, so the API must declare its complete model
     set before any request-level service tries to reuse it.
     """
-
-    from msm.data_nodes.accounts.storage import AccountHoldingsStorage
-    from msm.models import AccountHoldingsSetTable, AccountTable
 
     from ..account.binance_account_details import (
         BinanceFuturesAccountDetail,
@@ -150,11 +165,7 @@ def create_api_markets_runtime(**schema_kwargs: Any) -> Any:
     from ..universes.sources import UniverseSourceTable
 
     requested: list[Any] = [
-        *_spot_markets_models(include_categories=True),
-        *_futures_markets_models(include_categories=True),
-        AccountTable,
-        AccountHoldingsSetTable,
-        AccountHoldingsStorage,
+        *_asset_models(),
         BinanceSpotAccountDetails,
         BinanceFuturesAccountDetail,
         UniverseSourceTable,
@@ -166,7 +177,6 @@ def create_api_markets_runtime(**schema_kwargs: Any) -> Any:
         BinancePerpetualFundingRateStorage,
         BinancePortfolioMarkStorage,
         *project_market_data_configuration_models(),
-        *_api_portfolio_models(),
         *project_portfolio_configuration_models(),
     ]
     deduplicated = list(dict.fromkeys(requested))
@@ -178,9 +188,12 @@ def create_portfolio_markets_runtime(
     models: Sequence[Any] | None = None,
     **schema_kwargs: Any,
 ) -> Any:
-    """Attach the complete canonical and connector-owned portfolio model graph."""
+    """Attach the connector-owned portfolio model graph.
 
-    from msm_portfolios.models import portfolio_sqlalchemy_models
+    The portfolio updaters bind their output tables themselves, by MetaTables catalog lookup;
+    the Markets registries they touch (Portfolio, SignalMetadata, Calendar) are row calls on the
+    Markets API.
+    """
 
     from ..data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
     from ..data_nodes.binance_bars_storage import trade_time_bars_storage
@@ -196,7 +209,7 @@ def create_portfolio_markets_runtime(
     from ..universes.sources import UniverseSourceTable
 
     requested: list[Any] = [
-        *_spot_markets_models(include_categories=True),
+        *_asset_models(),
         UniverseSourceTable,
         AssetUniverseTable,
         DerivedUniverseTable,
@@ -206,7 +219,6 @@ def create_portfolio_markets_runtime(
         BinancePerpetualFundingRateStorage,
         BinancePortfolioMarkStorage,
         *project_market_data_configuration_models(),
-        *portfolio_sqlalchemy_models(),
         *project_portfolio_configuration_models(),
         *(models or ()),
     ]
@@ -218,9 +230,7 @@ def create_universe_markets_runtime(
     models: Sequence[Any] | None = None,
     **schema_kwargs: Any,
 ) -> Any:
-    """Attach the complete Universe and observed market-cap model graph."""
-
-    from msm.api.assets import AssetCategoryMembership
+    """Attach the Universe and observed market-cap model graph."""
 
     from ..data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
     from ..universes.derived_registry import (
@@ -231,8 +241,7 @@ def create_universe_markets_runtime(
     from ..universes.sources import UniverseSourceTable
 
     requested: list[Any] = [
-        *_spot_markets_models(include_categories=True),
-        *AssetCategoryMembership.__required_tables__,
+        *_asset_models(),
         UniverseSourceTable,
         AssetUniverseTable,
         DerivedUniverseTable,
@@ -250,7 +259,7 @@ def attach_bars_runtime(
     include_futures_scope: bool = False,
     **schema_kwargs: Any,
 ) -> Any:
-    """Attach the runtime for a bars run: the bar StorageTables plus the asset scope models.
+    """Attach the runtime for a bars run: the bar StorageTables plus the asset sidecar.
 
     Under ADR 0006 this only **attaches** already-migrated MetaTables; it does not register them.
     The bar StorageTables (and the ``BinanceAssetCharacteristics`` sidecar) are registered by the
@@ -259,11 +268,10 @@ def attach_bars_runtime(
     environments through the deployment workflow's migration Job). If they are not migrated yet,
     ``start_engine`` raises ``CatalogBootstrapError`` with migrate-first guidance.
 
-    The bars updater resolves its asset scope through the spot (and optionally futures) row APIs
-    (``AssetCategory``, ``CurrencySpot``, ``AssetCategoryMembership``), whose tables must be attached
-    in the same runtime. Because attachment is startup-scoped and re-entrant (see
-    :func:`_ensure_markets_engine`), this is the first attach in a bars run, so it requests the union
-    of the bar StorageTables and those scope models up front.
+    The bars updater resolves its asset scope through the Markets API (``AssetCategory``,
+    ``AssetCategoryMembership``, ``Asset``) and the attached characteristics sidecar. Because
+    attachment is startup-scoped and re-entrant (see :func:`_ensure_markets_engine`), this is the
+    first attach in a bars run, so it requests the bar StorageTables and the sidecar up front.
     """
 
     requested_tables = list(storage_tables)
@@ -271,12 +279,10 @@ def attach_bars_runtime(
         raise ValueError("attach_bars_runtime requires at least one storage table.")
 
     models: list[Any] = list(requested_tables)
-    if include_spot_scope:
-        models.extend(_spot_markets_models(include_categories=True))
-    if include_futures_scope:
-        models.extend(_futures_markets_models(include_categories=True))
+    if include_spot_scope or include_futures_scope:
+        models.extend(_asset_models())
 
-    return _ensure_markets_engine(models, **schema_kwargs)
+    return _ensure_markets_engine(list(dict.fromkeys(models)), **schema_kwargs)
 
 
 # Back-compat alias: the helper was named for runtime registration before ADR 0006 made

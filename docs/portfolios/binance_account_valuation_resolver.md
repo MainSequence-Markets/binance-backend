@@ -158,8 +158,9 @@ Lookup rules:
 4. Return a diagnostic for every missing or stale price.
 5. Raise when a requested metric cannot be computed.
 
-The first implementation should use the markets runtime context and `msm.repositories.crud.search_model`
-in the same style as the existing project code.
+The first implementation should read prices with one set-based call per request, in the same
+style as the existing project code: Markets registries through the `msm.api` row calls on the
+Markets API (`src/markets_api.py`), and this repository's own tables on its own runtime.
 
 ### Futures Account Equity Inputs
 

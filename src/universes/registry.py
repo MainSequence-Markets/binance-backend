@@ -86,9 +86,9 @@ class AssetUniverse(MarketsMetaTableRow):
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     __table__: ClassVar[type[AssetUniverseTable]] = AssetUniverseTable
+    # Own tables only: the AssetCategory it references is a Markets registry (ADR 0047).
     __required_tables__: ClassVar[list[type[Any]]] = [
         UniverseSourceTable,
-        AssetCategoryTable,
         AssetUniverseTable,
     ]
 
@@ -126,7 +126,7 @@ def create_asset_universe_row(
     }
     _start_runtime()
     runtime = resolve_runtime(
-        models=[UniverseSourceTable, AssetCategoryTable, AssetUniverseTable],
+        models=[UniverseSourceTable, AssetUniverseTable],
         row_model_name="AssetUniverse",
     )
     result = create_model(runtime.context, model=AssetUniverseTable, values=values)

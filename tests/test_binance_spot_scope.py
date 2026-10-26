@@ -45,72 +45,38 @@ class BinanceSpotScopeTests(unittest.TestCase):
             normalize_spot_ticker_unique_identifier("BTCUSDT")
 
     def test_query_spot_assets_by_unique_identifier_uses_bulk_markets_lookup(self) -> None:
+        from msm.api.assets import Asset
+
         asset_uid = uuid.uuid4()
-        search_calls: list[dict[str, object]] = []
+        filter_calls: list[dict[str, object]] = []
 
-        class FakeAsset:
-            __table__ = object()
-
-            @staticmethod
-            def _active_context() -> str:
-                return "CTX"
-
-            @staticmethod
-            def model_validate(row: dict[str, object]) -> SimpleNamespace:
-                return SimpleNamespace(**row)
-
-        def fake_search_model(
-            context: str,
-            *,
-            model: object,
-            filters: dict[str, object],
-            in_filters: dict[str, list[str]],
-            limit: int,
-        ) -> dict[str, object]:
-            search_calls.append(
-                {
-                    "context": context,
-                    "model": model,
-                    "filters": filters,
-                    "in_filters": in_filters,
-                    "limit": limit,
-                }
-            )
-            return {
-                "rows": [
-                    {
-                        "uid": asset_uid,
-                        "unique_identifier": "BTC/USDT__BINANCE",
-                        "asset_type": "currency_spot",
-                    }
-                ]
-            }
+        def fake_filter(cls, **kwargs):
+            filter_calls.append(kwargs)
+            return [
+                SimpleNamespace(
+                    uid=asset_uid,
+                    unique_identifier="BTC/USDT__BINANCE",
+                    asset_type="currency_spot",
+                )
+            ]
 
         with (
             patch("src.assets.binance_spot_scope.create_spot_markets_runtime"),
-            patch(
-                "src.assets.binance_spot_scope._load_msm_assets_api",
-                return_value=(FakeAsset, object(), object()),
-            ),
-            patch(
-                "src.assets.binance_spot_scope._load_msm_query_helpers",
-                return_value=(lambda result: result["rows"], fake_search_model),
-            ),
+            patch.object(Asset, "filter", classmethod(fake_filter)),
         ):
             assets = binance_spot_scope._query_spot_assets_by_unique_identifier(
                 ["BTC/USDT__BINANCE"]
             )
 
         self.assertEqual(set(assets.keys()), {"BTC/USDT__BINANCE"})
+        # One set-based Markets API row call, no compiled SQL on AssetTable.
         self.assertEqual(
-            search_calls,
+            filter_calls,
             [
                 {
-                    "context": "CTX",
-                    "model": FakeAsset.__table__,
-                    "filters": {"asset_type": "currency_spot"},
-                    "in_filters": {"unique_identifier": ["BTC/USDT__BINANCE"]},
-                    "limit": 500,
+                    "limit": 1,
+                    "unique_identifier__in": ["BTC/USDT__BINANCE"],
+                    "asset_type": "currency_spot",
                 }
             ],
         )

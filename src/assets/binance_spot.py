@@ -374,13 +374,6 @@ def _load_msm_assets_api() -> tuple[Any, Any, Any]:
     return Asset, AssetType, CurrencySpot
 
 
-def _load_msm_query_helpers() -> tuple[Any, Any]:
-    from msm.api.base import operation_result_rows
-    from msm.repositories.crud import search_model
-
-    return operation_result_rows, search_model
-
-
 def _coerce_uuid(value: Any) -> uuid.UUID:
     if isinstance(value, uuid.UUID):
         return value
@@ -392,25 +385,15 @@ def _query_existing_assets_by_unique_identifier(
     *,
     timeout: float | None = None,
 ) -> dict[str, Any]:
+    """Registered Assets by identifier: one Markets API row call."""
+
     if not unique_identifiers:
         return {}
 
+    from ..markets_api import assets_by_unique_identifier
+
     create_spot_markets_runtime(timeout=timeout)
-    Asset, _, _ = _load_msm_assets_api()
-    operation_result_rows, search_model = _load_msm_query_helpers()
-    query_identifiers = sorted(set(unique_identifiers))
-    result = search_model(
-        Asset._active_context(),
-        model=Asset.__table__,
-        in_filters={"unique_identifier": query_identifiers},
-        limit=max(500, len(query_identifiers)),
-    )
-    return {
-        asset.unique_identifier: asset
-        for asset in (
-            Asset.model_validate(row) for row in operation_result_rows(result)
-        )
-    }
+    return assets_by_unique_identifier(unique_identifiers)
 
 
 def _query_assets_by_uid(
@@ -418,25 +401,31 @@ def _query_assets_by_uid(
     *,
     timeout: float | None = None,
 ) -> dict[uuid.UUID, Any]:
+    """Registered Assets by uid: one Markets API row call."""
+
     if not asset_uids:
         return {}
 
+    from ..markets_api import assets_by_uid
+
     create_spot_markets_runtime(timeout=timeout)
-    Asset, _, _ = _load_msm_assets_api()
-    operation_result_rows, search_model = _load_msm_query_helpers()
-    normalized_uids = sorted({_coerce_uuid(asset_uid) for asset_uid in asset_uids}, key=str)
-    result = search_model(
-        Asset._active_context(),
-        model=Asset.__table__,
-        in_filters={"uid": normalized_uids},
-        limit=max(500, len(normalized_uids)),
-    )
-    return {
-        _coerce_uuid(asset.uid): asset
-        for asset in (
-            Asset.model_validate(row) for row in operation_result_rows(result)
-        )
-    }
+    return assets_by_uid(asset_uids)
+
+
+def _currency_spot_details_context() -> Any:
+    """Read context for ``CurrencySpotAssetDetailsTable`` (an ms-markets gap).
+
+    ms-markets offers ``CurrencySpot.upsert`` remotely but no read of the currency-spot details
+    (by ``asset_uid`` or by base and quote currency), so the registration conflict checks read
+    that one Markets table with compiled SQL. Replace both callers with the row operation once
+    ms-markets ships it.
+    """
+
+    from msm.models import CurrencySpotAssetDetailsTable
+
+    from ..markets_api import unsupported_markets_read_context
+
+    return unsupported_markets_read_context(CurrencySpotAssetDetailsTable)
 
 
 def _query_currency_spot_details_by_asset_uid(
@@ -447,19 +436,18 @@ def _query_currency_spot_details_by_asset_uid(
     if not asset_uids:
         return {}
 
-    create_spot_markets_runtime(timeout=timeout)
-    _, _, CurrencySpot = _load_msm_assets_api()
-    _, search_model = _load_msm_query_helpers()
+    from msm.api.base import operation_result_rows
     from msm.models import CurrencySpotAssetDetailsTable
+    from msm.repositories.crud import search_model
 
+    create_spot_markets_runtime(timeout=timeout)
     normalized_uids = sorted({_coerce_uuid(asset_uid) for asset_uid in asset_uids}, key=str)
     result = search_model(
-        CurrencySpot._active_context(),
+        _currency_spot_details_context(),
         model=CurrencySpotAssetDetailsTable,
         in_filters={"asset_uid": normalized_uids},
         limit=max(500, len(normalized_uids)),
     )
-    operation_result_rows, _ = _load_msm_query_helpers()
     return {
         _coerce_uuid(row["asset_uid"]): row for row in operation_result_rows(result)
     }
@@ -474,17 +462,17 @@ def _query_currency_spot_details_by_relation(
     if not base_currency_uids or not quote_currency_uids:
         return []
 
-    create_spot_markets_runtime(timeout=timeout)
-    _, _, CurrencySpot = _load_msm_assets_api()
-    operation_result_rows, search_model = _load_msm_query_helpers()
+    from msm.api.base import operation_result_rows
     from msm.models import CurrencySpotAssetDetailsTable
+    from msm.repositories.crud import search_model
 
+    create_spot_markets_runtime(timeout=timeout)
     max_relation_count = max(
         500,
         len(base_currency_uids) * len(quote_currency_uids),
     )
     result = search_model(
-        CurrencySpot._active_context(),
+        _currency_spot_details_context(),
         model=CurrencySpotAssetDetailsTable,
         in_filters={
             "base_currency_uid": sorted(base_currency_uids, key=str),

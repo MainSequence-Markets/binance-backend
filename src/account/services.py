@@ -4,7 +4,8 @@ This is the only layer that performs authenticated Binance access. It:
 
 - signs Binance account requests (HMAC-SHA256 + ``X-MBX-APIKEY``) and reads balances,
 - registers/updates the ms-markets ``Account`` and the project detail row,
-- writes a timestamped holdings snapshot through the ``AccountHoldings`` DataNode.
+- publishes a timestamped holdings snapshot through the Markets API
+  (``AccountHoldingsSnapshots.publish``, ms-markets ADR 0047).
 
 Security (ADR 0021): each account's Binance API key and secret live in the ``api_key`` and
 ``api_secret`` columns of its detail row, which are ``EncryptedString`` columns sealed in this process
@@ -17,8 +18,9 @@ are never placed in ``raw_account_payload``. The public API key is also fingerpr
 (``sha256[:16]``) for the account identity.
 
 Runtime: per ADR 0006 the project MetaTables are registered by the ``metatables`` migration engine;
-this module only *attaches* the runtime (``msm.start_engine`` via the existing runtime helpers). If
-the account detail tables or the ms-markets Account tables are not migrated yet, attachment raises
+this module only *attaches* the connector's own tables (``msm.start_engine`` via the existing
+runtime helpers), and reaches the ms-markets ``Account``, holdings and ``Asset`` registries through
+the Markets API. If the account detail tables are not migrated yet, attachment raises
 ``CatalogBootstrapError``. Local development migrates the project tables with
 ``metatables --local migrations upgrade --provider src.migrations:migration``; hosted environments
 are migrated by the deployment workflow's migration Job, and the ms-markets tables by the ms-markets
@@ -486,10 +488,8 @@ def register_binance_account(
     """
 
     # Imports are deferred so this module is importable offline; these touch the SDK/runtime.
-    from msm.api.accounts import Account, AccountHoldingsSet
-    from msm.data_nodes.accounts import AccountHoldings
+    from msm.api.accounts import Account
     from msm.repositories.crud import upsert_model
-    from msm.services import build_account_holdings_frame
 
     from ..assets.msm_runtime import create_futures_markets_runtime, create_spot_markets_runtime
 
@@ -507,9 +507,10 @@ def register_binance_account(
             credential_column_values(credentials, acting_user_uid=acting_user_uid, when=when)
         )
 
-    # Attach the runtime (attach-only; tables must be migrated). Spot/futures runtime both attach
-    # Account*/Asset tables needed below, plus the Binance detail sidecar this function upserts.
-    account_models = [detail_model, "AssetSnapshotsStorage", "AccountHoldingsStorage"]
+    # Attach the runtime (attach-only; tables must be migrated): the Binance detail sidecar this
+    # function upserts. The Account, its holdings and the currency Assets are Markets registries,
+    # written through the Markets API (ms-markets ADR 0047).
+    account_models = [detail_model]
     runtime_ctx = (
         create_spot_markets_runtime(include_categories=False, models=account_models)
         if family == BINANCE_SPOT_ACCOUNT_FAMILY
@@ -533,10 +534,9 @@ def register_binance_account(
         conflict_columns=("account_uid",),
     )
 
-    # (2) snapshot holdings keyed by (time_index, account_uid, asset_identifier).
-    holdings_set = AccountHoldingsSet.upsert(account_uid=account.uid, time_index=when)
-    # Register any held currency that is not in the ms-markets catalog yet, on the spot, so the
-    # snapshot records the real balance instead of silently dropping it (resolve-or-register).
+    # (2) snapshot holdings keyed by (time_index, account_uid, asset_identifier). Register any held
+    # currency that is not in the ms-markets catalog yet, on the spot, so the snapshot records the
+    # real balance instead of silently dropping it (resolve-or-register).
     candidate_identifiers = {
         binance_asset_to_currency_identifier(bal["asset"], family) for bal in snapshot.balances
     }
@@ -544,30 +544,45 @@ def register_binance_account(
     rows = _holdings_positions(
         snapshot.balances, family, registered_identifiers=registered_identifiers
     )
-    holdings_written = 0
-    if rows:
-        frame = build_account_holdings_frame(
-            holdings_date=when,
-            account_uid=account.uid,
-            holdings_set_uid=holdings_set.uid,
-            positions=rows,
-        )
-        node = AccountHoldings(config=AccountHoldings.default_config())
-        node.set_frame(frame)
-        error_on_last_update, _ = node.run()
-        if error_on_last_update:
-            raise RuntimeError(f"Account holdings snapshot failed for {unique_identifier!r}.")
-        holdings_written = len(rows)
+    holdings_set_uid = publish_account_holdings(account_uid=str(account.uid), when=when, rows=rows)
 
     return AccountRegistrationResult(
         account_unique_identifier=unique_identifier,
         account_uid=str(account.uid),
         account_family=family,
         detail_table=detail_model.__metatable_identifier__,
-        holdings_set_uid=str(holdings_set.uid),
+        holdings_set_uid=holdings_set_uid,
         snapshot_time=when,
-        holdings_rows=holdings_written,
+        holdings_rows=len(rows),
     )
+
+
+def publish_account_holdings(
+    *,
+    account_uid: str,
+    when: dt.datetime,
+    rows: Sequence[Mapping[str, Any]],
+) -> str:
+    """Publish one holdings snapshot through Markets, replacing the one at ``when``.
+
+    Markets writes the holdings set and its rows in one operation
+    (``AccountHoldingsSnapshots.publish``, ms-markets ADR 0047); a snapshot without positions
+    only records the set. Returns the holdings set uid.
+    """
+
+    from msm.api.accounts import AccountHoldingsSet, AccountHoldingsSnapshots
+
+    if not rows:
+        return str(AccountHoldingsSet.upsert(account_uid=account_uid, time_index=when).uid)
+    snapshot = AccountHoldingsSnapshots.publish(
+        account_uid=account_uid,
+        holdings_date=when,
+        positions=[dict(row) for row in rows],
+        overwrite=True,
+    )
+    if not snapshot or not snapshot.get("holdings_set_uid"):
+        raise RuntimeError(f"Account holdings snapshot failed for account {account_uid!r}.")
+    return str(snapshot["holdings_set_uid"])
 
 
 def refresh_binance_account(
@@ -620,26 +635,12 @@ def binance_asset_to_currency_identifier(binance_asset: str, account_family: str
 def _fetch_registered_identifiers(candidate_identifiers: set[str]) -> set[str]:
     """Return the subset of ``candidate_identifiers`` that exist in the ms-markets asset catalog.
 
-    Uses the same batched lookup idiom the asset code uses
-    (``search_model(..., in_filters={"unique_identifier": [...]})``). Relies on a markets runtime
-    already being attached by the caller (``Asset._active_context()`` self-resolves it).
+    One set-based Markets API row call (``Asset.filter(unique_identifier__in=...)``).
     """
 
-    candidates = sorted({c for c in candidate_identifiers if c})
-    if not candidates:
-        return set()
+    from ..markets_api import assets_by_unique_identifier
 
-    from msm.api.assets import Asset
-    from msm.api.base import operation_result_rows
-    from msm.repositories.crud import search_model
-
-    result = search_model(
-        Asset._active_context(),
-        model=Asset.__table__,
-        in_filters={"unique_identifier": candidates},
-        limit=max(500, len(candidates)),
-    )
-    return {Asset.model_validate(row).unique_identifier for row in operation_result_rows(result)}
+    return set(assets_by_unique_identifier(candidate_identifiers))
 
 
 def _ensure_currency_assets_registered(candidate_identifiers: set[str]) -> set[str]:
@@ -759,5 +760,6 @@ __all__ = [
     "read_binance_account",
     "refresh_binance_account",
     "register_binance_account",
+    "publish_account_holdings",
     "store_account_credentials",
 ]

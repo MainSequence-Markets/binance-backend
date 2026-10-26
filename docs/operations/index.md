@@ -133,34 +133,70 @@ what each one needs, and the push grants it with the pusher's authority
 
 | Key | Declared access |
 |---|---|
-| `binance-connectors-api` | `view` on the MetaTables branch; `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret; `edit` on `binance-market-cap-signal` and `binance-market-cap-portfolio`, whose runs it starts |
+| `binance-connectors-api` | `view` on the MetaTables and MainSequenceMarkets branches; `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret; `edit` on `binance-market-cap-signal` and `binance-market-cap-portfolio`, whose runs it starts |
 | `migrate-binance-connectors` | `view` on the MetaTables branch |
-| `migrate-binance-credentials` | `view` on the MetaTables branch; `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret |
-| `binance-bars-update` | `view` on the MetaTables branch |
-| `binance-market-cap-signal` | `view` on the MetaTables branch |
-| `binance-market-cap-portfolio` | `view` on the MetaTables branch |
+| `migrate-binance-credentials` | `view` on the MetaTables and MainSequenceMarkets branches; `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret |
+| `binance-bars-update` | `view` on the MetaTables and MainSequenceMarkets branches |
+| `binance-market-cap-signal` | `view` on the MetaTables and MainSequenceMarkets branches |
+| `binance-market-cap-portfolio` | `view` on the MetaTables and MainSequenceMarkets branches |
 
-The MetaTables entries name another repository's branch. The push must therefore resolve to a person
-who manages these workloads and can view that branch, such as an Organization admin. A push by an
-unlinked or bot account fails those resources with `declared_access_not_granted`.
+The MetaTables and MainSequenceMarkets entries name other repositories' branches. The push must
+therefore resolve to a person who manages these workloads and can view those branches, such as an
+Organization admin. A push by an unlinked or bot account fails those resources with
+`declared_access_not_granted`.
 
-The file declares no table access. All six workloads use tables in two catalog namespaces, and the
+The file declares no table access. The workloads use tables in two catalog namespaces, and the
 tables belong to one platform Team per Environment:
 
 1. **`binance-connectors`** holds the 15 project tables and the `binance_connectors.alembic_version`
    registry.
 2. **`mainsequence.markets`** is owned by MainSequence Markets, which also migrates its schema; its
-   Team (`ms-markets-<environment>`) stays an owner. The dynamic provider registers the
-   Environment's `InterpolatedPrices` table there. The API and the Jobs write ms-markets rows there:
-   Assets, spot and futures details, Indexes, Asset categories, Accounts and holdings, Portfolios,
-   signal weights and prices.
+   Team (`ms-markets-<environment>`) stays an owner. The connector no longer writes or reads its
+   registries with MetaTables: see [Markets API Access](#markets-api-access). The signal and
+   portfolio updaters still write the core signal-weights, portfolio and interpolated-price tables
+   there, and two registration reads still need `data_viewer` on `CurrencySpotAssetDetails` and
+   `FutureAssetDetails` (ms-markets offers no remote read of them yet).
 3. **The Team.** An Organization admin creates one Team for the Environment, for example
    `binance-connectors-production` for the `main` branch. In that Environment's MetaTables, the
    admin creates the `binance-connectors` namespace if it is missing, and in MetaTables Security
-   grants the Team Writer on both namespaces, keeping every existing grant.
+   grants the Team Writer on both namespaces, keeping every existing grant. Its Writer on
+   `mainsequence.markets` is only needed for the core time series above.
 4. **Members.** The Team's members are the workload Users of the six resources above
    (`workload_user_uid` on each Job and on the API release). A resource's workload User exists once a
    push applies its declaration, and a recreated resource has a new one that needs membership again.
+
+### Markets API Access
+
+The connector reaches Markets registries through the Markets API (ms-markets ADR 0047). Every
+process calls a `src.assets.msm_runtime` helper first; it selects ms-markets' remote row backend
+(`src/markets_api.py`, `use_markets_api`) and attaches only the `binance-connectors` tables, whose
+foreign keys to Markets tables are references, not attachments. `Asset.filter(...)`,
+`AssetCategory.replace_memberships(...)`, `Account.update(...)`, `Calendar.upsert(...)`,
+`Portfolio.upsert(...)`, `SignalMetadata.upsert(...)` and the publication composites
+(`AccountHoldingsSnapshots.publish`, `AssetSnapshots.publish`) then run on the Markets API as the
+workload. Reads are set-based: one row call per set of identifiers, never one per row.
+
+Two things make the calls work in each Environment:
+
+- the workflow grants every workload that calls Markets `view` on the `MainSequenceMarkets`
+  branch, which lets it find the Markets API release (`api`, from `source_path: api/main.py`);
+  locally, `MARKETS_API_URL` (and `MARKETS_API_TOKEN`) select a Markets API instead;
+- an Environment admin lists the workload User uids in the Markets deployment's
+  `MARKETS_REGISTRY_WRITERS` constant under each resource the workload writes. The Markets API
+  refuses an application's write to any other resource with 403 (`MarketsAccessError`). Reads need
+  no entry.
+
+| Workload | `MARKETS_REGISTRY_WRITERS` resources |
+|---|---|
+| `binance-connectors-api` | `asset-type`, `asset`, `currency-spot`, `future`, `index-type`, `index`, `asset-snapshots`, `asset-category`, `account`, `account-holdings-set`, `account-holdings`, `signal-metadata` |
+| `binance-market-cap-signal` | `asset-type`, `asset`, `currency-spot`, `future`, `index-type`, `index`, `asset-snapshots`, `asset-category`, `signal-metadata` |
+| `binance-market-cap-portfolio` | `calendar`, `calendar-date`, `calendar-session`, `calendar-event`, `portfolio`, `signal-metadata`, `portfolio-datasets` |
+| `migrate-binance-credentials` | `account` |
+| `binance-bars-update` | none (reads only) |
+| `migrate-binance-connectors` | none (does not call Markets) |
+
+A person running the CLI (`account register`, `register-top-market-cap-assets`,
+`portfolio mkcap` ...) is not restricted by the constant; the Markets API checks only applications.
 
 A migration refused with `namespace_not_writable` or `table_not_editable` (403) names the
 `caller_user_uid` missing from the Team. Add it, then run the migration Job again. Do not grant

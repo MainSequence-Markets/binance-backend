@@ -60,6 +60,23 @@ HOSTED_ENVIRONMENT = {
 }
 
 
+@pytest.fixture(autouse=True)
+def runtime_row_backend(monkeypatch: pytest.MonkeyPatch):
+    """Every test starts and ends on ms-markets' runtime row backend.
+
+    The connector's composition root selects the remote (Markets API) backend process-wide
+    (ms-markets ADR 0047); a test that runs it must not leave the next test calling the Markets
+    API. Tests that exercise the remote backend select it themselves.
+    """
+
+    from msm.api.remote import MSM_API_BACKEND_ENV, use_runtime_backend
+
+    monkeypatch.delenv(MSM_API_BACKEND_ENV, raising=False)
+    use_runtime_backend()
+    yield
+    use_runtime_backend()
+
+
 @pytest.fixture
 def clean_identity_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """Start from a local process: no deployment markers, no backend, no public routes."""

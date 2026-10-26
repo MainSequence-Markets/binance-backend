@@ -1,0 +1,455 @@
+"""The connector reaches Markets registries through the Markets API (ms-markets ADR 0047).
+
+Every runtime helper selects ms-markets' remote row backend and attaches only this connector's own
+tables; the Markets adapters use set-based `msm.api` row calls and the publication composites, never
+compiled SQL on a Markets table. The row classes are replaced here by recording fakes, so these
+tests check what the adapters ask Markets for and how they shape the answers.
+"""
+
+from __future__ import annotations
+
+import ast
+import datetime as dt
+import uuid
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+ACCOUNT = str(uuid.uuid4())
+WHEN = dt.datetime(2026, 3, 5, tzinfo=dt.UTC)
+
+
+def _no_runtime() -> None:
+    raise RuntimeError("Markets engine is not initialized.")
+
+
+@pytest.mark.parametrize(
+    "helper",
+    [
+        "create_api_markets_runtime",
+        "create_portfolio_markets_runtime",
+        "create_universe_markets_runtime",
+        "create_spot_markets_runtime",
+        "create_futures_markets_runtime",
+    ],
+)
+def test_runtime_helpers_select_the_markets_api_and_attach_only_own_tables(
+    helper: str, monkeypatch
+) -> None:
+    import msm
+    from msm.api.remote import active_remote_backend
+    from msm.client import LazyRemoteBackend
+
+    from src.assets import msm_runtime
+    from src.settings import PROJECT_NAMESPACE
+
+    attached: dict[str, list[Any]] = {}
+    monkeypatch.setattr(
+        msm, "start_engine", lambda **kwargs: attached.setdefault("models", list(kwargs["models"]))
+    )
+    with (
+        patch("msm.bootstrap.get_runtime", side_effect=_no_runtime),
+        patch(
+            "msm.client.MarketsClient.from_environment",
+            side_effect=AssertionError("the Markets API is found on the first row call"),
+        ),
+    ):
+        getattr(msm_runtime, helper)()
+
+    assert isinstance(active_remote_backend(), LazyRemoteBackend)
+    assert attached["models"]
+    namespaces = {model.__table__.info.get("namespace") for model in attached["models"]}
+    assert namespaces == {PROJECT_NAMESPACE}
+
+
+def test_account_holdings_are_published_through_the_markets_composite(monkeypatch) -> None:
+    from msm.api.accounts import AccountHoldingsSet, AccountHoldingsSnapshots
+
+    from src.account.services import publish_account_holdings
+
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    def publish(cls, **kwargs):
+        calls.append(("publish", kwargs))
+        return {"holdings_set_uid": "s1", "holdings": []}
+
+    def upsert(cls, **kwargs):
+        calls.append(("upsert", kwargs))
+        return SimpleNamespace(uid="s0")
+
+    monkeypatch.setattr(AccountHoldingsSnapshots, "publish", classmethod(publish))
+    monkeypatch.setattr(AccountHoldingsSet, "upsert", classmethod(upsert))
+    rows = [{"asset_identifier": "BTC__BINANCE", "quantity": 1.5, "direction": 1}]
+
+    assert publish_account_holdings(account_uid=ACCOUNT, when=WHEN, rows=rows) == "s1"
+    assert publish_account_holdings(account_uid=ACCOUNT, when=WHEN, rows=[]) == "s0"
+    assert calls == [
+        (
+            "publish",
+            {"account_uid": ACCOUNT, "holdings_date": WHEN, "positions": rows, "overwrite": True},
+        ),
+        ("upsert", {"account_uid": ACCOUNT, "time_index": WHEN}),
+    ]
+
+
+def test_api_holdings_read_sets_and_snapshots_through_markets(monkeypatch) -> None:
+    from api.app.services import holdings
+    from msm.api.accounts import AccountHoldingsSet, AccountHoldingsSnapshots
+
+    sets = [
+        SimpleNamespace(uid="s2", time_index=WHEN),
+        SimpleNamespace(uid="s1", time_index=WHEN - dt.timedelta(days=1)),
+    ]
+    set_filters: list[dict[str, Any]] = []
+    snapshot_reads: list[dict[str, Any]] = []
+
+    def set_filter(cls, **kwargs):
+        set_filters.append(kwargs)
+        if "uid" in kwargs:
+            return [item for item in sets if item.uid == kwargs["uid"]]
+        return list(sets)
+
+    def snapshot_get(cls, **kwargs):
+        snapshot_reads.append(kwargs)
+        holdings_set = next(item for item in sets if item.time_index == kwargs["holdings_date"])
+        return {
+            "holdings_set_uid": holdings_set.uid,
+            "holdings": [
+                {
+                    "time_index": kwargs["holdings_date"].isoformat(),
+                    "asset_identifier": "USDT__BINANCE",
+                    "quantity": "10",
+                    "direction": 1,
+                    "extra_details": {"binance_asset": "USDT"},
+                }
+            ],
+        }
+
+    monkeypatch.setattr(AccountHoldingsSet, "filter", classmethod(set_filter))
+    monkeypatch.setattr(AccountHoldingsSnapshots, "get", classmethod(snapshot_get))
+
+    latest = holdings.list_holdings(ACCOUNT, limit=10, offset=0, latest_only=True)
+    snapshot = holdings.get_holdings_snapshot(ACCOUNT, "s1")
+
+    assert [item["holdings_set_uid"] for item in latest.model_dump()["items"]] == ["s2"]
+    assert set_filters[0] == {
+        "account_uid": ACCOUNT,
+        "order_by": "-time_index",
+        "limit": holdings.MAX_HOLDINGS_SETS,
+    }
+    assert snapshot["holdings_set_uid"] == "s1"
+    assert snapshot["positions"][0]["quantity"] == 10.0
+    assert snapshot_reads == [
+        {"account_uid": ACCOUNT, "holdings_date": WHEN},
+        {"account_uid": ACCOUNT, "holdings_date": WHEN - dt.timedelta(days=1)},
+    ]
+
+
+def test_api_accounts_page_own_detail_rows_and_hydrate_accounts_in_one_call(monkeypatch) -> None:
+    from api.app.services import accounts
+    from msm.api.accounts import Account
+
+    spot, futures = str(uuid.uuid4()), str(uuid.uuid4())
+    filters: list[dict[str, Any]] = []
+
+    def account_filter(cls, **kwargs):
+        filters.append(kwargs)
+        return [
+            Account.model_validate(
+                {
+                    "uid": spot,
+                    "unique_identifier": "aaaa__BINANCE",
+                    "account_name": "Spot",
+                    "account_is_active": True,
+                    "metadata_json": {"provider": "binance", "account_family": "spot"},
+                }
+            ),
+            Account.model_validate(
+                {
+                    "uid": futures,
+                    "unique_identifier": "bbbb__BINANCE_FUTURES",
+                    "account_name": "Futures",
+                    "metadata_json": {"provider": "binance", "account_family": "usdm_futures"},
+                }
+            ),
+        ]
+
+    monkeypatch.setattr(Account, "filter", classmethod(account_filter))
+    monkeypatch.setattr(accounts, "_registered_account_uids", lambda: sorted([spot, futures]))
+    monkeypatch.setattr(accounts, "_detail_row", lambda account_uid, family: {})
+
+    page = accounts.list_accounts(
+        limit=10, offset=0, search="spot", active=True, is_paper=None, ordering="account_name"
+    )
+
+    assert filters == [{"uid__in": sorted([spot, futures]), "limit": 2}]
+    assert [item["uid"] for item in page.model_dump()["items"]] == [spot]
+
+
+def test_asset_snapshots_are_published_through_the_markets_composite(monkeypatch) -> None:
+    from msm.api.assets import AssetSnapshots
+
+    from src.assets.asset_snapshots import publish_asset_current_snapshots
+
+    published: list[list[dict[str, Any]]] = []
+    monkeypatch.setattr(
+        AssetSnapshots,
+        "publish",
+        classmethod(lambda cls, rows: published.append(rows) or len(rows)),
+    )
+
+    assert publish_asset_current_snapshots(
+        [{"asset_identifier": "BTC__BINANCE", "symbol": "BTC"}], time_index=WHEN
+    ) == 1
+    assert [row["asset_identifier"] for row in published[0]] == ["BTC__BINANCE"]
+
+
+def test_universe_listing_reads_categories_and_member_counts_once(monkeypatch) -> None:
+    from msm.api.assets import AssetCategory, AssetCategoryMembership
+
+    from src.universes import materialized
+
+    category_a, category_b = uuid.uuid4(), uuid.uuid4()
+    rows = [
+        {
+            "uid": uuid.uuid4(),
+            "source_uid": uuid.uuid4(),
+            "asset_category_uid": category,
+            "is_locked": False,
+            "created_at": WHEN,
+            "updated_at": WHEN,
+            "name": name,
+            "source_kind": "market_cap",
+            "provider": "coinlore",
+            "top_n": 10,
+            "denomination": "USD",
+            "exclude_stablecoins": True,
+            "excluded_currency_symbols": [],
+        }
+        for category, name in ((category_a, "Top A"), (category_b, "Top B"))
+    ]
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    def category_filter(cls, **kwargs):
+        calls.append(("categories", kwargs))
+        return [
+            SimpleNamespace(uid=category_a, unique_identifier="A", display_name="Zeta", description=None),
+            SimpleNamespace(uid=category_b, unique_identifier="B", display_name="Alpha", description=None),
+        ]
+
+    def membership_filter(cls, **kwargs):
+        calls.append(("memberships", kwargs))
+        return [SimpleNamespace(category_uid=category_b, asset_uid=uuid.uuid4())] * 3
+
+    monkeypatch.setattr(materialized, "_universe_source_rows", lambda **kwargs: rows)
+    monkeypatch.setattr(AssetCategory, "filter", classmethod(category_filter))
+    monkeypatch.setattr(AssetCategoryMembership, "filter", classmethod(membership_filter))
+
+    items, total = materialized.list_asset_universes(limit=1, offset=0, ordering="display_name")
+
+    assert total == 2
+    assert [(item["display_name"], item["asset_count"]) for item in items] == [("Alpha", 3)]
+    assert [name for name, _ in calls] == ["categories", "memberships"]
+    assert calls[1][1]["category_uid__in"] == [str(category_b)]
+
+
+def test_universe_delete_replaces_memberships_with_an_empty_set(monkeypatch) -> None:
+    from msm.api.assets import AssetCategory
+
+    from src.universes import materialized
+
+    category_uid = str(uuid.uuid4())
+    universe_uid = str(uuid.uuid4())
+    calls: list[tuple[str, Any]] = []
+    monkeypatch.setattr(
+        materialized,
+        "get_asset_universe_view",
+        lambda uid: {
+            "source_kind": "market_cap",
+            "source_uid": "source",
+            "asset_category_uid": category_uid,
+            "asset_count": 4,
+        },
+    )
+    monkeypatch.setattr(
+        AssetCategory,
+        "replace_memberships",
+        classmethod(lambda cls, **kwargs: calls.append(("replace", kwargs)) or []),
+    )
+    monkeypatch.setattr(
+        AssetCategory, "delete", classmethod(lambda cls, uid: calls.append(("delete", uid)))
+    )
+    monkeypatch.setattr(
+        materialized.AssetUniverse, "delete", classmethod(lambda cls, uid: calls.append(("own", uid)))
+    )
+
+    result = materialized.delete_asset_universe(universe_uid)
+
+    assert result["deleted"] is True
+    assert calls == [
+        ("replace", {"category_uid": category_uid, "asset_uids": []}),
+        ("own", universe_uid),
+        ("delete", category_uid),
+    ]
+
+
+def test_filter_rows_pages_until_a_short_page() -> None:
+    from src.markets_api import filter_rows
+
+    calls: list[dict[str, Any]] = []
+
+    class Rows:
+        @classmethod
+        def filter(cls, **kwargs):
+            calls.append(kwargs)
+            return list(range(2)) if kwargs["offset"] == 0 else [99]
+
+    assert filter_rows(Rows, page_size=2, category_uid="c") == [0, 1, 99]
+    assert [call["offset"] for call in calls] == [0, 2]
+
+
+# Markets table classes and storages a module would import to build a statement or attach a table.
+MARKETS_TABLE_NAMES = {
+    "AccountGroupTable",
+    "AccountHoldingsSetTable",
+    "AccountHoldingsStorage",
+    "AccountTable",
+    "AssetCategoryMembershipTable",
+    "AssetCategoryTable",
+    "AssetSnapshotsStorage",
+    "AssetTable",
+    "AssetTypeTable",
+    "CalendarDateTable",
+    "CalendarSessionTable",
+    "CalendarTable",
+    "CurrencySpotAssetDetailsTable",
+    "FutureAssetDetailsTable",
+    "IndexTable",
+    "PortfolioTable",
+    "SignalMetadataTable",
+    "TargetPositionsStorage",
+    "portfolio_sqlalchemy_models",
+}
+
+# Modules that import a Markets table class only as a foreign-key target of their own tables.
+FOREIGN_KEY_ONLY = {
+    "src/account/binance_account_details.py",
+    "src/assets/binance_asset_characteristics.py",
+    "src/data_nodes/binance_bars_storage.py",
+    "src/funding/storage.py",
+    "src/market_cap_storage.py",
+    "src/portfolios/configurations.py",
+    "src/portfolios/marks.py",
+    "src/universes/derived_registry.py",
+    "src/universes/registry.py",
+}
+
+# Modules allowed to name Markets tables for another, documented reason.
+DOCUMENTED_EXCEPTIONS = {
+    # The migration providers copy FK targets into their metadata; nothing is attached.
+    "src/migrations/__init__.py": {"AccountGroupTable", "AccountTable", "AssetCategoryTable", "AssetTable", "CalendarTable", "IndexTable", "PortfolioTable", "SignalMetadataTable"},
+    "src/portfolios/interpolated_prices_migration.py": {"AssetTable"},
+    # ms-markets gaps: no remote read of the currency-spot and future details yet.
+    "src/assets/binance_spot.py": {"CurrencySpotAssetDetailsTable"},
+    "src/assets/binance_futures_msm.py": {"FutureAssetDetailsTable"},
+}
+
+
+def _python_files() -> list[Path]:
+    files: list[Path] = []
+    for folder in ("src", "api", "scripts", "examples", "agents"):
+        files.extend(sorted((ROOT / folder).rglob("*.py")))
+    return [path for path in files if "__pycache__" not in path.parts]
+
+
+def _imported_markets_names(tree: ast.AST) -> set[str]:
+    return {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] in {"msm", "msm_portfolios"}
+        for alias in node.names
+        if alias.name in MARKETS_TABLE_NAMES
+    }
+
+
+def test_no_module_builds_a_statement_on_a_markets_table() -> None:
+    """Markets tables appear only as foreign-key targets and in the documented ms-markets gaps."""
+
+    offenders: dict[str, list[str]] = {}
+    for path in _python_files():
+        relative = path.relative_to(ROOT).as_posix()
+        tree = ast.parse(path.read_text())
+        imported = _imported_markets_names(tree)
+        if not imported:
+            continue
+        if relative in FOREIGN_KEY_ONLY:
+            # Every use must be inside a ForeignKey(...) declaration.
+            inside_foreign_keys = {
+                id(name)
+                for call in ast.walk(tree)
+                if isinstance(call, ast.Call) and getattr(call.func, "id", None) == "ForeignKey"
+                for name in ast.walk(call)
+                if isinstance(name, ast.Name)
+            }
+            stray = sorted(
+                {
+                    node.id
+                    for node in ast.walk(tree)
+                    if isinstance(node, ast.Name)
+                    and node.id in imported
+                    and id(node) not in inside_foreign_keys
+                }
+            )
+            if stray:
+                offenders[relative] = stray
+            continue
+        allowed = DOCUMENTED_EXCEPTIONS.get(relative, set())
+        if imported - allowed:
+            offenders[relative] = sorted(imported - allowed)
+    assert offenders == {}
+
+
+def test_own_row_classes_require_only_own_tables() -> None:
+    from src.migrations.registry import metatable_provider_models
+    from src.portfolios.configurations import (
+        BinanceMarketCapPortfolioConfiguration,
+        BinanceMarketCapSignalConfiguration,
+        PortfolioRebalanceConfiguration,
+    )
+    from src.universes.derived_registry import DerivedUniverse, DerivedUniverseMapping
+    from src.universes.registry import AssetUniverse
+    from src.universes.sources import UniverseSource
+
+    own = set(metatable_provider_models())
+    for row_class in (
+        AssetUniverse,
+        UniverseSource,
+        DerivedUniverse,
+        DerivedUniverseMapping,
+        BinanceMarketCapSignalConfiguration,
+        PortfolioRebalanceConfiguration,
+        BinanceMarketCapPortfolioConfiguration,
+    ):
+        assert set(row_class.__required_tables__) <= own, row_class.__name__
+
+
+def test_workloads_that_call_markets_can_find_the_markets_api() -> None:
+    import yaml
+
+    workflow = yaml.safe_load(
+        (ROOT / ".mainsequence/workflows/binance-connectors-api.yaml").read_text()
+    )
+    branches = {
+        resource["key"]: {branch["repository"] for branch in resource["access"]["branches"]}
+        for resource in workflow["resources"]
+    }
+    for key, repositories in branches.items():
+        expected = {"MetaTables"} if key == "migrate-binance-connectors" else {
+            "MetaTables",
+            "MainSequenceMarkets",
+        }
+        assert repositories == expected, key

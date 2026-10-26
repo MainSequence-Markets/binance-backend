@@ -546,22 +546,18 @@ class AccountRegistrationServiceTests(unittest.TestCase):
                 calls["holdings_set_upsert"] = kwargs
                 return types.SimpleNamespace(uid="holdings-set-uid")
 
+        class FakeAccountHoldingsSnapshots:
+            @staticmethod
+            def publish(**kwargs):
+                calls["holdings_publish"] = kwargs
+                return {"holdings_set_uid": "published-set-uid", "holdings": []}
+
         msm_accounts_module.Account = FakeAccount
         msm_accounts_module.AccountHoldingsSet = FakeAccountHoldingsSet
+        msm_accounts_module.AccountHoldingsSnapshots = FakeAccountHoldingsSnapshots
 
         msm_api_base_module = types.ModuleType("msm.api.base")
         msm_api_base_module.operation_result_rows = lambda result: result.get("rows", [])
-
-        msm_data_nodes_module = types.ModuleType("msm.data_nodes")
-        msm_data_nodes_module.__path__ = []
-        msm_data_nodes_accounts_module = types.ModuleType("msm.data_nodes.accounts")
-
-        class FakeAccountHoldings:
-            @staticmethod
-            def default_config():
-                return {}
-
-        msm_data_nodes_accounts_module.AccountHoldings = FakeAccountHoldings
 
         msm_repositories_module = types.ModuleType("msm.repositories")
         msm_repositories_module.__path__ = []
@@ -575,9 +571,6 @@ class AccountRegistrationServiceTests(unittest.TestCase):
             return {"rows": []}
 
         msm_repositories_crud_module.upsert_model = fake_upsert_model
-
-        msm_services_module = types.ModuleType("msm.services")
-        msm_services_module.build_account_holdings_frame = lambda **kwargs: kwargs
 
         src_assets_module = types.ModuleType("src.assets")
         src_assets_module.__path__ = []
@@ -599,11 +592,8 @@ class AccountRegistrationServiceTests(unittest.TestCase):
             "msm.api": msm_api_module,
             "msm.api.accounts": msm_accounts_module,
             "msm.api.base": msm_api_base_module,
-            "msm.data_nodes": msm_data_nodes_module,
-            "msm.data_nodes.accounts": msm_data_nodes_accounts_module,
             "msm.repositories": msm_repositories_module,
             "msm.repositories.crud": msm_repositories_crud_module,
-            "msm.services": msm_services_module,
             "src.assets": src_assets_module,
             "src.assets.msm_runtime": src_assets_runtime_module,
         }
@@ -640,10 +630,14 @@ class AccountRegistrationServiceTests(unittest.TestCase):
 
         self.assertIs(calls["upsert_context"], runtime_context)
         self.assertIs(calls["upsert_model"], fake_detail_model)
+        # Only the connector's own detail table is attached; the Account and its holdings are
+        # Markets registries written through the Markets API (ms-markets ADR 0047).
+        self.assertEqual(calls["spot_runtime_kwargs"]["models"], [fake_detail_model])
+        # A balance-free snapshot only records the holdings set.
         self.assertEqual(
-            calls["spot_runtime_kwargs"]["models"],
-            [fake_detail_model, "AssetSnapshotsStorage", "AccountHoldingsStorage"],
+            calls["holdings_set_upsert"]["account_uid"], "account-uid"
         )
+        self.assertEqual(result.holdings_set_uid, "holdings-set-uid")
         self.assertNotIn("futures_runtime_kwargs", calls)
         self.assertEqual(calls["upsert_values"]["account_uid"], "account-uid")
         self.assertEqual(calls["upsert_conflict_columns"], ("account_uid",))
@@ -756,12 +750,9 @@ class HoldingsAssetMappingTests(unittest.TestCase):
 
         created: list[str] = []
 
-        def fake_asset_upsert(*, unique_identifier: str, asset_type: str):
-            created.append(unique_identifier)
-            return types.SimpleNamespace(
-                unique_identifier=unique_identifier,
-                asset_type=asset_type,
-            )
+        def fake_asset_upsert_many(payloads):
+            created.extend(payload["unique_identifier"] for payload in payloads)
+            return [types.SimpleNamespace(**payload) for payload in payloads]
 
         with (
             patch(
@@ -776,8 +767,8 @@ class HoldingsAssetMappingTests(unittest.TestCase):
             patch(
                 "src.assets.msm_asset_registry._load_msm_assets_api",
                 return_value=(
-                    types.SimpleNamespace(upsert=fake_asset_upsert),
-                    types.SimpleNamespace(upsert=Mock()),
+                    types.SimpleNamespace(upsert_many=fake_asset_upsert_many),
+                    types.SimpleNamespace(upsert_many=Mock()),
                 ),
             ) as api_loader_mock,
             patch(
@@ -791,10 +782,8 @@ class HoldingsAssetMappingTests(unittest.TestCase):
         self.assertEqual(registered, {"BTC__BINANCE", "DOGE__BINANCE"})
         self.assertEqual(created, ["DOGE__BINANCE"])
         _, asset_type_api = api_loader_mock.return_value
-        asset_type_api.upsert.assert_called_once_with(
-            asset_type="currency",
-            display_name="Currency",
-            description="Currency asset.",
+        asset_type_api.upsert_many.assert_called_once_with(
+            [{"asset_type": "currency", "display_name": "Currency", "description": "Currency asset."}]
         )
         snapshots_mock.assert_called_once()
         self.assertEqual(snapshots_mock.call_args.kwargs["time_index"], None)

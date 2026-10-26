@@ -194,12 +194,13 @@ class DeploymentWorkflowTests(unittest.TestCase):
             self.assertEqual(policy, {"enabled": True, "tag_regex": None}, key)
 
     def test_every_workload_declares_view_on_the_metatables_branch(self) -> None:
+        # Every workload but the migration Job also calls the Markets API (ms-markets ADR 0047),
+        # which it finds with view on the MainSequenceMarkets branch.
         for key, resource in self.resources.items():
-            self.assertEqual(
-                resource["access"]["branches"],
-                [{"repository": "MetaTables", "level": "view"}],
-                key,
-            )
+            expected = [{"repository": "MetaTables", "level": "view"}]
+            if key != "migrate-binance-connectors":
+                expected.append({"repository": "MainSequenceMarkets", "level": "view"})
+            self.assertEqual(resource["access"]["branches"], expected, key)
             self.assertNotIn("branch", resource["access"], key)
 
     def test_api_may_start_the_jobs_it_dispatches_and_no_others(self) -> None:

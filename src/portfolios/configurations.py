@@ -548,12 +548,11 @@ class BinanceMarketCapPortfolioConfiguration(MarketsMetaTableRow):
     __table__: ClassVar[type[BinanceMarketCapPortfolioConfigurationTable]] = (
         BinanceMarketCapPortfolioConfigurationTable
     )
+    # Own tables only: the quote Asset and the Portfolio it references are Markets registries.
     __required_tables__: ClassVar[list[type[MarketsBase]]] = [
         BinanceMarketCapSignalConfigurationTable,
         BinanceBarsConfigurationTable,
         PortfolioRebalanceConfigurationTable,
-        AssetTable,
-        PortfolioTable,
         BinanceMarketCapPortfolioConfigurationTable,
     ]
 

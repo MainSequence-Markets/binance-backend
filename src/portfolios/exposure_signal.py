@@ -132,8 +132,10 @@ class BinancePortfolioExposureSignal(SignalWeights):
     def source_signal(self) -> TimeIndexTableUpdater | TimeIndexTableRef:
         source = getattr(self, "_source_signal", None)
         if source is None:
+            from .series_storage import registered_time_index_meta_table
+
             source = TimeIndexTableRef.from_uid(
-                str(SignalWeightsStorage.get_time_index_meta_table().uid)
+                str(registered_time_index_meta_table(SignalWeightsStorage).uid)
             )
             self._source_signal = source
         return source

@@ -117,20 +117,18 @@ def publish_asset_current_snapshots(
     *,
     time_index: dt.datetime | None = None,
 ) -> Any:
+    """Publish the rows into Markets' asset snapshots through the Markets API (ADR 0047).
+
+    Returns the number of rows Markets wrote, or ``None`` when there is nothing to publish.
+    """
+
     rows = build_asset_snapshot_rows(snapshots, time_index=time_index)
     if not rows:
         return None
 
-    from msm.data_nodes.assets import AssetSnapshot
+    from msm.api.assets import AssetSnapshots
 
-    node = AssetSnapshot().set_snapshots(rows)
-    error_on_last_update, frame = node.run()
-    if error_on_last_update:
-        raise RuntimeError(
-            "AssetSnapshot update failed for asset identifiers: "
-            f"{[row['asset_identifier'] for row in rows]!r}."
-        )
-    return frame
+    return AssetSnapshots.publish(rows)
 
 
 __all__ = [

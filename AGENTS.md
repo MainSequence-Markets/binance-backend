@@ -14,12 +14,24 @@ the SDK's WebSocket identity contract before adding a WebSocket route. See ADR 0
 `docs/api.md#authentication`.
 
 Every workload in `.mainsequence/workflows/binance-connectors-api.yaml` declares
-`access.branches: [{repository: MetaTables, level: view}]`, and the API declares `edit` on exactly
-the Jobs it starts runs of. The tables belong to one platform Team per Environment, with Writer on
-the `binance-connectors` and `mainsequence.markets` namespaces and the workload Users of those
-resources as members. An Organization admin sets the Team up in the platform and MetaTables
-Security; never grant a table directly to a workload User, and never run the migration Job as an
-admin to get around a refusal. See ADR 0020 and `docs/operations/index.md#workload-access-and-the-owning-team`.
+`access.branches: [{repository: MetaTables, level: view}]`, every workload that calls the Markets
+API also declares `{repository: MainSequenceMarkets, level: view}`, and the API declares `edit` on
+exactly the Jobs it starts runs of. The tables belong to one platform Team per Environment, with
+Writer on the `binance-connectors` namespace and the workload Users of those resources as members.
+An Organization admin sets the Team up in the platform and MetaTables Security; never grant a table
+directly to a workload User, and never run the migration Job as an admin to get around a refusal.
+See ADR 0020 and `docs/operations/index.md#workload-access-and-the-owning-team`.
+
+Markets registries (assets, asset types, currency spots, futures, indexes, asset categories and
+memberships, calendars, accounts, holdings, portfolios, signal metadata) are reached only through
+the Markets API (ms-markets ADR 0047): every entrypoint calls a `src/assets/msm_runtime.py` helper,
+which selects ms-markets' remote row backend and attaches only this repository's tables. Use the
+`msm.api` row calls and the set-based helpers in `src/markets_api.py` (one call per set, never one
+per row); never import a Markets table class to build a statement or attach one, and keep every own
+row class's `__required_tables__` to this repository's tables. The only compiled reads of Markets
+tables are the ms-markets gaps `src.markets_api.unsupported_markets_read_context` documents. A new
+Markets write needs its resource in the Markets `MARKETS_REGISTRY_WRITERS` constant for the
+workloads that make it; list it in `docs/operations/index.md#markets-api-access`.
 
 Binance account credentials are the `api_key` and `api_secret` columns of
 `binance_connectors__acct_spot` and `__acct_usdm`, declared

@@ -6,14 +6,27 @@ from unittest.mock import patch
 
 from msm.api.assets import AssetCategoryMembership, CurrencySpot
 from msm.api.derivatives import Future
+from msm.api.remote import active_remote_backend
+from msm.client import LazyRemoteBackend
 from msm.data_nodes.assets.storage import AssetSnapshotsStorage
 
+from src.assets.binance_asset_characteristics import BinanceAssetCharacteristicsTable
 from src.assets.msm_runtime import (
     create_futures_markets_runtime,
     create_spot_markets_runtime,
     register_bars_storage_runtime,
 )
 from src.settings import BINANCE_MARKETS_DATA_SOURCE_UID_ENV
+
+MARKETS_TABLE_NAMES = {
+    model.__name__
+    for model in (
+        *CurrencySpot.__required_tables__,
+        *AssetCategoryMembership.__required_tables__,
+        *Future.__required_tables__,
+        AssetSnapshotsStorage,
+    )
+}
 
 
 def _model_names(models) -> set[str]:
@@ -46,7 +59,7 @@ class _FakeMsm:
 
 
 class MsmRuntimeBootstrapTests(unittest.TestCase):
-    def test_spot_runtime_bootstraps_via_start_engine_with_currency_spot_models(self) -> None:
+    def test_spot_runtime_selects_the_markets_api_and_attaches_only_own_tables(self) -> None:
         fake = _FakeMsm()
         with (
             patch.dict("sys.modules", {"msm": fake}),
@@ -55,13 +68,14 @@ class MsmRuntimeBootstrapTests(unittest.TestCase):
             runtime = create_spot_markets_runtime(namespace="binance-test")
 
         self.assertIs(runtime, fake.running_runtime)
+        self.assertIsInstance(active_remote_backend(), LazyRemoteBackend)
         self.assertEqual(len(fake.start_engine_calls), 1)
-        models = _model_names(fake.start_engine_calls[0]["models"])
-        self.assertTrue(_model_names(CurrencySpot.__required_tables__).issubset(models))
-        self.assertIn(AssetSnapshotsStorage.__name__, models)
+        models = fake.start_engine_calls[0]["models"]
+        self.assertEqual(models, [BinanceAssetCharacteristicsTable])
+        self.assertFalse(_model_names(models) & MARKETS_TABLE_NAMES)
         self.assertEqual(fake.start_engine_calls[0]["namespace"], "binance-test")
 
-    def test_spot_runtime_includes_category_models_when_requested(self) -> None:
+    def test_spot_runtime_never_attaches_category_tables(self) -> None:
         fake = _FakeMsm()
         with (
             patch.dict("sys.modules", {"msm": fake}),
@@ -70,11 +84,9 @@ class MsmRuntimeBootstrapTests(unittest.TestCase):
             create_spot_markets_runtime(include_categories=True)
 
         models = _model_names(fake.start_engine_calls[0]["models"])
-        self.assertTrue(
-            _model_names(AssetCategoryMembership.__required_tables__).issubset(models)
-        )
+        self.assertFalse(models & MARKETS_TABLE_NAMES)
 
-    def test_futures_runtime_bootstraps_via_start_engine_with_future_models(self) -> None:
+    def test_futures_runtime_attaches_only_own_tables(self) -> None:
         fake = _FakeMsm()
         with (
             patch.dict("sys.modules", {"msm": fake}),
@@ -82,9 +94,18 @@ class MsmRuntimeBootstrapTests(unittest.TestCase):
         ):
             create_futures_markets_runtime()
 
-        models = _model_names(fake.start_engine_calls[0]["models"])
-        self.assertTrue(_model_names(Future.__required_tables__).issubset(models))
-        self.assertIn(AssetSnapshotsStorage.__name__, models)
+        models = fake.start_engine_calls[0]["models"]
+        self.assertEqual(models, [BinanceAssetCharacteristicsTable])
+
+    def test_a_markets_table_is_refused(self) -> None:
+        fake = _FakeMsm()
+        with (
+            patch.dict("sys.modules", {"msm": fake}),
+            patch("msm.bootstrap.get_runtime", side_effect=fake.get_runtime),
+            self.assertRaisesRegex(ValueError, "Markets API"),
+        ):
+            create_spot_markets_runtime(models=[AssetSnapshotsStorage])
+        self.assertEqual(fake.start_engine_calls, [])
 
     def test_data_source_uid_is_read_from_env(self) -> None:
         fake = _FakeMsm()
@@ -119,7 +140,7 @@ class MsmRuntimeBootstrapTests(unittest.TestCase):
 
 
 class RegisterBarsStorageRuntimeTests(unittest.TestCase):
-    def test_bars_bootstrap_includes_storage_table_and_spot_scope_models(self) -> None:
+    def test_bars_bootstrap_attaches_the_storage_table_and_the_asset_sidecar(self) -> None:
         from src.data_nodes.binance_bars_storage import trade_time_bars_storage
 
         storage = trade_time_bars_storage("1d")
@@ -132,16 +153,9 @@ class RegisterBarsStorageRuntimeTests(unittest.TestCase):
 
         self.assertEqual(len(fake.start_engine_calls), 1)
         models = fake.start_engine_calls[0]["models"]
-        names = _model_names(models)
-        # the bar StorageTable itself...
-        self.assertIn(storage, models)
-        # ...plus the asset/category models the updater's scope resolution queries
-        # (without these the runtime would be "missing models" when resolving the asset list).
-        for required in (
-            *CurrencySpot.__required_tables__,
-            *AssetCategoryMembership.__required_tables__,
-        ):
-            self.assertIn(required.__name__, names)
+        # The bar StorageTable and the characteristics sidecar; the asset scope's categories,
+        # memberships and assets are read through the Markets API.
+        self.assertEqual(models, [storage, BinanceAssetCharacteristicsTable])
 
     def test_bars_bootstrap_requires_at_least_one_storage_table(self) -> None:
         with self.assertRaises(ValueError):

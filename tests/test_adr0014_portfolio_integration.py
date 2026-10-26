@@ -13,7 +13,6 @@ from src.assets.binance_asset_characteristics import (
     BINANCE_USDM_FUTURES_ASSET_FAMILY,
     BinanceAssetCharacteristics,
 )
-from src.assets.msm_runtime import _api_portfolio_models
 from src.portfolios.configurations import (
     BinanceMarketCapPortfolioConfigurationTable,
     normalize_initial_nav,
@@ -299,18 +298,3 @@ def test_capability_endpoint_distinguishes_upstream_engine_from_job_composition(
     assert futures["upstream_execution_simulation_available"] is True
     assert futures["availability"] == "available"
     assert futures["blocker"] is None
-
-
-def test_api_runtime_includes_canonical_position_accounting_storages() -> None:
-    model_names = {model.__name__ for model in _api_portfolio_models()}
-
-    assert {
-        "SignalWeightsStorage",
-        "PortfolioWeightsStorage",
-        "PortfoliosStorage",
-    } <= model_names
-    assert {
-        "PortfolioCashFlowsStorage",
-        "PortfolioEventLedgerStorage",
-        "PortfolioStateStorage",
-    } <= model_names

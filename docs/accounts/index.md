@@ -29,9 +29,12 @@ mirroring the asset pattern (one-to-one `AccountTable` detail tables, like
 1. **Get-or-create the account.** `Account.upsert(unique_identifier=…)` (idempotent), then upsert the
    matching `BinanceSpotAccountDetails` / `BinanceFuturesAccountDetail` detail row keyed by
    `account_uid`.
-2. **Snapshot the holdings.** Read balances via the signed client, build a frame with
-   `build_account_holdings_frame(...)`, and write one timestamped snapshot through the `AccountHoldings`
-   DataNode (keyed by `(time_index, account_uid, asset_identifier)`).
+2. **Snapshot the holdings.** Read balances via the signed client and publish one timestamped
+   snapshot through the Markets API with `AccountHoldingsSnapshots.publish(...)` (ms-markets ADR
+   0047), which writes the holdings set and its rows (keyed by `(time_index, account_uid,
+   asset_identifier)`) in one Markets operation; a snapshot without positions only records the set
+   (`AccountHoldingsSet.upsert`). The `Account` itself is upserted through the Markets API as well;
+   only the detail row is written to this repository's own table.
 
 Re-running re-upserts the account/detail and appends a new holdings snapshot (holdings are an
 append-only timestamped history).

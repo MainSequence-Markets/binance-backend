@@ -1,10 +1,17 @@
+"""Account registrations: this connector's detail rows plus Markets ``Account`` rows.
+
+The detail rows (``binance_connectors__acct_spot`` and ``__acct_usdm``) are this connector's own
+tables, read on its runtime; the credential envelopes never leave this module. The ``Account``
+rows are a Markets registry, read and updated through the Markets API (ms-markets ADR 0047): a
+listing pages on the detail tables and hydrates their accounts with one batch row call.
+"""
+
 from __future__ import annotations
 
 from typing import Any
 
 from msm.api.base import operation_result_rows
 from msm.repositories.crud import get_model_by_uid
-from msm.services import get_account_by_uid, list_account_rows_response, update_account
 
 from src.account.binance_account_details import CREDENTIAL_COLUMNS
 from src.account.services import (
@@ -72,9 +79,47 @@ def _serialize_account(row: dict[str, Any]) -> AccountResponse:
     )
 
 
+def _account_dict(account: Any) -> dict[str, Any]:
+    return account.model_dump(mode="python")
+
+
 def _get_account_row(account_uid: str) -> dict[str, Any] | None:
-    row = _first_row(get_account_by_uid(_context(), uid=account_uid))
+    from msm.api.accounts import Account
+
+    account = Account.get_by_uid(account_uid)
+    row = _account_dict(account) if account is not None else None
     return row if row is not None and is_binance_account_row(row) else None
+
+
+def _registered_account_uids() -> list[str]:
+    """Every account that has a Binance detail row, from this connector's own tables."""
+
+    from msm.repositories.base import compile_markets_statement, execute_markets_operation
+    from sqlalchemy import select
+
+    from src.account.binance_account_details import (
+        BinanceFuturesAccountDetail,
+        BinanceSpotAccountDetails,
+    )
+
+    context = _context()
+    account_uids: set[str] = set()
+    for detail_model in (BinanceSpotAccountDetails, BinanceFuturesAccountDetail):
+        operation = compile_markets_statement(
+            select(detail_model.account_uid.label("account_uid")),
+            context=context,
+            operation="select",
+        )
+        rows = operation_result_rows(execute_markets_operation(operation, context=context))
+        account_uids.update(str(row["account_uid"]) for row in rows)
+    return sorted(account_uids)
+
+
+def _update_account(account_uid: str, **changes: Any) -> dict[str, Any] | None:
+    from msm.api.accounts import Account
+
+    updated = Account.update(account_uid, changes)
+    return _account_dict(updated) if updated is not None else None
 
 
 def _request_credentials(api_key: Any, api_secret: Any) -> BinanceCredentials:
@@ -93,13 +138,22 @@ def list_accounts(
     is_paper: bool | None,
     ordering: str,
 ):
-    response = list_account_rows_response(
-        _context(),
-        search=search or "",
-        limit=500,
-        offset=0,
-    )
-    rows = [row for row in response["results"] if is_binance_account_row(row)]
+    from msm.api.accounts import Account
+
+    account_uids = _registered_account_uids()
+    accounts = Account.filter(uid__in=account_uids, limit=len(account_uids)) if account_uids else []
+    rows = [_account_dict(account) for account in accounts]
+    rows = [row for row in rows if is_binance_account_row(row)]
+    needle = (search or "").strip().casefold()
+    if needle:
+        rows = [
+            row
+            for row in rows
+            if any(
+                needle in str(row.get(field) or "").casefold()
+                for field in ("uid", "account_name", "unique_identifier")
+            )
+        ]
     if active is not None:
         rows = [row for row in rows if bool(row.get("account_is_active")) is active]
     if is_paper is not None:
@@ -168,7 +222,7 @@ def update_account_registration(
             context=_context(),
         )
     if changes:
-        updated = _first_row(update_account(_context(), uid=account_uid, **changes))
+        updated = _update_account(account_uid, **changes)
         if updated is None:
             raise RuntimeError("Updated account could not be read back.")
         row = updated
@@ -202,7 +256,7 @@ def remove_account_registration(account_uid: str) -> dict[str, Any]:
     row = _get_account_row(account_uid)
     if row is None:
         raise LookupError(f"Binance account registration {account_uid} does not exist.")
-    update_account(_context(), uid=account_uid, account_is_active=False)
+    _update_account(account_uid, account_is_active=False)
     return {
         "account_uid": account_uid,
         "removed": True,

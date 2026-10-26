@@ -66,13 +66,6 @@ def _load_msm_assets_api() -> tuple[Any, Any, Any]:
     return Asset, AssetCategory, AssetCategoryMembership
 
 
-def _load_msm_query_helpers() -> tuple[Any, Any]:
-    from msm.api.base import operation_result_rows
-    from msm.repositories.crud import search_model
-
-    return operation_result_rows, search_model
-
-
 def _coerce_uuid(value: uuid.UUID | str) -> uuid.UUID:
     if isinstance(value, uuid.UUID):
         return value
@@ -84,28 +77,18 @@ def _query_spot_assets_by_unique_identifier(
     *,
     timeout: float | None = None,
 ) -> dict[str, Any]:
+    """Registered currency-spot Assets by identifier: one Markets API row call."""
+
     query_identifiers = sorted(
         {str(unique_identifier) for unique_identifier in unique_identifiers}
     )
     if not query_identifiers:
         return {}
 
+    from ..markets_api import assets_by_unique_identifier
+
     create_spot_markets_runtime(include_categories=True, timeout=timeout)
-    Asset, _, _ = _load_msm_assets_api()
-    operation_result_rows, search_model = _load_msm_query_helpers()
-    result = search_model(
-        Asset._active_context(),
-        model=Asset.__table__,
-        filters={"asset_type": CURRENCY_SPOT_ASSET_TYPE},
-        in_filters={"unique_identifier": query_identifiers},
-        limit=max(500, len(query_identifiers)),
-    )
-    return {
-        asset.unique_identifier: asset
-        for asset in (
-            Asset.model_validate(row) for row in operation_result_rows(result)
-        )
-    }
+    return assets_by_unique_identifier(query_identifiers, asset_type=CURRENCY_SPOT_ASSET_TYPE)
 
 
 def _query_spot_assets_by_uid(
@@ -113,6 +96,8 @@ def _query_spot_assets_by_uid(
     *,
     timeout: float | None = None,
 ) -> dict[uuid.UUID, Any]:
+    """Registered currency-spot Assets by uid: one Markets API row call."""
+
     normalized_uids = sorted(
         {_coerce_uuid(asset_uid) for asset_uid in asset_uids},
         key=str,
@@ -120,22 +105,10 @@ def _query_spot_assets_by_uid(
     if not normalized_uids:
         return {}
 
+    from ..markets_api import assets_by_uid
+
     create_spot_markets_runtime(include_categories=True, timeout=timeout)
-    Asset, _, _ = _load_msm_assets_api()
-    operation_result_rows, search_model = _load_msm_query_helpers()
-    result = search_model(
-        Asset._active_context(),
-        model=Asset.__table__,
-        filters={"asset_type": CURRENCY_SPOT_ASSET_TYPE},
-        in_filters={"uid": normalized_uids},
-        limit=max(500, len(normalized_uids)),
-    )
-    return {
-        _coerce_uuid(asset.uid): asset
-        for asset in (
-            Asset.model_validate(row) for row in operation_result_rows(result)
-        )
-    }
+    return assets_by_uid(normalized_uids, asset_type=CURRENCY_SPOT_ASSET_TYPE)
 
 
 def resolve_spot_assets_for_tickers(
