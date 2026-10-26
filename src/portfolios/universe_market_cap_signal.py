@@ -484,6 +484,16 @@ def build_universe_market_cap_signal(
     asset_identifiers: Sequence[str] | None = None,
     namespace: str | None = None,
 ) -> BinanceUniverseMarketCapSignal | BinanceDerivedUniverseMarketCapSignal:
+    """The configuration's signal, bound to the table its ``series_storage`` names.
+
+    A ``provider`` configuration writes this connector's ``SignalWeightsTS`` instance, a
+    ``markets`` one the core table (ms-markets ADR 0047). The output table does not enter the
+    signal's update hash, so ``signal_uid`` is the same either way.
+    """
+    from .series_storage import signal_weights_table
+
+    output_table = signal_weights_table(configuration)
+    placement = {} if output_table is None else {"output_table": output_table}
     if getattr(configuration, "derived_universe_uid", None) is not None:
         signal = BinanceDerivedUniverseMarketCapSignal.from_signal_configuration(
             BinanceDerivedUniverseMarketCapSignalConfig(
@@ -492,6 +502,7 @@ def build_universe_market_cap_signal(
                 maximum_forward_fill_seconds=configuration.maximum_forward_fill_seconds,
             ),
             namespace=namespace,
+            **placement,
         )
     else:
         signal = BinanceUniverseMarketCapSignal.from_signal_configuration(
@@ -501,6 +512,7 @@ def build_universe_market_cap_signal(
                 maximum_forward_fill_seconds=configuration.maximum_forward_fill_seconds,
             ),
             namespace=namespace,
+            **placement,
         )
     if market_cap_source is not None:
         signal.set_market_cap_source(market_cap_source)

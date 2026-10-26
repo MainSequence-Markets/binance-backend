@@ -7,7 +7,7 @@ want (avoiding DB clutter). Scoped providers reuse the **same** version table + 
 chain in one ordered history. The ``migrations revision`` wrapper CLI drives this.
 
 Scope tokens: named groups (``assets``, ``accounts``, ``portfolio``, ``universes``,
-``market-cap``, ``bars``, ``bars:imbalance``, ``all``), trade-time bars
+``market-cap``, ``bars``, ``bars:imbalance``, ``portfolio-series``, ``all``), trade-time bars
 (``bars:1d`` / ``bars:trade:1d``), kline bars
 (``bars:kline:1d``), or an explicit ``__markets_base_identifier__`` / resolved
 ``__metatable_identifier__``.
@@ -41,6 +41,7 @@ def _scope_groups() -> dict[str, list[type]]:
     from src.market_data import project_market_data_configuration_models
     from src.portfolios.configurations import project_portfolio_configuration_models
     from src.portfolios.marks import BinancePortfolioMarkStorage
+    from src.portfolios.series_storage import provider_series_models
     from src.universes.derived_registry import (
         DerivedUniverseMappingTable,
         DerivedUniverseTable,
@@ -85,6 +86,7 @@ def _scope_groups() -> dict[str, list[type]]:
         ],
         "bars:kline": [kline_bars_storage("1d")],
         "bars:imbalance": [BinanceTradeImbalanceBarsStorage],
+        "portfolio-series": list(provider_series_models()),
         "all": list(metatable_provider_models()),
     }
     for freq in SUPPORTED_BAR_FREQUENCIES:
@@ -113,6 +115,7 @@ def _explicit_table_models() -> list[type]:
     from src.market_data import project_market_data_configuration_models
     from src.portfolios.configurations import project_portfolio_configuration_models
     from src.portfolios.marks import BinancePortfolioMarkStorage
+    from src.portfolios.series_storage import provider_series_models
     from src.universes.derived_registry import (
         DerivedUniverseMappingTable,
         DerivedUniverseTable,
@@ -136,6 +139,7 @@ def _explicit_table_models() -> list[type]:
         *project_portfolio_configuration_models(),
         *[trade_time_bars_storage(freq) for freq in SUPPORTED_BAR_FREQUENCIES],
         *[kline_bars_storage(freq) for freq in SUPPORTED_BAR_FREQUENCIES],
+        *provider_series_models(),
     ]
 
 

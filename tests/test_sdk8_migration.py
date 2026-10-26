@@ -49,8 +49,26 @@ def test_asset_scope_boundary_normalizes_legacy_asset_rows() -> None:
 
 def test_provider_models_have_sdk8_catalog_metadata() -> None:
     models = metatable_provider_models()
+    # The ms-markets portfolio contract instances (ADR 0047) carry the contract's identifier.
+    instance_identifiers = {
+        model.__metatable_identifier__
+        for model in models
+        if not hasattr(model, "__markets_base_identifier__")
+    }
+    assert instance_identifiers == {
+        "binance-connectors.PortfoliosTS.main",
+        "binance-connectors.PortfolioWeightsTS.main",
+        "binance-connectors.SignalWeightsTS.main",
+        "binance-connectors.PortfolioRebalanceStateTS.main",
+        "binance-connectors.PortfolioCalendarEventsTS.main",
+        "binance-connectors.PortfolioEventLedgerTS.main",
+    }
 
-    assert {model.__markets_base_identifier__ for model in models} == {
+    assert {
+        model.__markets_base_identifier__
+        for model in models
+        if hasattr(model, "__markets_base_identifier__")
+    } == {
         "binance_1d_trade_bars",
         "BinanceAssetCharacteristics",
         "BinanceSpotAccountDetails",

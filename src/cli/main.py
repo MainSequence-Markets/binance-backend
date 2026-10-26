@@ -411,6 +411,38 @@ def build_parser() -> argparse.ArgumentParser:
     )
     portfolio_prepare_prices_parser.set_defaults(handler=_run_prepare_interpolated_prices)
 
+    move_series_help = (
+        "Copy the history of signal and portfolio configurations still on the ms-markets core "
+        "tables into this connector's instances, switch them over and register their Markets "
+        "catalog rows (ms-markets ADR 0047). Without --execute it only reads and counts."
+    )
+    portfolio_move_series_parser = portfolio_subparsers.add_parser(
+        "move-series",
+        help=move_series_help,
+        description=move_series_help,
+    )
+    portfolio_move_series_parser.add_argument(
+        "--signal-configuration-uid",
+        action="append",
+        default=None,
+        help="Move only this signal configuration (repeatable; default: every one on core tables).",
+    )
+    portfolio_move_series_parser.add_argument(
+        "--portfolio-configuration-uid",
+        action="append",
+        default=None,
+        help=(
+            "Move only this portfolio configuration (repeatable; default: every one on core "
+            "tables)."
+        ),
+    )
+    portfolio_move_series_parser.add_argument(
+        "--execute",
+        action="store_true",
+        help="Copy, switch and register. Without it the command is a dry run.",
+    )
+    portfolio_move_series_parser.set_defaults(handler=_run_portfolio_move_series)
+
     portfolio_market_cap_parser = portfolio_subparsers.add_parser(
         "market-cap",
         help="Build + run a market-cap-weighted portfolio for a Binance market-cap AssetCategory.",
@@ -696,6 +728,21 @@ def _run_prepare_interpolated_prices(args: argparse.Namespace) -> int:
         f"source_uid={result.source_table_uid}, cadence={result.source_cadence})"
     )
     return 0
+
+
+def _run_portfolio_move_series(args: argparse.Namespace) -> int:
+    import json
+
+    from ..portfolios.series_cutover import move_series
+
+    report = move_series(
+        signal_configuration_uids=args.signal_configuration_uid,
+        portfolio_configuration_uids=args.portfolio_configuration_uid,
+        dry_run=not args.execute,
+        emit=print,
+    )
+    print(json.dumps(report.summary(), default=str, indent=2, sort_keys=True))
+    return 1 if args.execute and report.pending else 0
 
 
 def _run_portfolio_mkcap(args: argparse.Namespace) -> int:

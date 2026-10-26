@@ -329,8 +329,15 @@ MARKETS_TABLE_NAMES = {
     "CurrencySpotAssetDetailsTable",
     "FutureAssetDetailsTable",
     "IndexTable",
+    "InterpolatedPricesStorage",
+    "PortfolioCalendarEventsStorage",
+    "PortfolioEventLedgerStorage",
+    "PortfolioRebalanceStateStorage",
     "PortfolioTable",
+    "PortfoliosStorage",
+    "PortfolioWeightsStorage",
     "SignalMetadataTable",
+    "SignalWeightsStorage",
     "TargetPositionsStorage",
     "portfolio_sqlalchemy_models",
 }
@@ -356,6 +363,18 @@ DOCUMENTED_EXCEPTIONS = {
     # ms-markets gaps: no remote read of the currency-spot and future details yet.
     "src/assets/binance_spot.py": {"CurrencySpotAssetDetailsTable"},
     "src/assets/binance_futures_msm.py": {"FutureAssetDetailsTable"},
+    # Configurations still on the core tables (series_storage = "markets") until the cutover:
+    # the one-off copy reads them, the API reads such a portfolio's ledger, and an exposure
+    # signal built without its source updater (preflight, for its uid) names the core table.
+    "src/portfolios/series_cutover.py": {
+        "PortfolioEventLedgerStorage",
+        "PortfolioRebalanceStateStorage",
+        "PortfoliosStorage",
+        "PortfolioWeightsStorage",
+        "SignalWeightsStorage",
+    },
+    "api/app/services/portfolio_resources.py": {"PortfolioEventLedgerStorage"},
+    "src/portfolios/exposure_signal.py": {"SignalWeightsStorage"},
 }
 
 

@@ -148,19 +148,22 @@ Organization admin. A push by an unlinked or bot account fails those resources w
 The file declares no table access. The workloads use tables in two catalog namespaces, and the
 tables belong to one platform Team per Environment:
 
-1. **`binance-connectors`** holds the 15 project tables and the `binance_connectors.alembic_version`
-   registry.
+1. **`binance-connectors`** holds the 15 project tables, the six ms-markets portfolio contract
+   instances and the `InterpolatedPrices` table (revisions 0019 and 0020, ms-markets ADR 0047), and
+   the `binance_connectors.alembic_version` registry.
 2. **`mainsequence.markets`** is owned by MainSequence Markets, which also migrates its schema; its
    Team (`ms-markets-<environment>`) stays an owner. The connector no longer writes or reads its
-   registries with MetaTables: see [Markets API Access](#markets-api-access). The signal and
-   portfolio updaters still write the core signal-weights, portfolio and interpolated-price tables
-   there, and two registration reads still need `data_viewer` on `CurrencySpotAssetDetails` and
+   registries with MetaTables: see [Markets API Access](#markets-api-access). Configurations whose
+   series have not moved yet ([Portfolio Series Cutover](#portfolio-series-cutover)) still write
+   the core signal-weights, portfolio, ledger and interpolated-price tables there, and two
+   registration reads still need `data_viewer` on `CurrencySpotAssetDetails` and
    `FutureAssetDetails` (ms-markets offers no remote read of them yet).
 3. **The Team.** An Organization admin creates one Team for the Environment, for example
    `binance-connectors-production` for the `main` branch. In that Environment's MetaTables, the
    admin creates the `binance-connectors` namespace if it is missing, and in MetaTables Security
    grants the Team Writer on both namespaces, keeping every existing grant. Its Writer on
-   `mainsequence.markets` is only needed for the core time series above.
+   `mainsequence.markets` is only needed until the cutover below; its last step replaces it with
+   `data_viewer` on the two detail tables.
 4. **Members.** The Team's members are the workload Users of the six resources above
    (`workload_user_uid` on each Job and on the API release). A resource's workload User exists once a
    push applies its declaration, and a recreated resource has a new one that needs membership again.
@@ -197,6 +200,67 @@ Two things make the calls work in each Environment:
 
 A person running the CLI (`account register`, `register-top-market-cap-assets`,
 `portfolio mkcap` ...) is not restricted by the constant; the Markets API checks only applications.
+
+### Portfolio Series Cutover
+
+The connector's portfolio time series move into its own namespace (ms-markets ADR 0047,
+[Portfolios](../portfolios/index.md#where-the-series-live)). Revision 0019 creates six contract
+instances (`binance_connectors__<contract>__main`) and the `series_storage` column of the signal
+and portfolio configurations; revision 0020 creates this connector's copy of the
+`InterpolatedPrices` table that revision 0005 created in `mainsequence.markets`. Configurations
+created from this release on write the instances. Existing ones keep `series_storage = markets` and
+keep writing the core tables, where their history is, until `binance-connectors portfolio
+move-series` copies that history, switches them and registers their Markets catalog rows. Signals
+come from live market-cap observations and Universe memberships that change over time, so history
+is copied, never recomputed.
+
+In each Environment, in this order. None of these steps is run by code in this repository; the
+deployment applies the migration, and a person runs the rest.
+
+1. **Markets first.** The Markets deployment runs ms-markets 3.0.0 with revisions 0021 (portfolio
+   catalog) and 0022 applied, and the `MARKETS_REGISTRY_WRITERS` entries of
+   [Markets API Access](#markets-api-access) exist, with the Markets workload able to read the
+   constant.
+2. **Push.** An Organization admin pushes (the workloads declare view on the MainSequenceMarkets
+   branch). The migration Job applies 0019 and 0020 and registers the six instances; where the
+   1d bars source produces suffix `66cf0aee4febe30f` it also registers
+   `binance_connectors__interpolated_prices__t_66cf0aee4febe30f`. Elsewhere it prints
+   `skipped (no committed revision creates binance_connectors__interpolated_prices__...)` with the
+   provider variables: author that revision locally with them
+   (`metatables --local migrations revision --provider src.portfolios.interpolated_prices_migration:migration`),
+   commit and push. Until it is registered, interpolation keeps using the Markets copy.
+3. **Grant Markets read access.** The `binance-connectors` namespace owner grants the Markets
+   workload User `data_viewer` on `binance_connectors__portfoliosts__main`,
+   `binance_connectors__portfolioweightsts__main` and `binance_connectors__signalweightsts__main`:
+   `PortfolioDatasets.register` verifies each table as the Markets workload, and Markets reads
+   catalogued portfolios from them. Grant nothing on `binance_connectors__acct_spot` or
+   `binance_connectors__acct_usdm` (their encrypted credential columns), and never for `include`.
+4. **Dry run.** As a person with `data_viewer` on the core `SignalWeightsTS`, `PortfoliosTS`,
+   `PortfolioWeightsTS`, `PortfolioRebalanceStateTS` and `PortfolioEventLedgerTS` tables and
+   Writer on `binance-connectors`, run `binance-connectors portfolio move-series`. It reads and
+   counts every configuration still on core tables and changes nothing.
+5. **Move.** Between scheduled runs (signals at 00:30, portfolios at 02:00 UTC) and with no manual
+   run pending, run `binance-connectors portfolio move-series --execute`. For each signal, then
+   each portfolio, it copies the rows into the instance with a `BinanceSeriesCopy` run, checks that
+   both sides hold the same number of rows, sets `series_storage = provider` and, for a portfolio
+   that has run, calls `PortfolioDatasets.register` last. A configuration with a pending or running
+   Job run, or an incomplete copy, is reported and left on core tables; run the command again
+   until it reports `"pending": 0`. Calendar events and interpolated prices are not copied: the
+   first run rebuilds them from the Markets calendar and the bars, so that run takes longer.
+6. **Verify.** `PortfolioDatasets.get(portfolio_uids=[...])` (or the Markets portfolio catalog
+   route) shows each moved portfolio `populated`; the next Portfolio Job runs report
+   `dataset_catalog` in their summary; signal observations and the USD-M accounting route read
+   the instances.
+7. **Drop the Markets grant.** When step 5 reports nothing pending and this Environment's
+   `binance_connectors__interpolated_prices__<suffix>` table is registered (step 2), an Organization admin removes
+   the Team's Writer on `mainsequence.markets` and grants it `data_viewer` on
+   `ms_markets__currencyspotassetdetails` and `ms_markets__futureassetdetails` only. The workloads
+   then write no Markets table directly.
+8. **Leftovers.** The core rows of moved configurations stay in the core tables; Markets refuses
+   weight and signal-weight deletes for catalogued portfolios. The Markets-namespace
+   `InterpolatedPrices` tables that revisions 0003 (`mt_mainsequence_markets_148efbdaf80ddd1a885101baac661659`,
+   from the old naming scheme, read by no code) and 0005 created stay registered; a later release
+   drops them with the Markets owner's agreement.
 
 A migration refused with `namespace_not_writable` or `table_not_editable` (403) names the
 `caller_user_uid` missing from the Team. Add it, then run the migration Job again. Do not grant

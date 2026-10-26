@@ -1,4 +1,9 @@
-"""Bounded reads of canonical market-cap signal observations."""
+"""Bounded reads of canonical market-cap signal observations.
+
+A signal is read from the table its configuration writes (``series_storage``, ms-markets ADR
+0047): callers pass ``output_table`` from ``src.portfolios.series_storage.signal_weights_table``;
+``None`` reads the ms-markets core table.
+"""
 
 from __future__ import annotations
 
@@ -44,11 +49,13 @@ class SignalObservationBounds:
     observation_count: int
 
 
-def _signal_reader() -> SignalWeights:
+def _signal_reader(output_table: type[Any] | None = None) -> SignalWeights:
     from src.assets.msm_runtime import create_portfolio_markets_runtime
 
     create_portfolio_markets_runtime()
-    return SignalWeights()
+    if output_table is None:
+        return SignalWeights()
+    return SignalWeights(output_table=output_table)
 
 
 def _normalize(frame: pd.DataFrame | None) -> pd.DataFrame:
@@ -62,12 +69,17 @@ def _normalize(frame: pd.DataFrame | None) -> pd.DataFrame:
 
 
 def read_signal_observation_matrix(
-    *, signal_uid: str, observation_limit: int = 100
+    *,
+    signal_uid: str,
+    observation_limit: int = 100,
+    output_table: type[Any] | None = None,
 ) -> SignalObservationMatrix:
     if not 1 <= int(observation_limit) <= 1000:
         raise ValueError("observation_limit must be between 1 and 1000.")
     frame = _normalize(
-        _signal_reader().get_df_between_dates(dimension_filters={SIGNAL_UID: [str(signal_uid)]})
+        _signal_reader(output_table).get_df_between_dates(
+            dimension_filters={SIGNAL_UID: [str(signal_uid)]}
+        )
     )
     if frame.empty:
         return SignalObservationMatrix(str(signal_uid), (), ())
@@ -92,9 +104,13 @@ def read_signal_observation_matrix(
     )
 
 
-def read_signal_observation_bounds(*, signal_uid: str) -> SignalObservationBounds:
+def read_signal_observation_bounds(
+    *, signal_uid: str, output_table: type[Any] | None = None
+) -> SignalObservationBounds:
     frame = _normalize(
-        _signal_reader().get_df_between_dates(dimension_filters={SIGNAL_UID: [str(signal_uid)]})
+        _signal_reader(output_table).get_df_between_dates(
+            dimension_filters={SIGNAL_UID: [str(signal_uid)]}
+        )
     )
     if frame.empty:
         return SignalObservationBounds(str(signal_uid), None, None, 0)

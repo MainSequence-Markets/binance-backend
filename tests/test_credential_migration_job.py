@@ -230,7 +230,7 @@ class RevisionTests(unittest.TestCase):
         # Autogenerate renders sa.Text(); the revision never imports the type or the Secret.
         self.assertNotIn("metatables", inspect.getsource(revision))
 
-    def test_revision_0018_is_the_only_head(self) -> None:
+    def test_revision_0018_has_one_successor(self) -> None:
         import importlib
         import pkgutil
 
@@ -241,7 +241,8 @@ class RevisionTests(unittest.TestCase):
             module = importlib.import_module(f"{package.__name__}.{module_info.name}")
             down_revisions.append(getattr(module, "down_revision", None))
         self.assertEqual(down_revisions.count("0017"), 1)
-        self.assertNotIn("0018", down_revisions)
+        # 0019 (ms-markets ADR 0047 series instances) follows it; the history stays linear.
+        self.assertEqual(down_revisions.count("0018"), 1)
 
 
 if __name__ == "__main__":

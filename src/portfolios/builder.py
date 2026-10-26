@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict
 
 from ..binance_raw_locations import normalize_frequency_id
 from ..data_nodes import BinanceTradeTimeBarsConfig, BinanceTradeTimeBarsNode
-from ..settings import BINANCE_FUTURES_UID_SUFFIX
+from ..settings import BINANCE_FUTURES_UID_SUFFIX, PROJECT_TABLE_APP
 from .calendar import ensure_crypto_24_7_calendar
 from .config import (
     DEFAULT_COMMISSION_FEE,
@@ -428,6 +428,7 @@ def build_market_cap_portfolio(
         assert_interpolated_prices_storage_registered,
         source_cadence_from_meta_table,
     )
+    from .series_storage import interpolated_prices_storage_arguments
 
     # 1. Universe + supply anchor -----------------------------------------------------------------
     if asset_identifiers is None:
@@ -523,6 +524,13 @@ def build_market_cap_portfolio(
             source_price_instance=source_bars_node,
         ),
         hash_namespace=namespace,
+        # This connector's table once registered, else the Markets copy (ADR 0047).
+        **interpolated_prices_storage_arguments(
+            provider_registered=(
+                interpolated_storage.__table__.info.get("markets_storage_app")
+                == PROJECT_TABLE_APP
+            )
+        ),
     )
     signal = BinanceMarketCapSignal.from_signal_configuration(
         MarketCapConfig(

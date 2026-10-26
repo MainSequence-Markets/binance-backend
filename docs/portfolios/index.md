@@ -81,6 +81,35 @@ ledger internally and returns pure ledger-derived state, cash flows, current
 executed weights, normalized value/return history, and event attribution. It
 does not accept a MetaTable UID.
 
+## Where The Series Live
+
+ms-markets owns the contracts of the portfolio time series; this connector keeps its own instances
+of them in the `binance-connectors` namespace (ms-markets ADR 0047), created by revision 0019 and
+registered by `src.migrations:migration` (`src/portfolios/series_storage.py`):
+
+| Contract | Instance table | Written by |
+|---|---|---|
+| `SignalWeightsTS` | `binance_connectors__signalweightsts__main` | the market-cap signals and the USD-M exposure signal |
+| `PortfoliosTS` | `binance_connectors__portfoliosts__main` | spot portfolio values |
+| `PortfolioWeightsTS` | `binance_connectors__portfolioweightsts__main` | spot executed weights |
+| `PortfolioRebalanceStateTS` | `binance_connectors__portfoliorebalancestatets__main` | spot rebalance intents and fills |
+| `PortfolioCalendarEventsTS` | `binance_connectors__portfoliocalendareventsts__main` | `CRYPTO_24_7` session events |
+| `PortfolioEventLedgerTS` | `binance_connectors__portfolioeventledgerts__main` | the USD-M `PortfolioEngine` ledger |
+| `InterpolatedPricesTS` | `binance_connectors__interpolated_prices__<suffix>` | interpolation of the 1d trade-time bars |
+
+Each signal and portfolio configuration records in `series_storage` where its rows are:
+`provider` (the instances above) for every configuration created since revision 0019, `markets`
+(the ms-markets core tables) for older ones until `binance-connectors portfolio move-series` copies
+their history ([Operations](../operations/index.md#portfolio-series-cutover)). A run writes where
+its configuration's history is, so nothing is recomputed into an empty table, and the output table
+never changes a signal's `signal_uid` or an updater's update hash. Interpolated prices follow this
+connector's table as soon as it is registered: they are a deterministic function of the bars.
+
+After a run of a `provider` portfolio, the Portfolio Job registers its instances in the Markets
+portfolio catalog with `PortfolioDatasets.register` (values; weights for spot portfolios; the
+signal when it lives in the instance) and reconciles it, so Markets reads them by table uid. A
+portfolio without a catalog row is read from the core tables.
+
 ## Pages
 
 - [Market-Cap Interpolated Prices Graph](market_cap_interpolated_prices_graph.md)

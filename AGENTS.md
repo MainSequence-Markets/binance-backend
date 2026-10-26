@@ -33,6 +33,15 @@ tables are the ms-markets gaps `src.markets_api.unsupported_markets_read_context
 Markets write needs its resource in the Markets `MARKETS_REGISTRY_WRITERS` constant for the
 workloads that make it; list it in `docs/operations/index.md#markets-api-access`.
 
+Signal and portfolio time series live in this repository's instances of the ms-markets contracts
+(`src/portfolios/series_storage.py`, revisions 0019 and 0020). Bind every signal, portfolio,
+calendar-event, ledger and interpolation updater through those helpers: a configuration's
+`series_storage` decides between its instances (`provider`) and the core tables its history has not
+left yet (`markets`); only `binance-connectors portfolio move-series` changes it, and it registers
+the Markets catalog row (`PortfolioDatasets.register`) only after the copy. Never recompute history
+into an empty instance, and never change an updater's configuration to move it: the output table
+is not part of the update hash.
+
 Binance account credentials are the `api_key` and `api_secret` columns of
 `binance_connectors__acct_spot` and `__acct_usdm`, declared
 `metatables.EncryptedString(secret="BINANCE_CONNECTORS_DATA_KEY")`. Write them only through the

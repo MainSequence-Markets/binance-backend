@@ -142,7 +142,20 @@ file that `metatables --local runtime status` reports, then run the command agai
 Hosted environments get the storage from the deployment workflow's migration Job once a committed
 revision creates the table. Portfolio preflight and `--check-only` never register assets, publish data, generate a revision, or apply a migration; `--check-only` verifies the environment the process selects. The signal and portfolio Job entry points take `--configuration-uid <uid>` for one configuration or `--scheduled` for the Job's scheduled run, and no other arguments.
 
-The category-based commands below remain available as legacy compatibility paths.
+Move the history of configurations still on the ms-markets core tables into this connector's
+instances, switch them and register their Markets catalog rows (ms-markets ADR 0047; runbook in
+[Portfolio series cutover](index.md#portfolio-series-cutover)). Without `--execute` it only reads
+and counts:
+
+```bash
+binance-connectors portfolio move-series
+binance-connectors portfolio move-series --execute
+binance-connectors portfolio move-series --execute --portfolio-configuration-uid <PORTFOLIO_CONFIGURATION_UID>
+```
+
+The category-based commands below remain available as legacy compatibility paths. They still write
+the ms-markets core signal, portfolio and weights tables; only the interpolated prices follow this
+connector's table.
 
 
 Build a market-cap-weighted portfolio for an **existing** category (assumes assets + bars exist; the
@@ -162,7 +175,8 @@ portfolio mkcap top_50 --refresh        # force re-registering the top-N even if
 
 Generate a **scoped, named** revision — only the tables you select. The default project provider is
 narrow and does not enumerate every Binance bar family/frequency. Scopes: `assets`, `accounts`,
-`portfolio`, `universes`, `market-cap`, `bars` (default `1d` trade-time bars),
+`portfolio`, `universes`, `market-cap`, `portfolio-series` (the six ms-markets portfolio contract
+instances), `bars` (default `1d` trade-time bars),
 `bars:<freq>` / `bars:trade:<freq>` for one
 trade-time bar table, `bars:kline:<freq>` for one kline table, `bars:imbalance`, and `all` for the
 default provider scope; or an explicit table identifier via `--table`. The `--name` becomes the
@@ -206,4 +220,7 @@ Project tables are named `binance_connectors__<concept>[_<frequency>]__<namespac
 `…__barstrd_1d__…` (trade-time 1d), `…__barsimb__…` (imbalance), `…__acct_spot__…`, `…__acct_usdm__…`,
 `…__asset_char__…`, `…__mktcap_1d__…`, `…__universe_source__…`,
 `…__asset_universe__…`, `…__market_cap_signal_configuration__…`, `…__portfolio_rebalance_configuration__…`, and `…__market_cap_portfolio_configuration__…`. The logical identifier
-(`__metatable_identifier__`) is unchanged.
+(`__metatable_identifier__`) is unchanged. The ms-markets portfolio contract instances are named
+`binance_connectors__<contract>__main` (for example `binance_connectors__portfoliosts__main`,
+identifier `binance-connectors.PortfoliosTS.main`) and the interpolated prices
+`binance_connectors__interpolated_prices__<suffix>`.

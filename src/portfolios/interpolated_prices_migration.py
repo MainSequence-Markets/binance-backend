@@ -5,6 +5,9 @@ The storage class is built at import from ``BINANCE_PORTFOLIO_SOURCE_TIME_INDEX_
 ``binance-connectors portfolio prepare-interpolated-prices`` sets them for the local runtime, and
 the deployment migration Job (``src/jobs/migrate_binance_connectors.py``) sets them for hosted
 environments. The provider shares the ``src.migrations:migration`` history and version table.
+The storage is this connector's own (``binance_connectors__interpolated_prices__<suffix>`` in the
+``binance-connectors`` namespace, ms-markets ADR 0047); ``AssetTable`` is only its foreign-key
+target and is never migrated or attached here.
 """
 
 from __future__ import annotations

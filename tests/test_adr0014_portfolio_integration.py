@@ -216,7 +216,9 @@ def test_signal_matrix_preserves_full_historical_asset_scope(monkeypatch) -> Non
     monkeypatch.setattr(
         signal_history,
         "_signal_reader",
-        lambda: SimpleNamespace(get_df_between_dates=lambda **_kwargs: signal_frame),
+        lambda output_table=None: SimpleNamespace(
+            get_df_between_dates=lambda **_kwargs: signal_frame
+        ),
     )
 
     matrix = signal_history.read_signal_observation_matrix(

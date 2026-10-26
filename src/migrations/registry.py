@@ -27,6 +27,7 @@ def _metatable_provider_model_sources() -> list[type[MarketsBase]]:
     from src.market_data import project_market_data_configuration_models
     from src.portfolios.configurations import project_portfolio_configuration_models
     from src.portfolios.marks import BinancePortfolioMarkStorage
+    from src.portfolios.series_storage import provider_series_models
     from src.universes.derived_registry import (
         DerivedUniverseMappingTable,
         DerivedUniverseTable,
@@ -48,6 +49,8 @@ def _metatable_provider_model_sources() -> list[type[MarketsBase]]:
         BinancePortfolioMarkStorage,
         *project_market_data_configuration_models(),
         *project_portfolio_configuration_models(),
+        # The ms-markets portfolio contract instances this connector owns (ms-markets ADR 0047).
+        *provider_series_models(),
     ]
 
 

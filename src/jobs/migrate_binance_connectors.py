@@ -13,7 +13,9 @@ reserve and finalize. They run in this order:
    revisions authored through the scoped and dynamic providers, and registers the project tables.
    Among them is the 1d trade-time bars table that step 2 is configured from, so it runs first.
 2. ``src.portfolios.interpolated_prices_migration:migration`` registers the dynamic
-   ``InterpolatedPrices`` storage of the 1d trade-time bars source. The storage's table name
+   ``InterpolatedPrices`` storage of the 1d trade-time bars source, in the ``binance-connectors``
+   namespace (``binance_connectors__interpolated_prices__<suffix>``, ms-markets ADR 0047; revisions
+   0003 and 0005 created earlier copies in ``mainsequence.markets``). The storage's table name
    derives from that source's MetaTable UID and cadence, which differ per environment, and the
    provider reads them from ``BINANCE_PORTFOLIO_SOURCE_TIME_INDEX_META_TABLE_UID`` and
    ``BINANCE_PORTFOLIO_SOURCE_CADENCE`` at import. This Job reads both from the catalog after

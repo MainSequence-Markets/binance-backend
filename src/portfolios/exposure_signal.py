@@ -235,8 +235,15 @@ def build_portfolio_exposure_signal(
     maximum_forward_fill_seconds: int,
     namespace: str | None = None,
 ) -> BinancePortfolioExposureSignal:
-    """Build the derived signal without exposing any canonical table UID."""
+    """Build the derived signal without exposing any canonical table UID.
 
+    The signal is portfolio-scoped, so it follows the portfolio configuration's
+    ``series_storage`` (ms-markets ADR 0047); its ``signal_uid`` does not depend on the table.
+    """
+    from .series_storage import portfolio_series_tables
+
+    tables = portfolio_series_tables(configuration)
+    placement = {} if tables is None else {"output_table": tables.signal_weights}
     signal = BinancePortfolioExposureSignal.from_signal_configuration(
         BinancePortfolioExposureSignalConfig(
             source_signal_uid=str(source_signal_uid),
@@ -244,6 +251,7 @@ def build_portfolio_exposure_signal(
             valuation_quote_asset_uid=str(configuration.valuation_quote_asset_uid),
         ),
         namespace=namespace,
+        **placement,
     )
     signal.set_source_maximum_forward_fill_seconds(maximum_forward_fill_seconds)
     if source_signal is not None:

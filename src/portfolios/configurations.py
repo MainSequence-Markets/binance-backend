@@ -40,6 +40,12 @@ from sqlalchemy.types import Uuid
 
 from src.market_data.configurations import BinanceBarsConfigurationTable
 from src.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
+from src.portfolios.series_storage import (
+    SERIES_STORAGE_MARKETS,
+    SERIES_STORAGE_PROVIDER,
+    SeriesStorage,
+    normalize_series_storage,
+)
 from src.universes.derived_registry import DerivedUniverseTable
 from src.universes.registry import AssetUniverseTable
 
@@ -171,6 +177,18 @@ class BinanceMarketCapSignalConfigurationTable(
         info=_info(
             "Scheduled",
             "Whether the scheduled run of the shared signal Job includes this configuration.",
+        ),
+    )
+    series_storage: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="provider",
+        server_default="markets",
+        info=_info(
+            "Series Storage",
+            "Where this configuration's time series live: provider (this connector's "
+            "binance-connectors instances) or markets (the ms-markets core tables, until "
+            "`portfolio move-series` copies its history; ms-markets ADR 0047).",
         ),
     )
     job_uid: Mapped[uuid.UUID | None] = mapped_column(
@@ -478,6 +496,18 @@ class BinanceMarketCapPortfolioConfigurationTable(
             "Whether the scheduled run of the shared portfolio Job includes this configuration.",
         ),
     )
+    series_storage: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default="provider",
+        server_default="markets",
+        info=_info(
+            "Series Storage",
+            "Where this configuration's time series live: provider (this connector's "
+            "binance-connectors instances) or markets (the ms-markets core tables, until "
+            "`portfolio move-series` copies its history; ms-markets ADR 0047).",
+        ),
+    )
     job_uid: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         nullable=True,
@@ -519,6 +549,7 @@ class BinanceMarketCapSignalConfiguration(MarketsMetaTableRow):
     weighting_method: WeightingMethod
     maximum_forward_fill_seconds: int
     scheduled: bool
+    series_storage: SeriesStorage = SERIES_STORAGE_MARKETS
     created_at: dt.datetime
     updated_at: dt.datetime
 
@@ -572,6 +603,7 @@ class BinanceMarketCapPortfolioConfiguration(MarketsMetaTableRow):
     commission_fee: float
     portfolio_uid: uuid.UUID | None
     scheduled: bool
+    series_storage: SeriesStorage = SERIES_STORAGE_MARKETS
     created_at: dt.datetime
     updated_at: dt.datetime
 
@@ -773,6 +805,9 @@ def create_signal_configuration(
                 maximum_forward_fill_seconds, label="maximum_forward_fill_seconds"
             ),
             "scheduled": bool(scheduled),
+            # A new signal has no history in the core table: it starts in this connector's
+            # instance (ms-markets ADR 0047).
+            "series_storage": SERIES_STORAGE_PROVIDER,
             "created_at": now,
             "updated_at": now,
         },
@@ -1178,6 +1213,9 @@ def create_portfolio_configuration(
             "commission_fee": float(commission_fee),
             "portfolio_uid": None,
             "scheduled": bool(scheduled),
+            # A new portfolio has no history in the core tables: it starts in this connector's
+            # instances (ms-markets ADR 0047).
+            "series_storage": SERIES_STORAGE_PROVIDER,
             "created_at": now,
             "updated_at": now,
         },
@@ -1295,6 +1333,24 @@ def delete_portfolio_configuration(configuration_uid: uuid.UUID | str) -> dict[s
     if get_portfolio_configuration(configuration_uid) is None:
         raise LookupError(f"Portfolio configuration {configuration_uid!s} does not exist.")
     return BinanceMarketCapPortfolioConfiguration.delete(configuration_uid)
+
+
+def set_series_storage(
+    kind: Literal["signal", "portfolio"],
+    configuration_uid: uuid.UUID | str,
+    series_storage: str,
+) -> Any:
+    """Record where a configuration's time series live; only the series cutover calls this."""
+
+    row_type = (
+        BinanceMarketCapSignalConfiguration
+        if kind == "signal"
+        else BinanceMarketCapPortfolioConfiguration
+    )
+    _start_runtime()
+    return row_type.update(
+        configuration_uid, {"series_storage": normalize_series_storage(series_storage)}
+    )
 
 
 def _list_rows(
@@ -1475,6 +1531,7 @@ __all__ = [
     "rebalance_configurations_by_uids",
     "scheduled_portfolio_configurations",
     "scheduled_signal_configurations",
+    "set_series_storage",
     "signal_configurations_by_uids",
     "update_portfolio_configuration",
     "update_rebalance_configuration",

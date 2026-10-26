@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import logging
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -21,6 +22,11 @@ from src.portfolios.exposure import (
     resolve_usdm_perpetual_exposure_mappings,
 )
 from src.portfolios.exposure_signal import build_portfolio_exposure_signal
+from src.portfolios.series_storage import (
+    interpolated_prices_storage_arguments,
+    portfolio_series_tables,
+    signal_weights_table,
+)
 from src.portfolios.signal_history import (
     read_signal_observation_bounds,
     read_signal_observation_matrix,
@@ -31,6 +37,8 @@ from src.portfolios.valuation import (
     PortfolioValuationRoute,
     ValuationMappedPortfoliosDataNode,
 )
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +126,9 @@ class ResolvedPortfolioConfiguration:
     bars_time_index_meta_table_uid: str
     valuation_resolver: PortfolioValuationResolver
     exposure_mappings: tuple[BinancePortfolioExposureMapping, ...] = ()
+    # Whether interpolation writes this connector's InterpolatedPrices table (registered in the
+    # Environment) rather than the Markets copy earlier revisions created (ADR 0047).
+    interpolated_prices_in_provider_namespace: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +167,7 @@ class PortfolioExecutionResult:
     mark_result: Any = None
     portfolio_signal_result: Any = None
     funding_result: Any = None
+    dataset_catalog: Any = None
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -172,6 +184,7 @@ class PortfolioExecutionResult:
             "marks": _summarize_run_result(self.mark_result),
             "portfolio_signal": _summarize_run_result(self.portfolio_signal_result),
             "funding": _summarize_run_result(self.funding_result),
+            "dataset_catalog": _summarize_catalog_state(self.dataset_catalog),
         }
 
 
@@ -310,9 +323,11 @@ def preflight_portfolio_configuration(configuration_uid: Any) -> PortfolioPrefli
     )
     bars_meta_table = bars.time_index_meta_table
     source_signal = build_universe_market_cap_signal(signal_configuration)
+    source_signal_table = signal_weights_table(signal_configuration)
     matrix = read_signal_observation_matrix(
         signal_uid=source_signal.signal_uid,
         observation_limit=1000,
+        output_table=source_signal_table,
     )
     current_source_assets = _latest_positive_assets(matrix)
     all_source_assets = matrix.historical_asset_identifiers
@@ -421,7 +436,9 @@ def preflight_portfolio_configuration(configuration_uid: Any) -> PortfolioPrefli
                 blockers.append(str(exc))
                 held_assets = ()
                 source_assets = ()
-        bounds = read_signal_observation_bounds(signal_uid=source_signal.signal_uid)
+        bounds = read_signal_observation_bounds(
+            signal_uid=source_signal.signal_uid, output_table=source_signal_table
+        )
         funding_coverage, funding_blockers = _read_funding_coverage(
             held_assets,
             start=bounds.first_observation_at,
@@ -459,15 +476,16 @@ def preflight_portfolio_configuration(configuration_uid: Any) -> PortfolioPrefli
     cadence = None
     try:
         from src.portfolios.interpolated_prices_schema import (
-            find_interpolated_prices_storage_for_source,
+            resolve_interpolated_prices_storage,
             source_cadence_from_meta_table,
         )
 
         cadence = source_cadence_from_meta_table(bars_meta_table)
-        _storage, registered = find_interpolated_prices_storage_for_source(
+        _storage, registered, _provider = resolve_interpolated_prices_storage(
             source_time_index_meta_table_uid=str(bars_meta_table.uid),
             source_cadence=cadence,
             upsample_frequency_id=configuration.upsample_frequency_id,
+            intraday_bar_interpolation_rule=configuration.intraday_bar_interpolation_rule,
         )
         if registered is None:
             blockers.append(
@@ -538,9 +556,23 @@ def resolve_portfolio_configuration(configuration_uid: Any) -> ResolvedPortfolio
         rebalance_configuration_uid=configuration.rebalance_configuration_uid,
         valuation_quote_asset_uid=configuration.valuation_quote_asset_uid,
     )
-    bounds = read_signal_observation_bounds(signal_uid=preflight.source_signal_uid)
+    bounds = read_signal_observation_bounds(
+        signal_uid=preflight.source_signal_uid,
+        output_table=signal_weights_table(signal_configuration),
+    )
     if bounds.first_observation_at is None:
         raise ValueError("The configured signal has no observation history.")
+    from src.portfolios.interpolated_prices_schema import (
+        resolve_interpolated_prices_storage,
+        source_cadence_from_meta_table,
+    )
+
+    _storage, _registered, interpolation_in_provider = resolve_interpolated_prices_storage(
+        source_time_index_meta_table_uid=str(bars.time_index_meta_table.uid),
+        source_cadence=source_cadence_from_meta_table(bars.time_index_meta_table),
+        upsample_frequency_id=configuration.upsample_frequency_id,
+        intraday_bar_interpolation_rule=configuration.intraday_bar_interpolation_rule,
+    )
     if configuration.exposure_type == "spot_currency":
         resolver = PortfolioValuationResolver.from_base_currency_assets(
             preflight.held_asset_identifiers,
@@ -565,6 +597,7 @@ def resolve_portfolio_configuration(configuration_uid: Any) -> ResolvedPortfolio
         bars_time_index_meta_table_uid=str(bars.time_index_meta_table.uid),
         valuation_resolver=resolver,
         exposure_mappings=preflight.exposure_mappings,
+        interpolated_prices_in_provider_namespace=interpolation_in_provider,
     )
 
 
@@ -729,6 +762,7 @@ def build_position_aware_portfolio_graph(
     if portfolio_signal.signal_uid != resolved.signal_uid:
         raise RuntimeError("Resolved signal identity changed while building the accounting graph.")
 
+    tables = portfolio_series_tables(configuration)
     bars_ref = TimeIndexTableRef.from_uid(resolved.bars_time_index_meta_table_uid)
     valuation_source = InterpolatedPrices(
         interpolation_config=InterpolatedPricesConfig(
@@ -736,7 +770,10 @@ def build_position_aware_portfolio_graph(
             source_price_instance=bars_ref,
             upsample_frequency_id=configuration.upsample_frequency_id,
             intraday_bar_interpolation_rule=(configuration.intraday_bar_interpolation_rule),
-        )
+        ),
+        **interpolated_prices_storage_arguments(
+            provider_registered=resolved.interpolated_prices_in_provider_namespace
+        ),
     )
     portfolio_marks = BinancePortfolioMarks(
         config=BinancePortfolioMarkConfig(
@@ -765,7 +802,8 @@ def build_position_aware_portfolio_graph(
             calendar_identifier=rebalance.calendar_identifier,
             session_label=rebalance.session_label,
             event_types=(rebalance.rebalance_event,),
-        )
+        ),
+        **_output_table(tables, "calendar_events"),
     )
 
     terms_by_asset = resolve_usdm_perpetual_funding_terms(
@@ -858,6 +896,7 @@ def build_position_aware_portfolio_graph(
     portfolio_engine = PortfolioEngine.from_portfolio_configuration(
         portfolio_configuration,
         portfolio_identifier=unique_identifier,
+        **_output_table(tables, "event_ledger"),
     )
     portfolio_engine.OFFSET_START = accounting_configuration.initial_state_time_index
     return PositionAwarePortfolioExecutionGraph(
@@ -907,6 +946,7 @@ def build_portfolio_graph(
     signal.set_runtime_asset_list(list(resolved.held_asset_identifiers))
     if signal.signal_uid != resolved.signal_uid:
         raise RuntimeError("Resolved signal identity changed while building the portfolio graph.")
+    tables = portfolio_series_tables(configuration)
     bars_ref = TimeIndexTableRef.from_uid(resolved.bars_time_index_meta_table_uid)
     valuation_source = InterpolatedPrices(
         interpolation_config=InterpolatedPricesConfig(
@@ -914,7 +954,10 @@ def build_portfolio_graph(
             source_price_instance=bars_ref,
             upsample_frequency_id=configuration.upsample_frequency_id,
             intraday_bar_interpolation_rule=configuration.intraday_bar_interpolation_rule,
-        )
+        ),
+        **interpolated_prices_storage_arguments(
+            provider_registered=resolved.interpolated_prices_in_provider_namespace
+        ),
     )
     calendar = ensure_crypto_24_7_calendar(
         valid_from=resolved.signal_start_time.date(),
@@ -928,7 +971,8 @@ def build_portfolio_graph(
             calendar_identifier=rebalance.calendar_identifier,
             session_label=rebalance.session_label,
             event_types=(rebalance.rebalance_event,),
-        )
+        ),
+        **_output_table(tables, "calendar_events"),
     )
     description = configuration.description or (
         "Universe-backed Binance market-cap portfolio valued from direct quote pairs."
@@ -978,9 +1022,19 @@ def build_portfolio_graph(
         unique_identifier=unique_identifier,
         calendar_uid=calendar.uid,
     )
+    instance_tables = (
+        {}
+        if tables is None
+        else {
+            "output_table": tables.values,
+            "weights_output_table": tables.weights,
+            "rebalance_output_table": tables.rebalance_state,
+        }
+    )
     portfolio_node = QuoteMappedPortfoliosDataNode(
         portfolio_configuration=portfolio_configuration,
         portfolio_description=description,
+        **instance_tables,
     ).set_valuation_resolver(resolved.valuation_resolver)
     portfolio_node.target_portfolio = portfolio_row
     portfolio_node._explicit_portfolio_identifier = unique_identifier
@@ -1030,6 +1084,7 @@ def execute_portfolio_configuration(configuration_uid: Any) -> PortfolioExecutio
                 resolved.configuration.uid,
                 portfolio_uid=uuid.UUID(str(persisted.uid)),
             )
+        catalog = register_portfolio_series_catalog(resolved, portfolio_uid=persisted.uid)
         return PortfolioExecutionResult(
             configuration_uid=str(resolved.configuration.uid),
             signal_uid=resolved.signal_uid,
@@ -1044,6 +1099,7 @@ def execute_portfolio_configuration(configuration_uid: Any) -> PortfolioExecutio
             mark_result=mark_result,
             portfolio_signal_result=portfolio_signal_result,
             funding_result=funding_result,
+            dataset_catalog=catalog,
         )
     signal_statistics = graph.portfolio_node.signal_weights.get_update_statistics()
     signal_statistics.filter_identity_level(level=1, filters=[resolved.signal_uid])
@@ -1059,6 +1115,7 @@ def execute_portfolio_configuration(configuration_uid: Any) -> PortfolioExecutio
             resolved.configuration.uid,
             portfolio_uid=uuid.UUID(str(persisted.uid)),
         )
+    catalog = register_portfolio_series_catalog(resolved, portfolio_uid=persisted.uid)
     return PortfolioExecutionResult(
         configuration_uid=str(resolved.configuration.uid),
         signal_uid=resolved.signal_uid,
@@ -1069,7 +1126,56 @@ def execute_portfolio_configuration(configuration_uid: Any) -> PortfolioExecutio
         rebalance_result=rebalance_result,
         portfolio_weights_result=portfolio_weights_result,
         portfolio_result=portfolio_result,
+        dataset_catalog=catalog,
     )
+
+
+def _output_table(tables: Any, name: str) -> dict[str, Any]:
+    """``output_table=`` for an updater of a provider portfolio; nothing on core tables."""
+
+    return {} if tables is None else {"output_table": getattr(tables, name)}
+
+
+def register_portfolio_series_catalog(
+    resolved: ResolvedPortfolioConfiguration, *, portfolio_uid: Any
+) -> Any | None:
+    """Record a provider portfolio's instances in the Markets catalog after its run (ADR 0047).
+
+    The run's rows are already written to this connector's instances, so a refused registration
+    (for example while the Markets workload has no ``data_viewer`` on them yet) does not fail the
+    run: it is logged and reported as ``dataset_catalog.error`` in the run summary, and the next
+    run registers again. Until then Markets reads the portfolio from the core tables.
+    """
+
+    from msm.api.remote import MarketsApiError
+
+    from src.portfolios.series_storage import register_portfolio_series
+
+    try:
+        return register_portfolio_series(
+            resolved.configuration,
+            resolved.signal_configuration,
+            portfolio_uid=portfolio_uid,
+        )
+    except (LookupError, PermissionError, ValueError, MarketsApiError) as exc:
+        logger.warning(
+            "Portfolio %s was not registered in the Markets portfolio catalog: %s",
+            portfolio_uid,
+            exc,
+        )
+        return {"error": f"{type(exc).__name__}: {exc}"}
+
+
+def _summarize_catalog_state(value: Any) -> Any:
+    if value is None:
+        return None
+    dump = getattr(value, "model_dump", None)
+    state = dump(mode="json") if callable(dump) else dict(value)
+    return {
+        key: state.get(key)
+        for key in ("population_state", "row_count", "latest_time_index", "error")
+        if key in state
+    }
 
 
 def _summarize_run_result(value: Any) -> Any:
@@ -1101,5 +1207,6 @@ __all__ = [
     "execute_portfolio_configuration",
     "portfolio_unique_identifier",
     "preflight_portfolio_configuration",
+    "register_portfolio_series_catalog",
     "resolve_portfolio_configuration",
 ]

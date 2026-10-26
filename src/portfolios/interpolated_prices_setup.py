@@ -1,7 +1,9 @@
 """Prepare the dynamic ``InterpolatedPrices`` storage used by Binance portfolios.
 
-The storage table's name derives from the source bars ``TimeIndexMetaTable`` UID and cadence, so
-each environment has its own table. Two paths create and register it:
+The storage is this connector's own table in the ``binance-connectors`` namespace
+(``binance_connectors__interpolated_prices__<suffix>``, ms-markets ADR 0047). Its name derives from
+the source bars ``TimeIndexMetaTable`` UID and cadence, so each environment has its own table. Two
+paths create and register it:
 
 - Local development: :func:`prepare_interpolated_prices_schema` selects the laptop's running
   local MetaTables API (``metatables serve --local``, started from any checkout), generates the
