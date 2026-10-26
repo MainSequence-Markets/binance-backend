@@ -1,48 +1,45 @@
 """One-off move of signal and portfolio history into this connector's instances (ms-markets ADR 0047).
 
-Configurations created before revision 0019 keep ``series_storage = "markets"``: their signal
-weights, portfolio values, weights, rebalance state and USD-M ledger sit in the ms-markets core
-tables, and their runs keep writing there. ``binance-connectors portfolio move-series`` moves them
-with the shared ms-markets moves (``msm_portfolios.services.series_moves``, run by
-``msm.storage_copies.run_series_moves``); this module only decides what moves:
+Releases before this one wrote the signal weights, portfolio values, weights, rebalance state and
+USD-M ledger of every configuration into the ms-markets core tables; this release writes and reads
+only ``binance_connectors__<contract>__main``. ``binance-connectors portfolio move-series`` copies
+that history once, with the shared ms-markets moves (``msm_portfolios.services.series_moves``, run
+by ``msm.storage_copies.run_series_moves``). This module only builds them:
 
 - one ``SignalSeriesMove`` per signal configuration, into
   ``binance_connectors__signalweightsts__main``;
-- one ``PortfolioSeriesMove`` per portfolio configuration: rebalance state, weights and values of
-  a spot portfolio; the event ledger (and, over a plain Universe, the exposure signal the portfolio
-  holds) of a USD-M portfolio.
+- one ``PortfolioSeriesMove`` per portfolio configuration that has run: rebalance state, weights
+  and values of a spot portfolio; values, the event ledger and, over a plain Universe, the
+  exposure signal the portfolio holds, of a USD-M portfolio.
 
 ms-markets fixes the order. A move copies only the rows the instance lacks, checks every key (an
-incomplete copy changes nothing), refuses a signal without a ``SignalMetadata`` row (such as the
-exposure signal of a USD-M portfolio that never ran) before anything switches, calls back here to
-set ``series_storage = "provider"``, binds the moved signals with
-``PortfolioDatasets.register_signal`` and writes the portfolio catalog row last with
-``PortfolioDatasets.register``. Signals move before portfolios. ``--rollback`` runs portfolios
-first: it copies the rows the instances gained back into the core tables, removes the catalog row
-(``unregister(..., unbind_signal=False)``), clears the bindings of the signals that moved with the
-portfolio or on their own (``unregister_signal``), then sets ``series_storage = "markets"``. A
-signal configuration that stays on the instance keeps its binding. The instance rows stay.
+incomplete copy changes nothing in Markets), refuses a signal without a ``SignalMetadata`` row,
+binds the moved signals with ``PortfolioDatasets.register_signal`` and writes the portfolio
+catalog row last with ``PortfolioDatasets.register``. Signals move before portfolios. A rollback
+(``--rollback``) runs portfolios first: it copies the rows the instances gained back into the core
+tables, removes the catalog row and clears the moved signals' bindings. The instance rows stay.
+The moves are the only code of this connector that reads or writes a core table: the core
+storages are ms-markets' defaults of the shared moves, never named here.
 
 Rows are copied, never recomputed: the signals come from live market-cap observations and
 Universe memberships that change over time. Calendar events and interpolated prices are not
 copied: both are deterministic functions of the Markets calendar and of this connector's bars,
 and the first run rebuilds them.
 
-What stays here is Binance's: selection by ``series_storage`` and refusing a configuration with a
-pending or running Job run (reported as skipped). ``series_moves`` returns the same moves for
-``msm series move|rollback``, which passes it ``rollback=``.
-
-The command reads the core tables, so the person who runs it needs ``data_viewer`` on them, Writer
-on ``binance-connectors`` and the write-policy resource ``portfolio-datasets`` (a rollback writes
-the core tables, so it also needs Writer on ``mainsequence.markets``). Run it between scheduled
-runs. Without ``--execute`` it reads and counts everything and changes nothing.
+The move runs once per Environment while the schedules are held, after the migration Job created
+the instances; re-running it copies only the gaps. A configuration with a pending or running Job
+run is skipped and reported; a portfolio that never ran has nothing to move. A rollback is: hold
+the schedules, deploy the previous release, run ``move-series --rollback --execute`` from a
+checkout of this release, resume. The person who runs it needs ``data_viewer`` on the tables read,
+Writer on ``binance-connectors`` (and on ``mainsequence.markets`` for a rollback), and the
+write-policy resource ``portfolio-datasets``. Without ``--execute`` it only counts.
 """
 
 from __future__ import annotations
 
 import datetime as dt
 import logging
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -51,6 +48,7 @@ logger = logging.getLogger(__name__)
 EmitFn = Callable[[str], None]
 ConfigurationKind = Literal["signal", "portfolio"]
 SKIPPED_ACTIVE_RUN = "a Job run is pending or running"
+SKIPPED_NEVER_RAN = "the portfolio has not run: no history to move"
 
 __all__ = [
     "SeriesCutoverReport",
@@ -70,6 +68,12 @@ class SkippedConfiguration:
     name: str
     reason: str = SKIPPED_ACTIVE_RUN
 
+    @property
+    def pending(self) -> bool:
+        """A refused configuration still has history to move; one that never ran has none."""
+
+        return self.reason != SKIPPED_NEVER_RAN
+
     def summary(self) -> dict[str, Any]:
         return {
             "kind": self.kind,
@@ -82,7 +86,7 @@ class SkippedConfiguration:
 
 @dataclass
 class SeriesCutoverReport:
-    """``run_series_moves``' results plus the configurations refused for an active Job run."""
+    """``run_series_moves``' results plus the configurations left out."""
 
     dry_run: bool
     rollback: bool = False
@@ -101,7 +105,8 @@ class SeriesCutoverReport:
 
     @property
     def pending(self) -> int:
-        return len(self.results) + len(self.skipped) - self.moved
+        unfinished = len(self.results) - self.moved
+        return unfinished + sum(1 for item in self.skipped if item.pending)
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -118,15 +123,6 @@ class SeriesCutoverReport:
 
 def _label(configuration: Any) -> str:
     return f"{configuration.name} ({configuration.uid})"
-
-
-def _switch(kind: ConfigurationKind, configuration_uid: Any, storage: str) -> Callable[[], Any]:
-    def switch() -> Any:
-        from .configurations import set_series_storage
-
-        return set_series_storage(kind, configuration_uid, storage)
-
-    return switch
 
 
 def _portfolio_holds_its_signal(configuration: Any, signal_configuration: Any) -> bool:
@@ -154,19 +150,13 @@ def signal_series_move(configuration: Any) -> Any:
 
     from msm_portfolios.services.series_moves import SignalSeriesMove
 
-    from .series_storage import (
-        SERIES_STORAGE_MARKETS,
-        SERIES_STORAGE_PROVIDER,
-        provider_signal_weights_storage,
-    )
+    from .series_storage import provider_signal_weights_storage
     from .universe_market_cap_signal import build_universe_market_cap_signal
 
     return SignalSeriesMove(
         [build_universe_market_cap_signal(configuration).signal_uid],
         provider_signal_weights_storage(),
         label=_label(configuration),
-        on_copied=_switch("signal", configuration.uid, SERIES_STORAGE_PROVIDER),
-        on_rolled_back=_switch("signal", configuration.uid, SERIES_STORAGE_MARKETS),
     )
 
 
@@ -174,39 +164,32 @@ def portfolio_series_move(configuration: Any, signal_configuration: Any) -> Any:
     """The shared move of one portfolio configuration's series into this connector's instances.
 
     A spot portfolio moves its rebalance state, weights and values. A USD-M portfolio moves its
-    event ledger, its values slot (the engine writes none, but the catalog row its Job registers
-    names it) and, over a plain Universe, the exposure signal it holds. The signal of a signal
-    configuration moves with that configuration's own ``SignalSeriesMove``.
+    values slot (the engine writes none, but the catalog row names it), its event ledger and,
+    over a plain Universe, the exposure signal it holds. The signal of a signal configuration
+    moves with that configuration's own ``SignalSeriesMove``.
     """
 
     from msm_portfolios.services.series_moves import PortfolioSeriesMove, PortfolioSeriesTables
 
     from .execution import portfolio_unique_identifier
-    from .series_storage import (
-        SERIES_STORAGE_MARKETS,
-        SERIES_STORAGE_PROVIDER,
-        provider_portfolio_event_ledger_storage,
-        provider_portfolio_rebalance_state_storage,
-        provider_portfolio_weights_storage,
-        provider_portfolios_storage,
-        provider_signal_weights_storage,
-    )
+    from .series_storage import portfolio_series_tables
 
+    tables = portfolio_series_tables()
     signal_uids: list[str] = []
     if configuration.exposure_type == "usdm_perpetual":
         holds_signal = _portfolio_holds_its_signal(configuration, signal_configuration)
         instances = PortfolioSeriesTables(
-            values=provider_portfolios_storage(),
-            event_ledger=provider_portfolio_event_ledger_storage(),
-            signal_weights=provider_signal_weights_storage() if holds_signal else None,
+            values=tables.values,
+            event_ledger=tables.event_ledger,
+            signal_weights=tables.signal_weights if holds_signal else None,
         )
         if holds_signal:
             signal_uids.append(_exposure_signal_uid(configuration, signal_configuration))
     else:
         instances = PortfolioSeriesTables(
-            values=provider_portfolios_storage(),
-            weights=provider_portfolio_weights_storage(),
-            rebalance_state=provider_portfolio_rebalance_state_storage(),
+            values=tables.values,
+            weights=tables.weights,
+            rebalance_state=tables.rebalance_state,
         )
     return PortfolioSeriesMove(
         portfolio_unique_identifier(configuration.uid),
@@ -214,8 +197,6 @@ def portfolio_series_move(configuration: Any, signal_configuration: Any) -> Any:
         portfolio_uid=configuration.portfolio_uid,
         signal_uids=signal_uids,
         label=_label(configuration),
-        on_copied=_switch("portfolio", configuration.uid, SERIES_STORAGE_PROVIDER),
-        on_rolled_back=_switch("portfolio", configuration.uid, SERIES_STORAGE_MARKETS),
     )
 
 
@@ -230,16 +211,12 @@ def _active_runs(kind: ConfigurationKind, configuration_uids: list[str]) -> set[
     }
 
 
-def select_series_moves(
-    *,
-    rollback: bool = False,
-    signal_configuration_uids: Iterable[str] | None = None,
-    portfolio_configuration_uids: Iterable[str] | None = None,
-) -> tuple[list[Any], list[SkippedConfiguration]]:
-    """The moves of the selected (default: every) configuration still on the side it leaves.
+def select_series_moves() -> tuple[list[Any], list[SkippedConfiguration]]:
+    """The moves of every configuration, and the configurations left out.
 
-    A move leaves the core tables (``markets``), a rollback leaves the instances (``provider``).
-    A configuration with a pending or running Job run is left out and returned as skipped.
+    A configuration with a pending or running Job run is refused; a portfolio that never ran has
+    no history and no Portfolio row, so it has nothing to move. The same moves serve a move and a
+    rollback.
     """
 
     from src.markets_api import filter_rows
@@ -249,29 +226,10 @@ def select_series_moves(
         BinanceMarketCapSignalConfiguration,
         signal_configurations_by_uids,
     )
-    from .series_storage import (
-        SERIES_STORAGE_MARKETS,
-        SERIES_STORAGE_PROVIDER,
-        series_storage_of,
-    )
 
-    leaving = SERIES_STORAGE_PROVIDER if rollback else SERIES_STORAGE_MARKETS
-
-    def selected(rows: list[Any], uids: Iterable[str] | None) -> list[Any]:
-        wanted = None if uids is None else {str(uid) for uid in uids}
-        return [
-            row
-            for row in rows
-            if series_storage_of(row) == leaving and (wanted is None or str(row.uid) in wanted)
-        ]
-
-    signals = selected(
-        filter_rows(BinanceMarketCapSignalConfiguration, page_size=500, order_by="name"),
-        signal_configuration_uids,
-    )
-    portfolios = selected(
-        filter_rows(BinanceMarketCapPortfolioConfiguration, page_size=500, order_by="name"),
-        portfolio_configuration_uids,
+    signals = filter_rows(BinanceMarketCapSignalConfiguration, page_size=500, order_by="name")
+    portfolios = filter_rows(
+        BinanceMarketCapPortfolioConfiguration, page_size=500, order_by="name"
     )
     moves: list[Any] = []
     skipped: list[SkippedConfiguration] = []
@@ -288,10 +246,12 @@ def select_series_moves(
         [row.signal_configuration_uid for row in portfolios]
     )
     for configuration in portfolios:
-        if str(configuration.uid) in running:
-            skipped.append(
-                SkippedConfiguration("portfolio", str(configuration.uid), str(configuration.name))
-            )
+        uid, name = str(configuration.uid), str(configuration.name)
+        if uid in running:
+            skipped.append(SkippedConfiguration("portfolio", uid, name))
+            continue
+        if configuration.portfolio_uid is None:
+            skipped.append(SkippedConfiguration("portfolio", uid, name, SKIPPED_NEVER_RAN))
             continue
         moves.append(
             portfolio_series_move(
@@ -301,18 +261,17 @@ def select_series_moves(
     return moves, skipped
 
 
-def series_moves(rollback: bool = False) -> list[Any]:
+def series_moves() -> list[Any]:
     """``msm series move|rollback src.portfolios.series_cutover:series_moves``.
 
-    Every configuration on the core tables (a move) or on the instances (``rollback``, which
-    ``msm series rollback`` passes). A configuration with an active Job run is logged and left
-    out: ``msm`` reports only the moves it runs.
+    The moves of every configuration, for both directions. A configuration left out is logged:
+    ``msm`` reports only the moves it runs.
     """
 
     from src.assets.msm_runtime import create_portfolio_markets_runtime
 
     create_portfolio_markets_runtime()
-    moves, skipped = select_series_moves(rollback=rollback)
+    moves, skipped = select_series_moves()
     for item in skipped:
         logger.warning(
             "Skipping %s %s (%s): %s", item.kind, item.name, item.configuration_uid, item.reason
@@ -322,13 +281,11 @@ def series_moves(rollback: bool = False) -> list[Any]:
 
 def move_series(
     *,
-    signal_configuration_uids: Iterable[str] | None = None,
-    portfolio_configuration_uids: Iterable[str] | None = None,
     dry_run: bool = True,
     rollback: bool = False,
     emit: EmitFn | None = print,
 ) -> SeriesCutoverReport:
-    """Move the selected configurations to the instances, or back with ``rollback``."""
+    """Move every configuration's history into the instances, or back with ``rollback``."""
 
     from msm.storage_copies import run_series_moves
 
@@ -338,14 +295,10 @@ def move_series(
     started = dt.datetime.now(dt.UTC)
     if emit is not None:
         emit(
-            f"series {'rollback' if rollback else 'cutover'} started at {started.isoformat()} "
+            f"series {'rollback' if rollback else 'move'} started at {started.isoformat()} "
             f"(dry_run={dry_run})"
         )
-    moves, skipped = select_series_moves(
-        rollback=rollback,
-        signal_configuration_uids=signal_configuration_uids,
-        portfolio_configuration_uids=portfolio_configuration_uids,
-    )
+    moves, skipped = select_series_moves()
     if emit is not None:
         for item in skipped:
             emit(f"{item.kind} {item.name} ({item.configuration_uid}): skipped, {item.reason}")

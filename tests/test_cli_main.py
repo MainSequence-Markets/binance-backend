@@ -294,7 +294,6 @@ class CliMainTests(unittest.TestCase):
     def test_portfolio_move_series_rollback_dispatches_to_move_series(self) -> None:
         from src.portfolios.series_cutover import SeriesCutoverReport
 
-        configuration_uid = str(uuid.uuid4())
         with (
             patch(
                 "src.portfolios.series_cutover.move_series",
@@ -302,26 +301,17 @@ class CliMainTests(unittest.TestCase):
             ) as move_series,
             redirect_stdout(io.StringIO()),
         ):
-            exit_code = main(
-                [
-                    "portfolio",
-                    "move-series",
-                    "--rollback",
-                    "--execute",
-                    "--portfolio-configuration-uid",
-                    configuration_uid,
-                ]
-            )
+            exit_code = main(["portfolio", "move-series", "--rollback", "--execute"])
 
         self.assertEqual(exit_code, 0)
-        move_series.assert_called_once_with(
-            signal_configuration_uids=None,
-            portfolio_configuration_uids=[configuration_uid],
-            dry_run=False,
-            rollback=True,
-            emit=print,
-        )
-        self.assertFalse(build_parser().parse_args(["portfolio", "move-series"]).rollback)
+        move_series.assert_called_once_with(dry_run=False, rollback=True, emit=print)
+        dry_run = build_parser().parse_args(["portfolio", "move-series"])
+        self.assertFalse(dry_run.rollback or dry_run.execute)
+        # A one-off over every configuration: there is no per-configuration selection.
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            build_parser().parse_args(
+                ["portfolio", "move-series", "--portfolio-configuration-uid", str(uuid.uuid4())]
+            )
 
     def test_migrations_revision_local_selects_the_local_api_before_autogenerating(
         self,
