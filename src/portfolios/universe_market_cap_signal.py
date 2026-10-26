@@ -9,8 +9,8 @@ from typing import Any, Literal
 
 import pandas as pd
 from msm_portfolios.configuration import PortfolioConfigBaseModel
-from msm_portfolios.data_nodes import SignalWeights
-from msm_portfolios.data_nodes.constants import ASSET_IDENTIFIER, SIGNAL_UID
+from msm_portfolios.time_index import SignalWeights
+from msm_portfolios.time_index.constants import ASSET_IDENTIFIER, SIGNAL_UID
 from pydantic import Field, field_validator
 
 from metatables import TimeIndexTableRef, TimeIndexTableUpdater

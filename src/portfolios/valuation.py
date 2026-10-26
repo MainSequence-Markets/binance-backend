@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
-from msm_portfolios.data_nodes import ASSET_IDENTIFIER, PortfoliosDataNode
+from msm_portfolios.time_index import ASSET_IDENTIFIER, PortfoliosUpdater
 
 
 @dataclass(frozen=True)
@@ -175,8 +175,8 @@ class PortfolioValuationResolver:
         return flat.set_index(index_names).sort_index()
 
 
-class ValuationMappedPortfoliosDataNode(PortfoliosDataNode):
-    """PortfoliosDataNode with held-asset to price-asset valuation routing."""
+class ValuationMappedPortfoliosDataNode(PortfoliosUpdater):
+    """PortfoliosUpdater with held-asset to price-asset valuation routing."""
 
     def set_valuation_resolver(
         self,

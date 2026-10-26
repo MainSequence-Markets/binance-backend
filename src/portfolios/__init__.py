@@ -1,7 +1,7 @@
 """Market-cap portfolios from Binance asset categories (ADR 0008).
 
 This package is a thin orchestration + adapter layer over the ms-markets portfolio engine
-(``msm_portfolios``): it points the built-in ``MarketCap`` signal + ``PortfoliosDataNode`` at our
+(``msm_portfolios``): it points the built-in ``MarketCap`` signal + ``PortfoliosUpdater`` at our
 existing market-cap ``AssetCategory`` (universe) and our Binance bar DataNodes (prices), and publishes a
 return-anchored market-cap series the signal consumes. See ``docs/adr/0008-*.md``.
 """

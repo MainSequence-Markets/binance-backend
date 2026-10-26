@@ -21,8 +21,8 @@ import datetime as dt
 from collections.abc import Mapping, Sequence
 
 import pandas as pd
-from msm.data_nodes import AssetIndexedDataNode, AssetIndexedDataNodeConfiguration
 from msm.settings import ASSET_IDENTIFIER_DIMENSION
+from msm.time_index import AssetIndexedUpdater, AssetIndexedUpdaterConfiguration
 
 from metatables import TimeIndexTableRef, TimeIndexTableUpdater
 
@@ -120,7 +120,7 @@ def _date_range_operand(last_update: dt.datetime | None) -> str:
 BinanceMarketCapStorage = BaseCurrencyMarketCapStorage
 
 
-class BinanceMarketCap(AssetIndexedDataNode):
+class BinanceMarketCap(AssetIndexedUpdater):
     """DataNode that publishes ``market_cap = close * S_last`` (+ ``price``, ``volume``) per asset.
 
     Parameters
@@ -163,7 +163,7 @@ class BinanceMarketCap(AssetIndexedDataNode):
         ]
         self._asset_identifiers = self._derive_market_cap_asset_identifiers(source_asset_items)
         super().__init__(
-            config=AssetIndexedDataNodeConfiguration(asset_list=self._asset_identifiers),
+            config=AssetIndexedUpdaterConfiguration(asset_list=self._asset_identifiers),
             output_table=BinanceMarketCapStorage,
             hash_namespace=namespace,
         )

@@ -1,12 +1,12 @@
 """Build a market-cap-weighted portfolio from a Binance market-cap AssetCategory (ADR 0008 §4).
 
 Orchestration only — the weights (ms-markets ``MarketCap`` signal), execution (``ImmediateSignal``) and
-NAV (``PortfoliosDataNode``) are reused unchanged from ``msm_portfolios``. This module:
+NAV (``PortfoliosUpdater``) are reused unchanged from ``msm_portfolios``. This module:
 
 1. resolves the universe (the category's member assets) and the per-asset supply anchor,
 2. publishes the return-anchored market-cap series (``BinanceMarketCap``),
-3. configures + runs the ``MarketCap`` signal + ``PortfoliosDataNode``,
-4. pre-registers the portfolio identity via ``Portfolio.upsert``; ``PortfoliosDataNode.run``
+3. configures + runs the ``MarketCap`` signal + ``PortfoliosUpdater``,
+4. pre-registers the portfolio identity via ``Portfolio.upsert``; ``PortfoliosUpdater.run``
    links the produced DataNode uids through the current ms-markets registration contract.
 
 Heavy ms-markets imports are deferred into ``build_market_cap_portfolio`` so this module imports
@@ -355,7 +355,7 @@ def _build_source_bars_node(
 
 
 class _ProjectPortfolioResolver:
-    """Minimal portfolio resolver for ``PortfoliosDataNode.set_portfolio_configuration``.
+    """Minimal portfolio resolver for ``PortfoliosUpdater.set_portfolio_configuration``.
 
     The engine asks the resolver to map a configuration hash to a ``Portfolio`` row.
     Published indexes are optional references on the portfolio; they are not portfolio
@@ -414,7 +414,7 @@ def build_market_cap_portfolio(
         PortfolioMarketsConfig,
         ValuationAlignmentPolicy,
     )
-    from msm_portfolios.contrib.prices.data_nodes import (
+    from msm_portfolios.contrib.prices.updaters import (
         InterpolatedPrices,
         InterpolatedPricesConfig,
     )

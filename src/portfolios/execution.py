@@ -203,11 +203,11 @@ def _latest_positive_assets(matrix: Any) -> tuple[str, ...]:
 def coordinated_execution_simulation_available() -> bool:
     """Return whether ms-markets exposes its coordinated accounting engine."""
 
-    from msm_portfolios.data_nodes import PortfolioEngine
     from msm_portfolios.rebalance_strategy import (
         InstrumentExecutionSpec,
         TargetWeightExecutionModel,
     )
+    from msm_portfolios.time_index import PortfolioEngine
 
     return all(
         (
@@ -581,8 +581,8 @@ class QuoteMappedPortfoliosDataNode(ValuationMappedPortfoliosDataNode):
     """Value base-currency holdings from pair prices without republishing those prices."""
 
     def _calculate_portfolio_workflow_values(self) -> pd.DataFrame:
-        from msm_portfolios.data_nodes import ASSET_IDENTIFIER
-        from msm_portfolios.data_nodes.portfolios.temporal import (
+        from msm_portfolios.time_index import ASSET_IDENTIFIER
+        from msm_portfolios.time_index.portfolios.temporal import (
             align_asset_observations,
             fetch_asset_observations,
             utc_index,
@@ -677,19 +677,19 @@ def build_position_aware_portfolio_graph(
         PortfolioMarketsConfig,
         ValuationAlignmentPolicy,
     )
-    from msm_portfolios.contrib.prices.data_nodes import (
+    from msm_portfolios.contrib.prices.updaters import (
         InterpolatedPrices,
         InterpolatedPricesConfig,
-    )
-    from msm_portfolios.data_nodes import (
-        PortfolioCalendarEvents,
-        PortfolioCalendarEventsConfiguration,
-        PortfolioEngine,
     )
     from msm_portfolios.rebalance_strategy import (
         CalendarEventSignal,
         ProportionalExecutionCostModel,
         TargetWeightExecutionModel,
+    )
+    from msm_portfolios.time_index import (
+        PortfolioCalendarEvents,
+        PortfolioCalendarEventsConfiguration,
+        PortfolioEngine,
     )
 
     from metatables import TimeIndexTableRef
@@ -897,15 +897,15 @@ def build_portfolio_graph(
         PortfolioMarketsConfig,
         ValuationAlignmentPolicy,
     )
-    from msm_portfolios.contrib.prices.data_nodes import (
+    from msm_portfolios.contrib.prices.updaters import (
         InterpolatedPrices,
         InterpolatedPricesConfig,
     )
-    from msm_portfolios.data_nodes import (
+    from msm_portfolios.rebalance_strategy import CalendarEventSignal
+    from msm_portfolios.time_index import (
         PortfolioCalendarEvents,
         PortfolioCalendarEventsConfiguration,
     )
-    from msm_portfolios.rebalance_strategy import CalendarEventSignal
 
     from metatables import TimeIndexTableRef
     from src.portfolios.calendar import ensure_crypto_24_7_calendar

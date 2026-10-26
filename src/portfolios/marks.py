@@ -10,9 +10,9 @@ from typing import Annotated, Any, ClassVar
 
 import pandas as pd
 from msm.base import MarketsBase
-from msm.data_nodes.assets import AssetIndexedDataNodeConfiguration, AssetTimestampedDataNode
 from msm.models import AssetTable
 from msm.settings import ASSET_IDENTIFIER_DIMENSION
+from msm.time_index.assets import AssetIndexedUpdaterConfiguration, AssetTimestampedUpdater
 from pydantic import ConfigDict, Field, WithJsonSchema, field_validator
 from sqlalchemy import DateTime, Float, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
@@ -93,7 +93,7 @@ class BinancePortfolioMarkStorage(
 PortfolioPriceDependency = TimeIndexTableUpdater | TimeIndexTableRef
 
 
-class BinancePortfolioMarkConfig(AssetIndexedDataNodeConfiguration):
+class BinancePortfolioMarkConfig(AssetIndexedUpdaterConfiguration):
     """Hash-bearing source, scope, quote, and value-column identity."""
 
     model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
@@ -139,7 +139,7 @@ def portfolio_mark_source_revision(
     ).hexdigest()
 
 
-class BinancePortfolioMarks(AssetTimestampedDataNode):
+class BinancePortfolioMarks(AssetTimestampedUpdater):
     """Normalize interpolated prices into the strict accounting mark contract."""
 
     def __init__(

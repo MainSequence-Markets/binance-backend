@@ -909,7 +909,7 @@ def delete_signal_configuration(configuration_uid: uuid.UUID | str) -> dict[str,
 
 
 def ensure_signal_metadata(configuration: BinanceMarketCapSignalConfiguration) -> str:
-    from msm_portfolios.data_nodes.metadata import emit_signal_metadata
+    from msm_portfolios.time_index.metadata import emit_signal_metadata
 
     from src.portfolios.universe_market_cap_signal import build_universe_market_cap_signal
 

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
-from msm_portfolios.data_nodes import ASSET_IDENTIFIER, SIGNAL_UID, SignalWeights
+from msm_portfolios.time_index import ASSET_IDENTIFIER, SIGNAL_UID, SignalWeights
 
 
 @dataclass(frozen=True, slots=True)
