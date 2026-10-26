@@ -109,43 +109,60 @@ def test_api_holdings_read_sets_and_snapshots_through_markets(monkeypatch) -> No
 
     def set_filter(cls, **kwargs):
         set_filters.append(kwargs)
+        rows = list(sets)
         if "uid" in kwargs:
-            return [item for item in sets if item.uid == kwargs["uid"]]
-        return list(sets)
+            rows = [item for item in rows if item.uid == kwargs["uid"]]
+        if "time_index__lte" in kwargs:
+            rows = [item for item in rows if item.time_index <= kwargs["time_index__lte"]]
+        return rows
 
-    def snapshot_get(cls, **kwargs):
+    def snapshots_get_many(cls, **kwargs):
         snapshot_reads.append(kwargs)
-        holdings_set = next(item for item in sets if item.time_index == kwargs["holdings_date"])
-        return {
-            "holdings_set_uid": holdings_set.uid,
-            "holdings": [
-                {
-                    "time_index": kwargs["holdings_date"].isoformat(),
-                    "asset_identifier": "USDT__BINANCE",
-                    "quantity": "10",
-                    "direction": 1,
-                    "extra_details": {"binance_asset": "USDT"},
-                }
-            ],
-        }
+        by_time = {item.time_index: item for item in sets}
+        return [
+            {
+                "holdings_set_uid": by_time[when].uid,
+                "holdings": [
+                    {
+                        "time_index": when.isoformat(),
+                        "asset_identifier": "USDT__BINANCE",
+                        "quantity": "10",
+                        "direction": 1,
+                        "extra_details": {"binance_asset": "USDT"},
+                    }
+                ],
+            }
+            for when in kwargs["holdings_dates"]
+        ]
 
     monkeypatch.setattr(AccountHoldingsSet, "filter", classmethod(set_filter))
-    monkeypatch.setattr(AccountHoldingsSnapshots, "get", classmethod(snapshot_get))
+    monkeypatch.setattr(AccountHoldingsSnapshots, "get_many", classmethod(snapshots_get_many))
 
-    latest = holdings.list_holdings(ACCOUNT, limit=10, offset=0, latest_only=True)
+    every = holdings.list_holdings(ACCOUNT, limit=10, offset=0)
+    latest = holdings.list_holdings(
+        ACCOUNT, limit=10, offset=0, as_of=WHEN - dt.timedelta(hours=1), latest_only=True
+    )
     snapshot = holdings.get_holdings_snapshot(ACCOUNT, "s1")
 
-    assert [item["holdings_set_uid"] for item in latest.model_dump()["items"]] == ["s2"]
+    assert [item["holdings_set_uid"] for item in every.model_dump()["items"]] == ["s2", "s1"]
+    assert [item["holdings_set_uid"] for item in latest.model_dump()["items"]] == ["s1"]
     assert set_filters[0] == {
         "account_uid": ACCOUNT,
         "order_by": "-time_index",
         "limit": holdings.MAX_HOLDINGS_SETS,
     }
+    assert set_filters[1]["time_index__lte"] == WHEN - dt.timedelta(hours=1)
     assert snapshot["holdings_set_uid"] == "s1"
     assert snapshot["positions"][0]["quantity"] == 10.0
+    # One snapshot call per listing, never one per holdings set.
     assert snapshot_reads == [
-        {"account_uid": ACCOUNT, "holdings_date": WHEN},
-        {"account_uid": ACCOUNT, "holdings_date": WHEN - dt.timedelta(days=1)},
+        {
+            "account_uid": ACCOUNT,
+            "holdings_dates": [WHEN, WHEN - dt.timedelta(days=1)],
+            "limit": 2,
+        },
+        {"account_uid": ACCOUNT, "holdings_dates": [WHEN - dt.timedelta(days=1)], "limit": 1},
+        {"account_uid": ACCOUNT, "holdings_dates": [WHEN - dt.timedelta(days=1)], "limit": 1},
     ]
 
 

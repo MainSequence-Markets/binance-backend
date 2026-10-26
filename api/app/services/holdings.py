@@ -1,10 +1,11 @@
 """Account holdings, read through the Markets API (ms-markets ADR 0047).
 
 Holdings live in Markets' ``AccountHoldingsStorage`` table, which this connector publishes into
-and never reads directly. The holdings sets of an account are paged with
-``AccountHoldingsSet.filter``; the rows of one set come from ``AccountHoldingsSnapshots.get``, one
-Markets call per set. A listing reads at most ``MAX_HOLDINGS_ROWS`` rows, newest sets first, the
-bound the previous direct read had.
+and never reads directly. The holdings sets of an account are read with
+``AccountHoldingsSet.filter`` (bounded by ``as_of`` with ``time_index__lte``); their rows come
+from ``AccountHoldingsSnapshots.get_many``, one call per batch of ``SNAPSHOT_BATCH`` sets. A
+listing reads at most ``MAX_HOLDINGS_ROWS`` rows, newest sets first, the bound the previous direct
+read had.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from .common import collection_response, json_safe
 
 MAX_HOLDINGS_ROWS = 500
 MAX_HOLDINGS_SETS = 500
+SNAPSHOT_BATCH = 50
 
 
 def _utc(value: Any) -> dt.datetime:
@@ -62,37 +64,52 @@ def _holdings_row(
     }
 
 
-def _set_rows(account_uid: str, holdings_set: Any) -> list[dict[str, Any]]:
-    """The rows of one holdings set (one Markets call)."""
+def _snapshot_rows(snapshot: dict[str, Any], *, account_uid: str) -> list[dict[str, Any]]:
+    holdings_set_uid = str(snapshot.get("holdings_set_uid"))
+    return [
+        json_safe(_holdings_row(row, account_uid=account_uid, holdings_set_uid=holdings_set_uid))
+        for row in snapshot.get("holdings") or []
+    ]
+
+
+def _sets_rows(account_uid: str, holdings_sets: list[Any]) -> list[dict[str, Any]]:
+    """The rows of several holdings sets, in their order: one Markets call."""
 
     from msm.api.accounts import AccountHoldingsSnapshots
 
-    snapshot = AccountHoldingsSnapshots.get(
-        account_uid=account_uid, holdings_date=holdings_set.time_index
-    )
-    if not snapshot or str(snapshot.get("holdings_set_uid")) != str(holdings_set.uid):
+    if not holdings_sets:
         return []
-    return [
-        json_safe(
-            _holdings_row(row, account_uid=account_uid, holdings_set_uid=str(holdings_set.uid))
-        )
-        for row in snapshot.get("holdings") or []
-    ]
+    snapshots = AccountHoldingsSnapshots.get_many(
+        account_uid=account_uid,
+        holdings_dates=[holdings_set.time_index for holdings_set in holdings_sets],
+        limit=len(holdings_sets),
+    )
+    wanted = {str(holdings_set.uid) for holdings_set in holdings_sets}
+    by_set = {
+        str(snapshot.get("holdings_set_uid")): snapshot
+        for snapshot in snapshots or []
+        if str(snapshot.get("holdings_set_uid")) in wanted
+    }
+    rows: list[dict[str, Any]] = []
+    for holdings_set in holdings_sets:
+        snapshot = by_set.get(str(holdings_set.uid))
+        if snapshot is not None:
+            rows.extend(_snapshot_rows(snapshot, account_uid=account_uid))
+    return rows
 
 
 def _account_rows(
     account_uid: str, *, as_of: dt.datetime | None = None, latest_only: bool = False
 ) -> list[dict[str, Any]]:
-    sets = _holdings_sets(account_uid)
-    if as_of is not None:
-        sets = [item for item in sets if _utc(item.time_index) <= as_of]
+    filters = {} if as_of is None else {"time_index__lte": as_of}
+    sets = _holdings_sets(account_uid, **filters)
     if latest_only:
         sets = sets[:1]
     rows: list[dict[str, Any]] = []
-    for holdings_set in sets:
+    for start in range(0, len(sets), SNAPSHOT_BATCH):
         if len(rows) >= MAX_HOLDINGS_ROWS:
             break
-        rows.extend(_set_rows(account_uid, holdings_set))
+        rows.extend(_sets_rows(account_uid, sets[start : start + SNAPSHOT_BATCH]))
     return rows[:MAX_HOLDINGS_ROWS]
 
 
@@ -128,7 +145,7 @@ def get_holdings_snapshot(account_uid: str, holdings_set_uid: str) -> dict[str, 
     sets = _holdings_sets(account_uid, uid=holdings_set_uid)
     if not sets:
         return None
-    rows = _set_rows(account_uid, sets[0])
+    rows = _sets_rows(account_uid, sets[:1])
     if not rows:
         return None
     return {
