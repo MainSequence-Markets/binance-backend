@@ -488,7 +488,7 @@ def build_universe_market_cap_signal(
 
     The output table does not enter the signal's update hash (ms-markets ADR 0047).
     """
-    from .series_storage import provider_signal_weights_storage
+    from .series_instances import provider_signal_weights_storage
 
     placement = {"output_table": provider_signal_weights_storage()}
     if getattr(configuration, "derived_universe_uid", None) is not None:

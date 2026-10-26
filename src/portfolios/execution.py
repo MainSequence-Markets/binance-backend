@@ -22,7 +22,7 @@ from src.portfolios.exposure import (
     resolve_usdm_perpetual_exposure_mappings,
 )
 from src.portfolios.exposure_signal import build_portfolio_exposure_signal
-from src.portfolios.series_storage import (
+from src.portfolios.series_instances import (
     interpolated_prices_storage_arguments,
     portfolio_series_tables,
 )
@@ -1108,7 +1108,7 @@ def register_portfolio_series_catalog(
 
     from msm.api.remote import MarketsApiError
 
-    from src.portfolios.series_storage import register_portfolio_series
+    from src.portfolios.series_instances import register_portfolio_series
 
     try:
         return register_portfolio_series(

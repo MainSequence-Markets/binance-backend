@@ -27,7 +27,7 @@ def _metatable_provider_model_sources() -> list[type[MarketsBase]]:
     from src.market_data import project_market_data_configuration_models
     from src.portfolios.configurations import project_portfolio_configuration_models
     from src.portfolios.marks import BinancePortfolioMarkStorage
-    from src.portfolios.series_storage import provider_series_models
+    from src.portfolios.series_instances import provider_series_models
     from src.universes.derived_registry import (
         DerivedUniverseMappingTable,
         DerivedUniverseTable,

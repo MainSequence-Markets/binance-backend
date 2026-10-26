@@ -37,7 +37,7 @@ def configured_binance_interpolated_prices_storage(
         configured_interpolated_prices_storage,
     )
 
-    from .series_storage import interpolated_prices_storage_arguments
+    from .series_instances import interpolated_prices_storage_arguments
 
     arguments = interpolated_prices_storage_arguments()
     return configured_interpolated_prices_storage(

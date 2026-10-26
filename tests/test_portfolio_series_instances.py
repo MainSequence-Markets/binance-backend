@@ -64,7 +64,7 @@ def unbound_output_tables(monkeypatch):
 def test_instances_live_in_the_connector_namespace_and_its_migration_provider() -> None:
     from src.migrations.registry import metatable_provider_models
     from src.migrations.scopes import resolve_scope
-    from src.portfolios.series_storage import provider_series_models
+    from src.portfolios.series_instances import provider_series_models
 
     instances = provider_series_models()
     assert {
@@ -76,7 +76,7 @@ def test_instances_live_in_the_connector_namespace_and_its_migration_provider() 
 
 
 def test_revision_0019_creates_every_instance_and_nothing_else() -> None:
-    from src.portfolios.series_storage import provider_series_models
+    from src.portfolios.series_instances import provider_series_models
 
     revision = importlib.import_module(
         "src.migrations.versions.binance_connectors.0019_adr_0047_portfolio_series_instances"
@@ -123,7 +123,7 @@ def test_every_signal_writes_the_instance_with_the_core_identity(unbound_output_
     from msm_portfolios.time_index.signals.storage import SignalWeightsStorage
 
     from src.portfolios.exposure_signal import build_portfolio_exposure_signal
-    from src.portfolios.series_storage import provider_signal_weights_storage
+    from src.portfolios.series_instances import provider_signal_weights_storage
     from src.portfolios.universe_market_cap_signal import (
         BinanceUniverseMarketCapSignal,
         build_universe_market_cap_signal,
@@ -150,7 +150,7 @@ def test_every_signal_writes_the_instance_with_the_core_identity(unbound_output_
 
 
 def test_portfolio_tables_are_the_connector_instances() -> None:
-    from src.portfolios.series_storage import portfolio_series_tables
+    from src.portfolios.series_instances import portfolio_series_tables
 
     tables = portfolio_series_tables()
     assert {
@@ -208,16 +208,16 @@ def test_configurations_record_no_series_placement() -> None:
         configurations.BinanceMarketCapPortfolioConfiguration,
     ):
         assert not any("storage" in name for name in row_type.model_fields)
-    assert not hasattr(configurations, "set_series_storage")
+    assert not [name for name in dir(configurations) if name.startswith("set_series")]
 
 
 def test_a_refused_catalog_registration_is_reported_not_raised(monkeypatch) -> None:
-    from src.portfolios import execution, series_storage
+    from src.portfolios import execution, series_instances
 
     def refuse(*args, **kwargs):
         raise LookupError("PortfoliosTS instance 'x' is not a visible TimeIndexMetaTable")
 
-    monkeypatch.setattr(series_storage, "register_portfolio_series", refuse)
+    monkeypatch.setattr(series_instances, "register_portfolio_series", refuse)
     resolved = SimpleNamespace(
         configuration=_portfolio_configuration(),
         signal_configuration=_signal_configuration(),
@@ -232,11 +232,11 @@ def test_a_refused_catalog_registration_is_reported_not_raised(monkeypatch) -> N
     assert execution._summarize_catalog_state(state) == {"error": state["error"]}
 
 
-def _fake_registered_tables(monkeypatch, series_storage) -> None:
+def _fake_registered_tables(monkeypatch, series_instances) -> None:
     """Every storage's registered uid is its physical table name."""
 
     monkeypatch.setattr(
-        series_storage,
+        series_instances,
         "registered_time_index_meta_table",
         lambda storage: SimpleNamespace(uid=storage.__table__.name),
     )
@@ -254,9 +254,9 @@ def test_catalog_registration_names_the_instances_and_binds_the_signal(
 ) -> None:
     from msm_portfolios.api.datasets import PortfolioDatasets
 
-    from src.portfolios import series_storage
+    from src.portfolios import series_instances
 
-    _fake_registered_tables(monkeypatch, series_storage)
+    _fake_registered_tables(monkeypatch, series_instances)
     calls: list[tuple[str, Any]] = []
     monkeypatch.setattr(
         PortfolioDatasets,
@@ -275,7 +275,7 @@ def test_catalog_registration_names_the_instances_and_binds_the_signal(
         ),
     )
 
-    state = series_storage.register_portfolio_series(
+    state = series_instances.register_portfolio_series(
         portfolio_uid=uuid.UUID(int=11), exposure_type=exposure_type, signal_uid="portfolio-signal"
     )
 
@@ -305,9 +305,9 @@ def test_a_signal_run_binds_its_signal_and_reports_a_refusal(monkeypatch) -> Non
     from msm_portfolios.api.datasets import PortfolioDatasets
     from msm_portfolios.services.portfolio_datasets import SignalDatasetRegistration
 
-    from src.portfolios import series_storage, signal_execution
+    from src.portfolios import series_instances, signal_execution
 
-    _fake_registered_tables(monkeypatch, series_storage)
+    _fake_registered_tables(monkeypatch, series_instances)
     monkeypatch.setattr(
         PortfolioDatasets,
         "register_signal",
@@ -362,7 +362,7 @@ def _shared_moves(
     from msm_portfolios.api.market_metadata import SignalMetadata
     from msm_portfolios.services import series_moves
 
-    from src.portfolios import series_storage
+    from src.portfolios import series_instances
 
     calls: list[tuple[str, Any]] = []
 
@@ -386,7 +386,7 @@ def _shared_moves(
 
     monkeypatch.setattr(series_moves, "copy_time_index_rows", copy)
     monkeypatch.setattr(series_moves, "registered_time_index_meta_table", table)
-    monkeypatch.setattr(series_storage, "registered_time_index_meta_table", table)
+    monkeypatch.setattr(series_instances, "registered_time_index_meta_table", table)
     monkeypatch.setattr(
         Portfolio,
         "get_by_uid",

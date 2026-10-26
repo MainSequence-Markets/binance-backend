@@ -428,7 +428,7 @@ def build_market_cap_portfolio(
         assert_interpolated_prices_storage_registered,
         source_cadence_from_meta_table,
     )
-    from .series_storage import (
+    from .series_instances import (
         interpolated_prices_storage_arguments,
         portfolio_series_tables,
         provider_signal_weights_storage,

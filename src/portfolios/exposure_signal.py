@@ -132,7 +132,7 @@ class BinancePortfolioExposureSignal(SignalWeights):
         source = getattr(self, "_source_signal", None)
         if source is None:
             # The source currency signal lives in this connector's signal instance too.
-            from .series_storage import (
+            from .series_instances import (
                 provider_signal_weights_storage,
                 registered_time_index_meta_table,
             )
@@ -242,7 +242,7 @@ def build_portfolio_exposure_signal(
 
     Its ``signal_uid`` does not depend on the table (ms-markets ADR 0047).
     """
-    from .series_storage import provider_signal_weights_storage
+    from .series_instances import provider_signal_weights_storage
 
     signal = BinancePortfolioExposureSignal.from_signal_configuration(
         BinancePortfolioExposureSignalConfig(

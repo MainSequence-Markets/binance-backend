@@ -433,7 +433,7 @@ def portfolio_accounting_results(
     if configuration.initial_nav is None:
         raise RuntimeError("USD-M portfolio configuration is missing its initial NAV.")
     identifier = portfolio_unique_identifier(configuration.uid)
-    from src.portfolios.series_storage import (
+    from src.portfolios.series_instances import (
         portfolio_series_tables,
         registered_time_index_meta_table,
     )

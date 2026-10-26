@@ -77,7 +77,7 @@ def test_api_rejects_job_settings_and_never_accepts_environment() -> None:
 
 def _bind_signal_storage(monkeypatch) -> None:
     from metatables import TimeIndexMetaTable
-    from src.portfolios.series_storage import provider_signal_weights_storage
+    from src.portfolios.series_instances import provider_signal_weights_storage
 
     # Signals write this connector's signal weights instance.
     SignalWeightsStorage = provider_signal_weights_storage()

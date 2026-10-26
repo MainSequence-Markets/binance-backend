@@ -44,7 +44,7 @@ def register_signal_series_catalog(signal_uid: str) -> dict[str, Any]:
 
     from msm.api.remote import MarketsApiError
 
-    from src.portfolios.series_storage import bind_signal_series
+    from src.portfolios.series_instances import bind_signal_series
 
     try:
         registration = bind_signal_series(signal_uid)

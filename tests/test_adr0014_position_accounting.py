@@ -185,7 +185,7 @@ def test_variation_margin_and_funding_are_each_recognized_once(monkeypatch) -> N
 
     from metatables import TimeIndexTableRef
     from src.portfolios import execution as execution_module
-    from src.portfolios.series_storage import provider_portfolio_event_ledger_storage
+    from src.portfolios.series_instances import provider_portfolio_event_ledger_storage
 
     configuration = SimpleNamespace(
         uid="configuration-uid",

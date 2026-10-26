@@ -51,7 +51,7 @@ class SignalObservationBounds:
 def _signal_reader() -> SignalWeights:
     from src.assets.msm_runtime import create_portfolio_markets_runtime
 
-    from .series_storage import provider_signal_weights_storage
+    from .series_instances import provider_signal_weights_storage
 
     create_portfolio_markets_runtime()
     return SignalWeights(output_table=provider_signal_weights_storage())

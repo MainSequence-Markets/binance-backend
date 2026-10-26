@@ -150,7 +150,7 @@ def signal_series_move(configuration: Any) -> Any:
 
     from msm_portfolios.services.series_moves import SignalSeriesMove
 
-    from .series_storage import provider_signal_weights_storage
+    from .series_instances import provider_signal_weights_storage
     from .universe_market_cap_signal import build_universe_market_cap_signal
 
     return SignalSeriesMove(
@@ -172,7 +172,7 @@ def portfolio_series_move(configuration: Any, signal_configuration: Any) -> Any:
     from msm_portfolios.services.series_moves import PortfolioSeriesMove, PortfolioSeriesTables
 
     from .execution import portfolio_unique_identifier
-    from .series_storage import portfolio_series_tables
+    from .series_instances import portfolio_series_tables
 
     tables = portfolio_series_tables()
     signal_uids: list[str] = []
