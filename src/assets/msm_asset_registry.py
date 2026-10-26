@@ -291,9 +291,7 @@ def ensure_msm_currency_spot_assets(
     deduped_definitions = _dedupe_currency_spot_definitions(definitions)
     existing_assets = dict(existing_assets_by_unique_identifier or {})
     CurrencySpot = _load_msm_currency_spot_api()
-    created_assets: dict[str, Any] = {}
-    # One Markets API call per missing pair: ms-markets offers CurrencySpot.upsert remotely but no
-    # CurrencySpot.upsert_many yet.
+    payloads: list[dict[str, Any]] = []
     for definition in deduped_definitions:
         if definition.unique_identifier in existing_assets:
             continue
@@ -310,12 +308,19 @@ def ensure_msm_currency_spot_assets(
                 f"{definition.unique_identifier!r}; missing referenced currency "
                 f"{exc.args[0]!r}."
             ) from exc
-        asset = CurrencySpot.upsert(
-            unique_identifier=definition.unique_identifier,
-            base_currency_uid=base_currency.uid,
-            quote_currency_uid=quote_currency.uid,
+        payloads.append(
+            {
+                "unique_identifier": definition.unique_identifier,
+                "base_currency_uid": base_currency.uid,
+                "quote_currency_uid": quote_currency.uid,
+            }
         )
-        created_assets[asset.unique_identifier] = asset
+    # Every missing pair in one Markets API call: the assets and their details are one statement
+    # each.
+    created_assets: dict[str, Any] = {
+        str(asset.unique_identifier): asset
+        for asset in (CurrencySpot.upsert_many(payloads) if payloads else [])
+    }
 
     assets = {
         definition.unique_identifier: asset
@@ -384,14 +389,17 @@ def ensure_msm_future_assets(
     deduped_definitions = _dedupe_future_definitions(definitions)
     existing_assets = dict(existing_assets_by_unique_identifier or {})
     Future = _load_msm_future_api()
-    created_assets: dict[str, Any] = {}
-    # One Markets API call per missing future: ms-markets offers Future.upsert remotely but no
-    # Future.upsert_many yet.
-    for definition in deduped_definitions:
-        if definition.unique_identifier in existing_assets:
-            continue
-        future = Future.upsert(definition.payload)
-        created_assets[future.unique_identifier] = future
+    payloads = [
+        definition.payload
+        for definition in deduped_definitions
+        if definition.unique_identifier not in existing_assets
+    ]
+    # Every missing future in one Markets API call: the assets and their contract details are one
+    # statement each.
+    created_assets: dict[str, Any] = {
+        str(future.unique_identifier): future
+        for future in (Future.upsert_many(payloads) if payloads else [])
+    }
 
     assets = {
         definition.unique_identifier: asset

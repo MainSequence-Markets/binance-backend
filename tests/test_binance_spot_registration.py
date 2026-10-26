@@ -296,26 +296,12 @@ class BinanceSpotRegistrationTests(unittest.TestCase):
                 rows.append(row)
             return rows
 
-        def fake_currency_spot_upsert(
-            *,
-            unique_identifier: str,
-            base_currency_uid: uuid.UUID,
-            quote_currency_uid: uuid.UUID,
-        ) -> SimpleNamespace:
-            pair_calls.append(
-                {
-                    "unique_identifier": unique_identifier,
-                    "base_currency_uid": base_currency_uid,
-                    "quote_currency_uid": quote_currency_uid,
-                }
-            )
-            return SimpleNamespace(
-                unique_identifier=unique_identifier,
-                uid=uuid.uuid4(),
-                asset_type="currency_spot",
-                base_currency_uid=base_currency_uid,
-                quote_currency_uid=quote_currency_uid,
-            )
+        def fake_currency_spot_upsert_many(payloads: list[dict[str, object]]) -> list[SimpleNamespace]:
+            pair_calls.extend(payloads)
+            return [
+                SimpleNamespace(**payload, uid=uuid.uuid4(), asset_type="currency_spot")
+                for payload in payloads
+            ]
 
         snapshots_mock = Mock()
         with (
@@ -335,7 +321,7 @@ class BinanceSpotRegistrationTests(unittest.TestCase):
             ),
             patch(
                 "src.assets.msm_asset_registry._load_msm_currency_spot_api",
-                return_value=SimpleNamespace(upsert=fake_currency_spot_upsert),
+                return_value=SimpleNamespace(upsert_many=fake_currency_spot_upsert_many),
             ),
             patch("msm.api.assets.AssetType.upsert_many") as asset_type_upsert_mock,
             patch("msm.api.assets.Asset.upsert_many", side_effect=fake_asset_upsert_many),

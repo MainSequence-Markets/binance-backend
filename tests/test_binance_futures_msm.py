@@ -200,7 +200,7 @@ class BinanceFuturesMsmTests(unittest.TestCase):
         asset_api = SimpleNamespace(upsert_many=Mock(return_value=[currency]))
         index_api = SimpleNamespace(upsert_many=Mock(return_value=[index]))
         index_type_api = SimpleNamespace(upsert=Mock())
-        future_api = SimpleNamespace(upsert=Mock(return_value=future))
+        future_api = SimpleNamespace(upsert_many=Mock(return_value=[future]))
         resolution = BinanceFuturesRegistrationResolution(
             missing_currency_unique_identifiers=["USDT__BINANCE"],
             missing_indexes=[build_binance_underlying_index_definition(contract)],
@@ -277,8 +277,8 @@ class BinanceFuturesMsmTests(unittest.TestCase):
                 }
             ]
         )
-        future_api.upsert.assert_called_once()
-        future_payload = future_api.upsert.call_args.args[0]
+        future_api.upsert_many.assert_called_once()
+        (future_payload,) = future_api.upsert_many.call_args.args[0]
         self.assertEqual(future_payload["unique_identifier"], "BTC/USDT__BINANCE_FUTURES")
         self.assertEqual(future_payload["underlying_index_uid"], index_uid)
         self.assertEqual(results["futures"], {"BTC/USDT__BINANCE_FUTURES": future})
