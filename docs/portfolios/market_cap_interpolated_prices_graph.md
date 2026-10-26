@@ -11,7 +11,7 @@ same object feeds both branches:
 BinanceTradeTimeBarsNode ──> InterpolatedPrices ───────────────┐
                          └─> BinanceMarketCap ─> MarketCap ────┤
                                                               v
-                                                     PortfoliosDataNode
+                                                     PortfoliosUpdater
 ```
 
 `InterpolatedPricesConfig` receives `source_price_instance=<bars node>`, `ffill`, the portfolio

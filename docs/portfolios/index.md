@@ -13,8 +13,8 @@ The existing category-based full account example and legacy portfolio commands r
 4. Publish the return-anchored market-cap series keyed by base currency assets such as
    `BTC__BINANCE`.
 5. Build persistent interpolated prices for the source tradable assets.
-6. Run the ms-markets `MarketCap` signal and `PortfoliosDataNode`; the portfolio DataNode links the
-   signal, weights, and portfolio storage UIDs onto the registered portfolio row.
+6. Run the ms-markets `MarketCap` signal and `PortfoliosUpdater`; the portfolio updater links the
+   signal, weights, and portfolio table updates onto the registered portfolio row.
 
 The portfolio holds spot base assets such as `BTC__BINANCE` and futures contract assets such as
 `BTC/USDT__BINANCE_FUTURES`. The source price branch may read quoted tradable assets such as
