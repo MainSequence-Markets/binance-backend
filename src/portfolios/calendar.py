@@ -71,9 +71,13 @@ def _calendar_row_classes() -> tuple[Any, Any, Any]:
 
 
 def _date_filters(calendar_uid: str, dates: Iterable[dt.date]) -> dict[str, Any]:
+    """The calendar's rows inside the window the dates span (range bounds, not a date list)."""
+
+    ordered = sorted(dates)
     return {
         "calendar_uid": calendar_uid,
-        "local_date__in": sorted(dates),
+        "local_date__gte": ordered[0],
+        "local_date__lte": ordered[-1],
     }
 
 
@@ -88,8 +92,14 @@ def _session_filters(calendar_uid: str, dates: Iterable[dt.date]) -> dict[str, A
 def _calendar_coverage_counts(
     *, calendar_uid: str, expected_dates: set[dt.date]
 ) -> tuple[int, int]:
-    """How many expected dates already have a date row and a primary session (two counts)."""
+    """How many dates of the window already have a date row and a primary session (two counts).
 
+    ``expected_dates`` is a contiguous window, so counting inside its bounds counts exactly the
+    expected dates.
+    """
+
+    if not expected_dates:
+        return 0, 0
     CalendarDate, CalendarSession, _ = _calendar_row_classes()
     return (
         CalendarDate.count(**_date_filters(calendar_uid, expected_dates)),
@@ -102,6 +112,8 @@ def _existing_calendar_coverage(
 ) -> tuple[set[dt.date], set[dt.date]]:
     """The expected dates that already have a date row, and those with a primary session."""
 
+    if not expected_dates:
+        return set(), set()
     CalendarDate, CalendarSession, _ = _calendar_row_classes()
     limit = len(expected_dates) + 1
     date_rows = CalendarDate.filter(limit=limit, **_date_filters(calendar_uid, expected_dates))

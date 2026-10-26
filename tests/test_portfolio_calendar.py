@@ -74,19 +74,27 @@ class PortfolioCalendarTests(unittest.TestCase):
         def row_class(name: str, existing: list[dict]):
             class FakeRows:
                 @staticmethod
+                def _in_window(row, filters):
+                    # The coverage reads are range-bounded; a date list would be rejected.
+                    assert "local_date__in" not in filters
+                    return (
+                        filters["local_date__gte"]
+                        <= row["local_date"]
+                        <= filters["local_date__lte"]
+                    )
+
+                @staticmethod
                 def count(**filters):
                     calls.setdefault("coverage_counts", []).append((name, filters))
-                    wanted = set(filters["local_date__in"])
-                    return sum(1 for row in existing if row["local_date"] in wanted)
+                    return sum(1 for row in existing if FakeRows._in_window(row, filters))
 
                 @staticmethod
                 def filter(*, limit, **filters):
                     calls[f"list_{name}"] = filters
-                    wanted = set(filters["local_date__in"])
                     return [
                         types.SimpleNamespace(**row)
                         for row in existing
-                        if row["local_date"] in wanted
+                        if FakeRows._in_window(row, filters)
                     ][:limit]
 
                 @staticmethod
@@ -179,6 +187,11 @@ class PortfolioCalendarTests(unittest.TestCase):
         self.assertEqual(
             (session_filters["session_label"], session_filters["is_primary"]), ("regular", True)
         )
+        for _name, filters in calls["coverage_counts"]:
+            self.assertEqual(
+                (filters["local_date__gte"], filters["local_date__lte"]),
+                (dt.date(2026, 1, 1), dt.date(2026, 1, 3)),
+            )
 
     def test_existing_crypto_calendar_with_full_coverage_is_reused_without_materialization(
         self,
