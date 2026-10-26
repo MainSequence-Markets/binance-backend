@@ -273,7 +273,7 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
             builder._resolve_portfolio_market_cap_bindings(["BTC/USDT__BINANCE"])
 
     def test_market_cap_config_accepts_current_asset_list_contract(self) -> None:
-        from msm.data_nodes.assets.asset_indexed import AssetIndexedDataNode
+        from msm.time_index.assets.asset_indexed import AssetIndexedUpdater
         from msm_portfolios.configuration import MarketsTimeSeries
         from msm_portfolios.contrib.signals.market_cap import MarketCapConfig
 
@@ -300,7 +300,7 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
 
         self.assertEqual(config.asset_list, scope)
         self.assertEqual(
-            AssetIndexedDataNode.asset_unique_identifiers(config.asset_list),
+            AssetIndexedUpdater.asset_unique_identifiers(config.asset_list),
             ["BTC__BINANCE"],
         )
 

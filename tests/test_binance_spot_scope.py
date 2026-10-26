@@ -5,9 +5,9 @@ import uuid
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from msm.data_nodes import (
-    AssetIndexedDataNode,
-    AssetIndexedDataNodeConfiguration,
+from msm.time_index import (
+    AssetIndexedUpdater,
+    AssetIndexedUpdaterConfiguration,
 )
 
 from src.assets import binance_spot_scope
@@ -120,8 +120,8 @@ class BinanceSpotScopeTests(unittest.TestCase):
         self.assertEqual(assets, [asset])
 
     def test_bars_nodes_use_ms_markets_asset_indexed_foundation(self) -> None:
-        self.assertTrue(issubclass(BinanceBarsBaseConfig, AssetIndexedDataNodeConfiguration))
-        self.assertTrue(issubclass(BaseBinanceBarsNode, AssetIndexedDataNode))
+        self.assertTrue(issubclass(BinanceBarsBaseConfig, AssetIndexedUpdaterConfiguration))
+        self.assertTrue(issubclass(BaseBinanceBarsNode, AssetIndexedUpdater))
 
     def test_spot_category_resolution_uses_ms_markets_for_spot_categories(self) -> None:
         asset = SimpleNamespace(

@@ -8,7 +8,7 @@ from msm.api.assets import AssetCategoryMembership, CurrencySpot
 from msm.api.derivatives import Future
 from msm.api.remote import active_remote_backend
 from msm.client import LazyRemoteBackend
-from msm.data_nodes.assets.storage import AssetSnapshotsStorage
+from msm.time_index.assets.storage import AssetSnapshotsStorage
 
 from src.assets.binance_asset_characteristics import BinanceAssetCharacteristicsTable
 from src.assets.msm_runtime import (
