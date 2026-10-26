@@ -231,8 +231,7 @@ deployment applies the migration, and a person runs the rest.
 3. **Push.** An Organization admin pushes (the workloads declare view on the MainSequenceMarkets
    branch). The migration Job applies 0019, 0020 and 0021 (which drops the unused
    Markets-namespace `InterpolatedPrices` table revision 0003 created) and registers the six
-   instances; where the
-   1d bars source produces suffix `66cf0aee4febe30f` it also registers
+   instances; where the 1d bars source produces suffix `66cf0aee4febe30f` it also registers
    `binance_connectors__interpolated_prices__t_66cf0aee4febe30f`. Elsewhere it prints
    `skipped (no committed revision creates binance_connectors__interpolated_prices__...)` with the
    provider variables: author that revision locally with them
