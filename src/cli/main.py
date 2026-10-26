@@ -414,8 +414,9 @@ def build_parser() -> argparse.ArgumentParser:
     move_series_help = (
         "Copy the history of signal and portfolio configurations still on the ms-markets core "
         "tables into this connector's instances, switch them over and register their Markets "
-        "catalog rows (ms-markets ADR 0047). With --rollback, move configurations on the "
-        "instances back to the core tables. Without --execute it only reads and counts."
+        "catalog rows, with the shared ms-markets series moves (ADR 0047). With --rollback, move "
+        "configurations on the instances back to the core tables. Without --execute it only "
+        "reads and counts."
     )
     portfolio_move_series_parser = portfolio_subparsers.add_parser(
         "move-series",
@@ -448,8 +449,9 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Move the selected (default: every) configuration on this connector's instances back: "
             "copy their new rows into the core tables, remove each portfolio's Markets catalog "
-            "row (PortfolioDatasets.unregister), bind each signal where it lives and switch them "
-            "to the core tables. Needs Writer on mainsequence.markets."
+            "row (PortfolioDatasets.unregister), clear the moved signals' bindings "
+            "(unregister_signal) and switch them to the core tables. Needs Writer on "
+            "mainsequence.markets."
         ),
     )
     portfolio_move_series_parser.set_defaults(handler=_run_portfolio_move_series)

@@ -452,16 +452,10 @@ DOCUMENTED_EXCEPTIONS = {
     # The migration providers copy FK targets into their metadata; nothing is attached.
     "src/migrations/__init__.py": {"AccountGroupTable", "AccountTable", "AssetCategoryTable", "AssetTable", "CalendarTable", "IndexTable", "PortfolioTable", "SignalMetadataTable"},
     "src/portfolios/interpolated_prices_migration.py": {"AssetTable"},
-    # Configurations still on the core tables (series_storage = "markets") until the cutover:
-    # the one-off copy reads them, the API reads such a portfolio's ledger, and an exposure
-    # signal built without its source updater (preflight, for its uid) names the core table.
-    "src/portfolios/series_cutover.py": {
-        "PortfolioEventLedgerStorage",
-        "PortfolioRebalanceStateStorage",
-        "PortfoliosStorage",
-        "PortfolioWeightsStorage",
-        "SignalWeightsStorage",
-    },
+    # Configurations still on the core tables (series_storage = "markets") until the cutover
+    # (which ms-markets' shared series moves copy): the API reads such a portfolio's ledger, and
+    # an exposure signal built without its source updater (preflight, for its uid) names the core
+    # table.
     "api/app/services/portfolio_resources.py": {"PortfolioEventLedgerStorage"},
     "src/portfolios/exposure_signal.py": {"SignalWeightsStorage"},
 }
