@@ -11,7 +11,6 @@ import pandas as pd
 from msm_portfolios.configuration import PortfolioConfigBaseModel
 from msm_portfolios.data_nodes import SignalWeights
 from msm_portfolios.data_nodes.constants import ASSET_IDENTIFIER, SIGNAL_UID
-from msm_portfolios.data_nodes.signals.storage import SignalWeightsStorage
 from pydantic import Field, field_validator
 
 from metatables import TimeIndexTableRef, TimeIndexTableUpdater
@@ -132,10 +131,14 @@ class BinancePortfolioExposureSignal(SignalWeights):
     def source_signal(self) -> TimeIndexTableUpdater | TimeIndexTableRef:
         source = getattr(self, "_source_signal", None)
         if source is None:
-            from .series_storage import registered_time_index_meta_table
+            # The source currency signal lives in this connector's signal instance too.
+            from .series_storage import (
+                provider_signal_weights_storage,
+                registered_time_index_meta_table,
+            )
 
             source = TimeIndexTableRef.from_uid(
-                str(registered_time_index_meta_table(SignalWeightsStorage).uid)
+                str(registered_time_index_meta_table(provider_signal_weights_storage()).uid)
             )
             self._source_signal = source
         return source
@@ -235,15 +238,12 @@ def build_portfolio_exposure_signal(
     maximum_forward_fill_seconds: int,
     namespace: str | None = None,
 ) -> BinancePortfolioExposureSignal:
-    """Build the derived signal without exposing any canonical table UID.
+    """Build the derived signal, bound to this connector's ``SignalWeightsTS`` instance.
 
-    The signal is portfolio-scoped, so it follows the portfolio configuration's
-    ``series_storage`` (ms-markets ADR 0047); its ``signal_uid`` does not depend on the table.
+    Its ``signal_uid`` does not depend on the table (ms-markets ADR 0047).
     """
-    from .series_storage import portfolio_series_tables
+    from .series_storage import provider_signal_weights_storage
 
-    tables = portfolio_series_tables(configuration)
-    placement = {} if tables is None else {"output_table": tables.signal_weights}
     signal = BinancePortfolioExposureSignal.from_signal_configuration(
         BinancePortfolioExposureSignalConfig(
             source_signal_uid=str(source_signal_uid),
@@ -251,7 +251,7 @@ def build_portfolio_exposure_signal(
             valuation_quote_asset_uid=str(configuration.valuation_quote_asset_uid),
         ),
         namespace=namespace,
-        **placement,
+        output_table=provider_signal_weights_storage(),
     )
     signal.set_source_maximum_forward_fill_seconds(maximum_forward_fill_seconds)
     if source_signal is not None:

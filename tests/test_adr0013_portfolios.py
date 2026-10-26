@@ -76,16 +76,17 @@ def test_api_rejects_job_settings_and_never_accepts_environment() -> None:
 
 
 def _bind_signal_storage(monkeypatch) -> None:
-    from msm_portfolios.data_nodes.signals.storage import SignalWeightsStorage
-
     from metatables import TimeIndexMetaTable
+    from src.portfolios.series_storage import provider_signal_weights_storage
 
+    # Signals write this connector's signal weights instance.
+    SignalWeightsStorage = provider_signal_weights_storage()
     metadata = TimeIndexMetaTable(
         uid="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
         data_source_uid="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
-        identifier="SignalWeightsTS",
+        identifier="binance-connectors.SignalWeightsTS.main",
         management_mode="platform_managed",
-        physical_table_name="ms_markets__signalweightsts",
+        physical_table_name="binance_connectors__signalweightsts__main",
         cadence="1d",
     )
     monkeypatch.setattr(

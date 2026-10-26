@@ -182,12 +182,10 @@ def test_variation_margin_and_funding_are_each_recognized_once(monkeypatch) -> N
     assert set(economic["terms_version"].dropna()) == {TERMS_VERSION}
 
     from api.app.services import portfolio_resources as portfolio_service
-    from msm_portfolios.data_nodes.portfolios.storage import (
-        PortfolioEventLedgerStorage,
-    )
 
     from metatables import TimeIndexTableRef
     from src.portfolios import execution as execution_module
+    from src.portfolios.series_storage import provider_portfolio_event_ledger_storage
 
     configuration = SimpleNamespace(
         uid="configuration-uid",
@@ -204,8 +202,9 @@ def test_variation_margin_and_funding_are_each_recognized_once(monkeypatch) -> N
         "portfolio_unique_identifier",
         lambda _uid: "binance-position-aware-test",
     )
+    # The ledger is read from this connector's instance.
     monkeypatch.setattr(
-        PortfolioEventLedgerStorage,
+        provider_portfolio_event_ledger_storage(),
         "get_time_index_meta_table",
         classmethod(lambda cls: SimpleNamespace(uid="ledger-table-uid")),
     )

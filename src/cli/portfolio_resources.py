@@ -290,7 +290,6 @@ def run_signal_runs(args: argparse.Namespace) -> int:
 
 def run_signal_observations(args: argparse.Namespace) -> int:
     from src.portfolios.configurations import get_signal_configuration
-    from src.portfolios.series_storage import signal_weights_table
     from src.portfolios.signal_history import read_signal_observation_matrix
     from src.portfolios.universe_market_cap_signal import build_universe_market_cap_signal
 
@@ -302,7 +301,6 @@ def run_signal_observations(args: argparse.Namespace) -> int:
         read_signal_observation_matrix(
             signal_uid=signal_uid,
             observation_limit=args.limit,
-            output_table=signal_weights_table(row),
         ).summary()
     )
     return 0

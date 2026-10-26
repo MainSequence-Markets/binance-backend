@@ -217,12 +217,8 @@ def signal_observations(configuration_uid: str, *, limit: int) -> dict[str, Any]
     row = get_signal_configuration(configuration_uid)
     if row is None:
         raise LookupError(f"Signal configuration {configuration_uid} does not exist.")
-    from src.portfolios.series_storage import signal_weights_table
-
     signal_uid = build_universe_market_cap_signal(row).signal_uid
-    matrix = read_signal_observation_matrix(
-        signal_uid=signal_uid, observation_limit=limit, output_table=signal_weights_table(row)
-    )
+    matrix = read_signal_observation_matrix(signal_uid=signal_uid, observation_limit=limit)
     summary = matrix.summary()
     return {
         "configuration_uid": str(row.uid),
@@ -423,9 +419,6 @@ def portfolio_accounting_results(
         project_portfolio_values,
         project_state,
     )
-    from msm_portfolios.data_nodes.portfolios.storage import (
-        PortfolioEventLedgerStorage,
-    )
 
     from metatables import TimeIndexTableRef
     from src.portfolios.execution import portfolio_unique_identifier
@@ -445,12 +438,9 @@ def portfolio_accounting_results(
         registered_time_index_meta_table,
     )
 
-    # The ledger lives where the configuration's series live: this connector's instance, or the
-    # ms-markets core table until its history is moved (ms-markets ADR 0047).
-    tables = portfolio_series_tables(configuration)
-    ledger_storage = PortfolioEventLedgerStorage if tables is None else tables.event_ledger
+    # The ledger lives in this connector's instance (ms-markets ADR 0047).
     ledger_ref = TimeIndexTableRef.from_uid(
-        str(registered_time_index_meta_table(ledger_storage).uid)
+        str(registered_time_index_meta_table(portfolio_series_tables().event_ledger).uid)
     )
     ledger = ledger_ref.get_df_between_dates(
         dimension_filters={"portfolio_identifier": [identifier]},

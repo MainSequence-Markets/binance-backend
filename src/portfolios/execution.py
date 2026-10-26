@@ -25,7 +25,6 @@ from src.portfolios.exposure_signal import build_portfolio_exposure_signal
 from src.portfolios.series_storage import (
     interpolated_prices_storage_arguments,
     portfolio_series_tables,
-    signal_weights_table,
 )
 from src.portfolios.signal_history import (
     read_signal_observation_bounds,
@@ -320,11 +319,9 @@ def preflight_portfolio_configuration(configuration_uid: Any) -> PortfolioPrefli
     )
     bars_meta_table = bars.time_index_meta_table
     source_signal = build_universe_market_cap_signal(signal_configuration)
-    source_signal_table = signal_weights_table(signal_configuration)
     matrix = read_signal_observation_matrix(
         signal_uid=source_signal.signal_uid,
         observation_limit=1000,
-        output_table=source_signal_table,
     )
     current_source_assets = _latest_positive_assets(matrix)
     all_source_assets = matrix.historical_asset_identifiers
@@ -433,9 +430,7 @@ def preflight_portfolio_configuration(configuration_uid: Any) -> PortfolioPrefli
                 blockers.append(str(exc))
                 held_assets = ()
                 source_assets = ()
-        bounds = read_signal_observation_bounds(
-            signal_uid=source_signal.signal_uid, output_table=source_signal_table
-        )
+        bounds = read_signal_observation_bounds(signal_uid=source_signal.signal_uid)
         funding_coverage, funding_blockers = _read_funding_coverage(
             held_assets,
             start=bounds.first_observation_at,
@@ -552,10 +547,7 @@ def resolve_portfolio_configuration(configuration_uid: Any) -> ResolvedPortfolio
         rebalance_configuration_uid=configuration.rebalance_configuration_uid,
         valuation_quote_asset_uid=configuration.valuation_quote_asset_uid,
     )
-    bounds = read_signal_observation_bounds(
-        signal_uid=preflight.source_signal_uid,
-        output_table=signal_weights_table(signal_configuration),
-    )
+    bounds = read_signal_observation_bounds(signal_uid=preflight.source_signal_uid)
     if bounds.first_observation_at is None:
         raise ValueError("The configured signal has no observation history.")
     if configuration.exposure_type == "spot_currency":
@@ -746,7 +738,7 @@ def build_position_aware_portfolio_graph(
     if portfolio_signal.signal_uid != resolved.signal_uid:
         raise RuntimeError("Resolved signal identity changed while building the accounting graph.")
 
-    tables = portfolio_series_tables(configuration)
+    tables = portfolio_series_tables()
     bars_ref = TimeIndexTableRef.from_uid(resolved.bars_time_index_meta_table_uid)
     valuation_source = InterpolatedPrices(
         interpolation_config=InterpolatedPricesConfig(
@@ -785,7 +777,7 @@ def build_position_aware_portfolio_graph(
             session_label=rebalance.session_label,
             event_types=(rebalance.rebalance_event,),
         ),
-        **_output_table(tables, "calendar_events"),
+        output_table=tables.calendar_events,
     )
 
     terms_by_asset = resolve_usdm_perpetual_funding_terms(
@@ -878,7 +870,7 @@ def build_position_aware_portfolio_graph(
     portfolio_engine = PortfolioEngine.from_portfolio_configuration(
         portfolio_configuration,
         portfolio_identifier=unique_identifier,
-        **_output_table(tables, "event_ledger"),
+        output_table=tables.event_ledger,
     )
     portfolio_engine.OFFSET_START = accounting_configuration.initial_state_time_index
     return PositionAwarePortfolioExecutionGraph(
@@ -928,7 +920,7 @@ def build_portfolio_graph(
     signal.set_runtime_asset_list(list(resolved.held_asset_identifiers))
     if signal.signal_uid != resolved.signal_uid:
         raise RuntimeError("Resolved signal identity changed while building the portfolio graph.")
-    tables = portfolio_series_tables(configuration)
+    tables = portfolio_series_tables()
     bars_ref = TimeIndexTableRef.from_uid(resolved.bars_time_index_meta_table_uid)
     valuation_source = InterpolatedPrices(
         interpolation_config=InterpolatedPricesConfig(
@@ -952,7 +944,7 @@ def build_portfolio_graph(
             session_label=rebalance.session_label,
             event_types=(rebalance.rebalance_event,),
         ),
-        **_output_table(tables, "calendar_events"),
+        output_table=tables.calendar_events,
     )
     description = configuration.description or (
         "Universe-backed Binance market-cap portfolio valued from direct quote pairs."
@@ -1002,19 +994,12 @@ def build_portfolio_graph(
         unique_identifier=unique_identifier,
         calendar_uid=calendar.uid,
     )
-    instance_tables = (
-        {}
-        if tables is None
-        else {
-            "output_table": tables.values,
-            "weights_output_table": tables.weights,
-            "rebalance_output_table": tables.rebalance_state,
-        }
-    )
     portfolio_node = QuoteMappedPortfoliosDataNode(
         portfolio_configuration=portfolio_configuration,
         portfolio_description=description,
-        **instance_tables,
+        output_table=tables.values,
+        weights_output_table=tables.weights,
+        rebalance_output_table=tables.rebalance_state,
     ).set_valuation_resolver(resolved.valuation_resolver)
     portfolio_node.target_portfolio = portfolio_row
     portfolio_node._explicit_portfolio_identifier = unique_identifier
@@ -1110,12 +1095,6 @@ def execute_portfolio_configuration(configuration_uid: Any) -> PortfolioExecutio
     )
 
 
-def _output_table(tables: Any, name: str) -> dict[str, Any]:
-    """``output_table=`` for an updater of a provider portfolio; nothing on core tables."""
-
-    return {} if tables is None else {"output_table": getattr(tables, name)}
-
-
 def register_portfolio_series_catalog(
     resolved: ResolvedPortfolioConfiguration, *, portfolio_uid: Any
 ) -> Any | None:
@@ -1133,9 +1112,8 @@ def register_portfolio_series_catalog(
 
     try:
         return register_portfolio_series(
-            resolved.configuration,
-            resolved.signal_configuration,
             portfolio_uid=portfolio_uid,
+            exposure_type=str(resolved.configuration.exposure_type),
             signal_uid=resolved.signal_uid,
         )
     except (LookupError, PermissionError, ValueError, MarketsApiError) as exc:

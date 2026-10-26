@@ -128,53 +128,40 @@ def test_revision_0020_moves_the_0005_interpolated_prices_table_to_the_connector
     assert (revision.revision, revision.down_revision) == ("0020", "0019")
 
 
-def test_signals_write_the_table_their_configuration_names_with_the_same_identity(
-    unbound_output_tables,
-) -> None:
-    from msm_portfolios.time_index.signals.storage import SignalWeightsStorage
-
-    from src.portfolios.series_storage import provider_signal_weights_storage
-    from src.portfolios.universe_market_cap_signal import build_universe_market_cap_signal
-
-    core = build_universe_market_cap_signal(_signal_configuration("markets"))
-    provider = build_universe_market_cap_signal(_signal_configuration("provider"))
-
-    assert core.output_table is SignalWeightsStorage
-    assert provider.output_table is provider_signal_weights_storage()
-    # The output table does not enter the update hash: the signal keeps its uid and record key.
-    assert (provider.signal_uid, provider.update_hash) == (core.signal_uid, core.update_hash)
-
-
-def test_the_usdm_exposure_signal_follows_its_portfolio(unbound_output_tables) -> None:
+def test_every_signal_writes_the_instance_with_the_core_identity(unbound_output_tables) -> None:
     from msm_portfolios.time_index.signals.storage import SignalWeightsStorage
 
     from src.portfolios.exposure_signal import build_portfolio_exposure_signal
     from src.portfolios.series_storage import provider_signal_weights_storage
-
-    signals = {
-        storage: build_portfolio_exposure_signal(
-            _portfolio_configuration(storage, exposure_type="usdm_perpetual"),
-            source_signal_uid="source-signal",
-            maximum_forward_fill_seconds=3_600,
-        )
-        for storage in ("markets", "provider")
-    }
-
-    assert signals["markets"].output_table is SignalWeightsStorage
-    assert signals["provider"].output_table is provider_signal_weights_storage()
-    assert signals["markets"].signal_uid == signals["provider"].signal_uid
-
-
-def test_portfolio_tables_exist_only_for_provider_configurations() -> None:
-    from src.portfolios.execution import _output_table
-    from src.portfolios.series_storage import (
-        portfolio_series_tables,
-        provider_portfolio_event_ledger_storage,
+    from src.portfolios.universe_market_cap_signal import (
+        BinanceUniverseMarketCapSignal,
+        build_universe_market_cap_signal,
     )
 
-    assert portfolio_series_tables(_portfolio_configuration("markets")) is None
-    assert _output_table(None, "event_ledger") == {}
-    tables = portfolio_series_tables(_portfolio_configuration("provider"))
+    instance = provider_signal_weights_storage()
+    signal = build_universe_market_cap_signal(_signal_configuration("ignored"))
+    derived = build_universe_market_cap_signal(_signal_configuration("ignored", derived=True))
+    exposure = build_portfolio_exposure_signal(
+        _portfolio_configuration("ignored", exposure_type="usdm_perpetual"),
+        source_signal_uid="source-signal",
+        maximum_forward_fill_seconds=3_600,
+    )
+    assert signal.output_table is instance
+    assert derived.output_table is instance
+    assert exposure.output_table is instance
+
+    # The output table does not enter the update hash: rows copied from the core table by the
+    # one-off move keep their signal uid and update record key.
+    core = BinanceUniverseMarketCapSignal.from_signal_configuration(
+        signal.signal_configuration, output_table=SignalWeightsStorage
+    )
+    assert (core.signal_uid, core.update_hash) == (signal.signal_uid, signal.update_hash)
+
+
+def test_portfolio_tables_are_the_connector_instances() -> None:
+    from src.portfolios.series_storage import portfolio_series_tables
+
+    tables = portfolio_series_tables()
     assert {
         name: getattr(tables, name).__table__.name
         for name in (
@@ -193,71 +180,6 @@ def test_portfolio_tables_exist_only_for_provider_configurations() -> None:
         "calendar_events": INSTANCE_TABLES["PortfolioCalendarEventsTS"],
         "event_ledger": INSTANCE_TABLES["PortfolioEventLedgerTS"],
     }
-    assert _output_table(tables, "event_ledger") == {
-        "output_table": provider_portfolio_event_ledger_storage()
-    }
-
-
-@pytest.mark.parametrize(
-    ("exposure_type", "signal_storage", "derived", "expected"),
-    [
-        ("spot_currency", "provider", False, ("values", "weights", "signal")),
-        ("spot_currency", "markets", False, ("values", "weights", None)),
-        ("usdm_perpetual", "markets", False, ("values", None, "signal")),
-        ("usdm_perpetual", "markets", True, ("values", None, None)),
-    ],
-)
-def test_catalog_registration_names_the_instances_that_hold_the_portfolio(
-    monkeypatch, exposure_type, signal_storage, derived, expected
-) -> None:
-    from msm_portfolios.api.datasets import PortfolioDatasets
-
-    from src.portfolios import series_storage
-
-    uids = {
-        INSTANCE_TABLES["PortfoliosTS"]: "values",
-        INSTANCE_TABLES["PortfolioWeightsTS"]: "weights",
-        INSTANCE_TABLES["SignalWeightsTS"]: "signal",
-    }
-    monkeypatch.setattr(
-        series_storage,
-        "registered_time_index_meta_table",
-        lambda storage: SimpleNamespace(uid=uids[storage.__table__.name]),
-    )
-    registered: list[tuple[dict[str, Any], bool]] = []
-    monkeypatch.setattr(
-        PortfolioDatasets,
-        "register",
-        classmethod(lambda cls, registration, reconcile=True: registered.append((registration, reconcile)) or "state"),
-    )
-    configuration = _portfolio_configuration("provider", exposure_type=exposure_type)
-
-    state = series_storage.register_portfolio_series(
-        configuration,
-        _signal_configuration(signal_storage, derived=derived),
-        portfolio_uid=configuration.portfolio_uid,
-    )
-
-    assert state == "state"
-    assert registered == [
-        (
-            {
-                "portfolio_uid": str(configuration.portfolio_uid),
-                "values_meta_table_uid": expected[0],
-                "weights_meta_table_uid": expected[1],
-                "signal_meta_table_uid": expected[2],
-            },
-            True,
-        )
-    ]
-    assert (
-        series_storage.register_portfolio_series(
-            _portfolio_configuration("markets"),
-            _signal_configuration("provider"),
-            portfolio_uid=configuration.portfolio_uid,
-        )
-        is None
-    )
 
 
 def test_interpolation_always_uses_the_connector_table(monkeypatch) -> None:
@@ -341,7 +263,16 @@ def _fake_registered_tables(monkeypatch, series_storage) -> None:
     )
 
 
-def test_a_portfolio_signal_is_bound_by_uid_when_it_lives_in_the_instance(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("exposure_type", "weights"),
+    [
+        ("spot_currency", INSTANCE_TABLES["PortfolioWeightsTS"]),
+        ("usdm_perpetual", None),
+    ],
+)
+def test_catalog_registration_names_the_instances_and_binds_the_signal(
+    monkeypatch, exposure_type, weights
+) -> None:
     from msm_portfolios.api.datasets import PortfolioDatasets
 
     from src.portfolios import series_storage
@@ -351,81 +282,73 @@ def test_a_portfolio_signal_is_bound_by_uid_when_it_lives_in_the_instance(monkey
     monkeypatch.setattr(
         PortfolioDatasets,
         "register",
-        classmethod(lambda cls, registration, reconcile=True: calls.append(("register", registration["signal_meta_table_uid"])) or "state"),
+        classmethod(
+            lambda cls, registration, reconcile=True: calls.append(("register", registration))
+            or "state"
+        ),
     )
     monkeypatch.setattr(
         PortfolioDatasets,
         "register_signal",
-        classmethod(lambda cls, registration: calls.append(("register_signal", registration)) or registration),
+        classmethod(
+            lambda cls, registration: calls.append(("register_signal", registration))
+            or registration
+        ),
     )
-    configuration = _portfolio_configuration("provider", exposure_type="usdm_perpetual")
 
     state = series_storage.register_portfolio_series(
-        configuration,
-        _signal_configuration("markets"),
-        portfolio_uid=configuration.portfolio_uid,
-        signal_uid="exposure-signal",
-    )
-    series_storage.register_portfolio_series(
-        configuration,
-        _signal_configuration("markets", derived=True),
-        portfolio_uid=configuration.portfolio_uid,
-        signal_uid="source-signal",
+        portfolio_uid=uuid.UUID(int=11), exposure_type=exposure_type, signal_uid="portfolio-signal"
     )
 
     assert state == "state"
     assert calls == [
-        ("register", INSTANCE_TABLES["SignalWeightsTS"]),
         (
-            "register_signal",
+            "register",
             {
-                "signal_uid": "exposure-signal",
+                "portfolio_uid": str(uuid.UUID(int=11)),
+                "values_meta_table_uid": INSTANCE_TABLES["PortfoliosTS"],
+                "weights_meta_table_uid": weights,
                 "signal_meta_table_uid": INSTANCE_TABLES["SignalWeightsTS"],
             },
         ),
-        # The source signal of a Derived Universe stays where its configuration put it.
-        ("register", None),
+        # A USD-M Portfolio row names no signal, so the signal is also bound by uid.
+        (
+            "register_signal",
+            {
+                "signal_uid": "portfolio-signal",
+                "signal_meta_table_uid": INSTANCE_TABLES["SignalWeightsTS"],
+            },
+        ),
     ]
 
 
-def test_a_signal_run_binds_a_provider_signal_and_reports_a_refusal(monkeypatch) -> None:
+def test_a_signal_run_binds_its_signal_and_reports_a_refusal(monkeypatch) -> None:
     from msm_portfolios.api.datasets import PortfolioDatasets
     from msm_portfolios.services.portfolio_datasets import SignalDatasetRegistration
 
     from src.portfolios import series_storage, signal_execution
 
     _fake_registered_tables(monkeypatch, series_storage)
-    bound: list[dict[str, Any]] = []
     monkeypatch.setattr(
         PortfolioDatasets,
         "register_signal",
         classmethod(
-            lambda cls, registration: bound.append(registration)
-            or SignalDatasetRegistration.model_validate(registration)
+            lambda cls, registration: SignalDatasetRegistration.model_validate(registration)
         ),
     )
 
-    provider = signal_execution.register_signal_series_catalog(
-        _signal_configuration("provider"), signal_uid="signal-uid"
-    )
-    core = signal_execution.register_signal_series_catalog(
-        _signal_configuration("markets"), signal_uid="signal-uid"
-    )
-
-    assert provider == {
+    assert signal_execution.register_signal_series_catalog("signal-uid") == {
         "signal_uid": "signal-uid",
         "signal_meta_table_uid": INSTANCE_TABLES["SignalWeightsTS"],
     }
-    assert core is None
-    assert len(bound) == 1
 
     def refuse(cls, registration):
         raise LookupError("Signal 'signal-uid' has no SignalMetadata row")
 
     monkeypatch.setattr(PortfolioDatasets, "register_signal", classmethod(refuse))
-    assert signal_execution.register_signal_series_catalog(
-        _signal_configuration("provider"), signal_uid="signal-uid"
-    ) == {"error": "LookupError: Signal 'signal-uid' has no SignalMetadata row"}
+    assert signal_execution.register_signal_series_catalog("signal-uid") == {
+        "error": "LookupError: Signal 'signal-uid' has no SignalMetadata row"
+    }
 
 
 # The cutover builds the shared ms-markets moves; these fakes sit at their seams: the row copy

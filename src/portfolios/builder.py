@@ -428,7 +428,12 @@ def build_market_cap_portfolio(
         assert_interpolated_prices_storage_registered,
         source_cadence_from_meta_table,
     )
-    from .series_storage import interpolated_prices_storage_arguments
+    from .series_storage import (
+        interpolated_prices_storage_arguments,
+        portfolio_series_tables,
+        provider_signal_weights_storage,
+        register_portfolio_series,
+    )
 
     # 1. Universe + supply anchor -----------------------------------------------------------------
     if asset_identifiers is None:
@@ -537,6 +542,7 @@ def build_market_cap_portfolio(
             num_top_assets=num_top_assets,
         ),
         namespace=namespace,
+        output_table=provider_signal_weights_storage(),
     )
     _attach_market_cap_source(signal, market_cap_node)
     rebalancer = ImmediateSignal()
@@ -581,15 +587,18 @@ def build_market_cap_portfolio(
         published_index_uid=published_index.uid,
     )
 
-    portfolio_values_node = (
-        ValuationMappedPortfoliosDataNode(namespace=namespace)
-        .set_portfolio_configuration(
-            portfolio_configuration,
-            portfolio_resolver=_ProjectPortfolioResolver(portfolio=portfolio),
-            portfolio_description=f"Return-anchored market-cap portfolio for {asset_category_unique_identifier}.",
-        )
-        .set_valuation_resolver(valuation_resolver)
-    )
+    tables = portfolio_series_tables()
+    portfolio_values_node = ValuationMappedPortfoliosDataNode(
+        namespace=namespace,
+        portfolio_configuration=portfolio_configuration,
+        portfolio_resolver=_ProjectPortfolioResolver(portfolio=portfolio),
+        portfolio_description=(
+            f"Return-anchored market-cap portfolio for {asset_category_unique_identifier}."
+        ),
+        output_table=tables.values,
+        weights_output_table=tables.weights,
+        rebalance_output_table=tables.rebalance_state,
+    ).set_valuation_resolver(valuation_resolver)
     _emit(emit, "running ms-markets portfolio values DataNode graph ...")
     portfolio_result = portfolio_values_node.run(
         update_tree=True,
@@ -601,6 +610,13 @@ def build_market_cap_portfolio(
         emit,
         f"portfolio DataNode graph completed: {_frame_summary(_run_result_frame(portfolio_result))}",
     )
+    # Markets reads the portfolio from the instances through its catalog row (ADR 0047).
+    catalog = register_portfolio_series(
+        portfolio_uid=registered_portfolio.uid,
+        exposure_type="spot_currency",
+        signal_uid=signal.signal_uid,
+    )
+    _emit(emit, f"portfolio catalog row: {getattr(catalog, 'population_state', catalog)}")
 
     return PortfolioBuildResult(
         asset_category_unique_identifier=asset_category_unique_identifier,

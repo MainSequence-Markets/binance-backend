@@ -32,30 +32,27 @@ class SignalExecutionResult:
         return asdict(self)
 
 
-def register_signal_series_catalog(configuration: Any, *, signal_uid: str) -> dict[str, Any] | None:
-    """Bind a provider signal to this connector's signal instance in Markets after its run.
+def register_signal_series_catalog(signal_uid: str) -> dict[str, Any]:
+    """Bind a signal to this connector's signal instance in Markets after its run.
 
     ``PortfolioDatasets.register_signal`` (ms-markets ADR 0047) lets Markets read a signal no
     catalogued portfolio names, such as a signal with no portfolio or the source signal of a
     USD-M exposure signal. The rows are already written, so a refused binding (for example while
     the Markets workload has no ``data_viewer`` on the instance) does not fail the run: it is
-    logged and reported as ``dataset_catalog.error``, and the next run binds again. ``None`` for a
-    configuration on the core table.
+    logged and reported as ``dataset_catalog.error``, and the next run binds again.
     """
 
     from msm.api.remote import MarketsApiError
 
-    from src.portfolios.series_storage import register_signal_series
+    from src.portfolios.series_storage import bind_signal_series
 
     try:
-        registration = register_signal_series(configuration, signal_uid=signal_uid)
+        registration = bind_signal_series(signal_uid)
     except (LookupError, PermissionError, ValueError, MarketsApiError) as exc:
         logger.warning(
             "Signal %s was not bound to its instance in Markets: %s", signal_uid, exc
         )
         return {"error": f"{type(exc).__name__}: {exc}"}
-    if registration is None:
-        return None
     dump = getattr(registration, "model_dump", None)
     return dump(mode="json") if callable(dump) else dict(registration)
 
@@ -112,7 +109,7 @@ def execute_signal_configuration(configuration_uid: Any) -> SignalExecutionResul
         asset_identifiers=asset_identifiers,
     )
     signal_result = signal.run(update_tree=False)
-    catalog = register_signal_series_catalog(configuration, signal_uid=signal.signal_uid)
+    catalog = register_signal_series_catalog(signal.signal_uid)
     return SignalExecutionResult(
         configuration_uid=str(configuration.uid),
         universe_uid=str(configuration.universe_uid),
