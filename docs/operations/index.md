@@ -250,17 +250,19 @@ deployment applies the migration, and a person runs the rest.
    ms-markets portfolios guide): one `SignalSeriesMove` per signal configuration, then one
    `PortfolioSeriesMove` per portfolio configuration (spot: rebalance state, weights and values;
    USD-M: values, event ledger and, over a plain Universe, its exposure signal). Each copies only
-   the rows the instance lacks, checks every key, sets `series_storage = provider`, binds the
-   moved signals with `PortfolioDatasets.register_signal` and, for a portfolio that has run,
-   writes its catalog row last with `PortfolioDatasets.register`. A configuration with a pending
-   or running Job run is reported as `skipped`, an incomplete copy as `incomplete`, and both stay
-   on core tables; run the command again (it copies only the gaps) until it reports
-   `"pending": 0`. Calendar events and interpolated prices are not copied: the first run rebuilds
+   the rows the instance lacks, checks every key, checks that each signal it binds has a
+   `SignalMetadata` row, sets `series_storage = provider`, binds the moved signals with
+   `PortfolioDatasets.register_signal` and, for a portfolio that has run, writes its catalog row
+   last with `PortfolioDatasets.register`. A configuration with a pending or running Job run is
+   reported as `skipped`, an incomplete copy as `incomplete`, and a signal without a
+   `SignalMetadata` row (the exposure signal of a USD-M portfolio that never ran) as `failed`;
+   all three stay on core tables. Run the command again (it copies only the gaps) until it
+   reports `"pending": 0`. Calendar events and interpolated prices are not copied: the first run rebuilds
    them from the Markets calendar and the bars, so that run takes longer.
    The same moves run with ms-markets' own command, which skips configurations with an active
    Job run without listing them:
-   `msm series move src.portfolios.series_cutover:series_moves [--execute] [--json]` and
-   `msm series rollback src.portfolios.series_cutover:series_rollbacks [--execute] [--json]`.
+   `msm series move|rollback src.portfolios.series_cutover:series_moves [--execute] [--json]`
+   (`msm` passes the direction to `series_moves` as `rollback=`).
 6. **Verify.** `PortfolioDatasets.get(portfolio_uids=[...])` (or the Markets portfolio catalog
    route) shows each moved portfolio `populated`; the next signal and Portfolio Job runs report
    `dataset_catalog` in their summary (an `error` there means the binding was refused, usually
@@ -271,12 +273,12 @@ deployment applies the migration, and a person runs the rest.
    add `--execute`, and optionally `--signal-configuration-uid` / `--portfolio-configuration-uid`)
    moves configurations on the instances back with the same shared moves: portfolios first, it
    copies the rows the instances gained since the move into the core tables, removes each
-   portfolio's catalog row with `PortfolioDatasets.unregister(portfolio_uid=...)`, clears the
-   moved signals' bindings with `PortfolioDatasets.unregister_signal` (their reads return to the
-   core table), then sets `series_storage = markets`. `unregister` also clears the binding of the
-   signal a Portfolio row names; when that signal's configuration stays on the instance, the
-   rollback binds it there again. It writes the core tables, so it needs the Team's Writer on
-   `mainsequence.markets`; the instance rows stay.
+   portfolio's catalog row with `PortfolioDatasets.unregister(portfolio_uid=...,
+   unbind_signal=False)`, clears with `PortfolioDatasets.unregister_signal` the bindings of the
+   signals rolled back (a USD-M exposure signal with its portfolio, a signal configuration with
+   its own move), so their reads return to the core table, then sets `series_storage = markets`.
+   A signal configuration that stays on the instance keeps its binding. It writes the core
+   tables, so it needs the Team's Writer on `mainsequence.markets`; the instance rows stay.
 7. **Drop the Markets grant.** When step 5 reports nothing pending and this Environment's
    `binance_connectors__interpolated_prices__<suffix>` table is registered (step 2), an Organization admin removes
    the Team's Writer on `mainsequence.markets` and grants nothing in its place: the workloads then
