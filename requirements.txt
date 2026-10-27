@@ -39,6 +39,7 @@ certifi==2026.10.19
     #   httpx
     #   mainsequence
     #   mainsequence-metatable
+    #   ms-markets
     #   requests
 cffi==2.1.1 ; platform_python_implementation != 'PyPy'
     # via cryptography
@@ -141,12 +142,12 @@ korean-lunar-calendar==0.3.1
     # via exchange-calendars
 loguru==0.7.3
     # via fastembed
-mainsequence==9.0.32
+mainsequence==9.0.33
     # via
     #   binance-connectors
     #   mainsequence-metatable
     #   ms-markets
-mainsequence-metatable==0.1.55
+mainsequence-metatable==0.1.57
     # via
     #   binance-connectors
     #   ms-markets
@@ -168,7 +169,7 @@ more-itertools==11.1.0
     # via
     #   jaraco-classes
     #   jaraco-functools
-ms-markets==2.2.10
+ms-markets==3.0.0
     # via binance-connectors
 narwhals==2.22.1
     # via scikit-learn
