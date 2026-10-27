@@ -8,6 +8,27 @@ are granted by hand" and the matching operations guidance) and the credential re
 
 Date: 2026-10-24
 
+Amended: 2026-10-27 by the
+[deployment amendment](#2026-10-27-amendment-the-push-needs-the-secret): the Secret must exist
+before the first push to an Environment, not only before the first write.
+
+## 2026-10-27 Amendment: The Push Needs The Secret
+
+The consequence "The schema migration and the deployment need no Secret" was wrong under workflow
+API 3.0.0. The API declares `value_reader` on `BINANCE_CONNECTORS_DATA_KEY`, and the platform
+applies a declaration only to an object that exists.
+
+The 2026-10-27 Production push of `d25fa50` (workflow run `6ace80da-9fac-4875-825d-044963d3835c`)
+ran before the Secret existed there:
+
+- The API was refused with `declared_access_not_granted` (`secrets/BINANCE_CONNECTORS_DATA_KEY
+  (value_reader): not_found`).
+- The migration Job was therefore not admitted, and the run failed without migrating or deploying.
+- The Jobs that declare nothing on the Secret still deployed.
+
+Create the Secret before the first push of this workflow to an Environment
+(`docs/operations/index.md`, The Credential Keyring Secret). The rest of this ADR stands.
+
 ## Context
 
 Until now a registered Binance account stored no credential. It stored two Secret *names* in
@@ -120,9 +141,9 @@ manage the keyring.
   Organization admins, database operators and anyone with a dump, sees envelopes. Sharing the table
   shares no credential. Granting the Secret to another workload is a visible change to the
   workflow file.
-- **The Secret must exist before the first write.** The schema migration and the deployment need
-  no Secret. The first registration, refresh or credential migration in an Environment without it
-  fails with an error naming `BINANCE_CONNECTORS_DATA_KEY`. Creating it is a one-time step per
+- **The Secret must exist before the first push.** Superseded by the
+  [2026-10-27 amendment](#2026-10-27-amendment-the-push-needs-the-secret): the API's declaration
+  makes a push to an Environment without it fail entirely. Creating it is a one-time step per
   Environment, documented in `docs/operations/index.md`.
 - **A lost keyring loses the credentials.** The Secret is the only copy of the key. Recovery is to
   store each account's credentials again through `PATCH /v1/accounts/{uid}`; the account identity,

@@ -300,16 +300,28 @@ one-off migration Job, and are removed with it.
 `BINANCE_CONNECTORS_DATA_KEY` is one Environment Secret per Environment. Its value is a keyring,
 never a Binance credential; the `api_key` and `api_secret` columns of
 `binance_connectors__acct_spot` and `binance_connectors__acct_usdm` are sealed under it in the
-application process (MetaTables ADR 0025). The schema migration and the deployment never need it;
-the first account registration, refresh or credential migration does, and fails with an error naming
-the Secret while it is missing.
+application process (MetaTables ADR 0025).
 
-1. **Create it once per Environment.** Generate a keyring and store its output as the Secret's
-   value, in Command Center or with the SDK CLI. Never print it into a log, a ticket or a commit:
+The push needs it. The API declares `value_reader` on it, and a push to an Environment where it
+does not exist fails entirely. The API is refused with `declared_access_not_granted`
+(`secrets/BINANCE_CONNECTORS_DATA_KEY (value_reader): not_found`), the migration Job is not
+admitted, and nothing migrates or deploys except the Jobs that declare nothing on it. This was
+verified on 2026-10-27 in Production
+([ADR 0021 amendment](../adr/0021-application-encrypted-account-credentials.md#2026-10-27-amendment-the-push-needs-the-secret)).
+
+1. **Create it once per Environment, before the first push.** Generate a keyring and store its
+   output as the Secret's value, in Command Center or with the SDK CLI. Never print it into a log,
+   a ticket or a commit.
+
+   The CLI creates the Secret in the Environment of the checkout's current branch, so run it from
+   a checkout of the branch that deploys to that Environment (`main` for Production). The CLI takes
+   the name and the value as positional arguments:
 
    ```bash
-   mainsequence secrets create --name BINANCE_CONNECTORS_DATA_KEY --value "$(uv run metatables encryption new-keyring)"
+   mainsequence secrets create BINANCE_CONNECTORS_DATA_KEY "$(uv run metatables encryption new-keyring)"
    ```
+
+   Then push again, or wait for the next push, so the workflow runs with the Secret in place.
 
 2. **Grant it.** The workflow file declares `value_reader` on it for the API and for
    `migrate-binance-credentials`; the push grants it. A developer who registers accounts with the
