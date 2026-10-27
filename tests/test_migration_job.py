@@ -137,8 +137,8 @@ class DeploymentWorkflowTests(unittest.TestCase):
         )
         self.resources = {item["key"]: item for item in self.document["resources"]}
 
-    def test_api_workflow_uses_api_2_3_0_with_the_existing_release_key(self) -> None:
-        self.assertEqual(self.document["api_version"], "2.3.0")
+    def test_api_workflow_uses_api_3_0_0_with_the_existing_release_key(self) -> None:
+        self.assertEqual(self.document["api_version"], "3.0.0")
         self.assertEqual(self.document["name"], "binance-connectors-api")
         api = self.resources["binance-connectors-api"]
         self.assertEqual(api["kind"], "fastapi")
@@ -193,13 +193,13 @@ class DeploymentWorkflowTests(unittest.TestCase):
             policy = self.resources[key]["spec"]["automatic_redeployment"]
             self.assertEqual(policy, {"enabled": True, "tag_regex": None}, key)
 
-    def test_every_workload_declares_view_on_the_metatables_branch(self) -> None:
+    def test_every_workload_declares_reader_on_the_metatables_branch(self) -> None:
         # Every workload but the migration Job also calls the Markets API (ms-markets ADR 0047),
-        # which it finds with view on the MainSequenceMarkets branch.
+        # which it finds with reader on the MainSequenceMarkets branch.
         for key, resource in self.resources.items():
-            expected = [{"repository": "MetaTables", "level": "view"}]
+            expected = [{"repository": "MetaTables", "policy": "reader"}]
             if key != "migrate-binance-connectors":
-                expected.append({"repository": "MainSequenceMarkets", "level": "view"})
+                expected.append({"repository": "MainSequenceMarkets", "policy": "reader"})
             self.assertEqual(resource["access"]["branches"], expected, key)
             self.assertNotIn("branch", resource["access"], key)
 
@@ -209,7 +209,7 @@ class DeploymentWorkflowTests(unittest.TestCase):
         api_access = self.resources["binance-connectors-api"]["access"]
         self.assertEqual(
             api_access["resources"],
-            [{"key": spec.workflow_key, "level": "edit"} for spec in JOB_SPECS.values()],
+            [{"key": spec.workflow_key, "policy": "runner"} for spec in JOB_SPECS.values()],
         )
         for key, resource in self.resources.items():
             if key != "binance-connectors-api":

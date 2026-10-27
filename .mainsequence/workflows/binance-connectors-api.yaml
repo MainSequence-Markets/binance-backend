@@ -1,11 +1,11 @@
-api_version: "2.3.0"
+api_version: "3.0.0"
 name: binance-connectors-api
-# Every workload discovers the Environment's MetaTables API, so each declares view on the MetaTables
-# branch. Table access comes from the Environment's Team that owns this application's tables, not
-# from this file (ADR 0020). The workloads that reach Markets registries (assets, categories,
-# calendars, accounts, holdings, portfolios, signal metadata) call the Markets API instead of
-# holding grants on mainsequence.markets (ms-markets ADR 0047): each declares view on the
-# MainSequenceMarkets branch, which lets it find the Markets API release. Binance
+# Every workload discovers the Environment's MetaTables API, so each declares `reader` on the
+# MetaTables branch. Table access comes from the Environment's Team that owns this application's
+# tables, not from this file (ADR 0020). The workloads that reach Markets registries (assets,
+# categories, calendars, accounts, holdings, portfolios, signal metadata) call the Markets API
+# instead of holding grants on mainsequence.markets (ms-markets ADR 0047): each declares `reader`
+# on the MainSequenceMarkets branch, which lets it find the Markets API release. Binance
 # account credentials are application-encrypted columns sealed under the BINANCE_CONNECTORS_DATA_KEY
 # Secret; the workloads that write or read them declare value_reader on it here, and no workload
 # reads per-account Secrets any more (ADR 0021).
@@ -24,20 +24,20 @@ resources:
     access:
       branches:
         - repository: MetaTables
-          level: view
+          policy: reader
         - repository: MainSequenceMarkets
-          level: view
+          policy: reader
       # The API stores and reads account credentials in encrypted columns (ADR 0021).
       secrets:
         - name: BINANCE_CONNECTORS_DATA_KEY
           policy: value_reader
       # The API starts per-configuration runs (`--configuration-uid <uid>`) of these Jobs and reads
-      # their runs (ADR 0018). Starting a run needs edit on the Job.
+      # their runs (ADR 0018). Starting a run needs `runner` on the Job; the API never changes them.
       resources:
         - key: binance-market-cap-signal
-          level: edit
+          policy: runner
         - key: binance-market-cap-portfolio
-          level: edit
+          policy: runner
 
   - key: migrate-binance-connectors
     kind: job
@@ -55,7 +55,7 @@ resources:
     access:
       branches:
         - repository: MetaTables
-          level: view
+          policy: reader
 
   # One-off credential migration (ADR 0021): copies each account's credentials from its referenced
   # Secrets into the encrypted columns, idempotently. Manual runs only; no step references it. Its
@@ -78,9 +78,9 @@ resources:
     access:
       branches:
         - repository: MetaTables
-          level: view
+          policy: reader
         - repository: MainSequenceMarkets
-          level: view
+          policy: reader
       secrets:
         - name: BINANCE_CONNECTORS_DATA_KEY
           policy: value_reader
@@ -104,9 +104,9 @@ resources:
     access:
       branches:
         - repository: MetaTables
-          level: view
+          policy: reader
         - repository: MainSequenceMarkets
-          level: view
+          policy: reader
 
   # One shared Job per configuration kind (ADR 0018). The API starts a manual run with
   # `--configuration-uid <uid>`; the scheduled run (`--scheduled`) starts one such run for every
@@ -135,9 +135,9 @@ resources:
     access:
       branches:
         - repository: MetaTables
-          level: view
+          policy: reader
         - repository: MainSequenceMarkets
-          level: view
+          policy: reader
 
   - key: binance-market-cap-portfolio
     kind: job
@@ -161,9 +161,9 @@ resources:
     access:
       branches:
         - repository: MetaTables
-          level: view
+          policy: reader
         - repository: MainSequenceMarkets
-          level: view
+          policy: reader
 
 execution:
   steps:

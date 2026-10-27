@@ -35,7 +35,7 @@ Prerequisites (all real, all required — the script will fail fast with guidanc
       - ms-markets tables (Account, holdings, target positions, Portfolio, AssetCategory,
         CurrencySpot, ...): owned and migrated by the ms-markets deployment, and reached only
         through its Markets API (ms-markets ADR 0047). The process needs `MARKETS_API_URL` locally,
-        or a workload whose workflow grants view on the MainSequenceMarkets branch.
+        or a workload whose workflow grants reader on the MainSequenceMarkets branch.
     Everything runs under your active namespace (`MSM_AUTO_REGISTER_NAMESPACE`).
   * Provide the Binance API key with `--api-key` and type the secret at the prompt (or pipe it on
     stdin with `--api-secret-stdin`). The script validates both against Binance and stores them in

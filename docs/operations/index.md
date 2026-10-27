@@ -28,7 +28,7 @@ migrated by the deployment workflow's migration Job. See
 code-repository sync` (since SDK 9.0.5) only refreshes the local dependency files (`uv lock`,
 `uv sync`, `uv export --locked --no-dev --no-hashes`); it does not bump, tag, commit or push.
 
-The workflow (API 2.3.0) declares every resource the project deploys
+The workflow (API 3.0.0) declares every resource the project deploys
 ([ADR 0016](../adr/0016-deployment-migration-job.md),
 [ADR 0017](../adr/0017-single-deployment-workflow.md),
 [ADR 0018](../adr/0018-workflow-declared-configuration-jobs.md),
@@ -138,12 +138,12 @@ what each one needs, and the push grants it with the pusher's authority
 
 | Key | Declared access |
 |---|---|
-| `binance-connectors-api` | `view` on the MetaTables and MainSequenceMarkets branches; `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret; `edit` on `binance-market-cap-signal` and `binance-market-cap-portfolio`, whose runs it starts |
-| `migrate-binance-connectors` | `view` on the MetaTables branch |
-| `migrate-binance-credentials` | `view` on the MetaTables and MainSequenceMarkets branches; `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret |
-| `binance-bars-update` | `view` on the MetaTables and MainSequenceMarkets branches |
-| `binance-market-cap-signal` | `view` on the MetaTables and MainSequenceMarkets branches |
-| `binance-market-cap-portfolio` | `view` on the MetaTables and MainSequenceMarkets branches |
+| `binance-connectors-api` | `reader` on the MetaTables and MainSequenceMarkets branches; `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret; `runner` on `binance-market-cap-signal` and `binance-market-cap-portfolio`, whose runs it starts |
+| `migrate-binance-connectors` | `reader` on the MetaTables branch |
+| `migrate-binance-credentials` | `reader` on the MetaTables and MainSequenceMarkets branches; `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret |
+| `binance-bars-update` | `reader` on the MetaTables and MainSequenceMarkets branches |
+| `binance-market-cap-signal` | `reader` on the MetaTables and MainSequenceMarkets branches |
+| `binance-market-cap-portfolio` | `reader` on the MetaTables and MainSequenceMarkets branches |
 
 The MetaTables and MainSequenceMarkets entries name other repositories' branches. The push must
 therefore resolve to a person who manages these workloads and can view those branches, such as an
@@ -184,7 +184,7 @@ Currency spots and futures are registered with one `CurrencySpot.upsert_many` an
 `Future.upsert_many` call per registration, wherever assets are registered: the API and the
 signal Job's Universe refresh.
 
-In each Environment, the workflow grants every workload that calls Markets `view` on the
+In each Environment, the workflow grants every workload that calls Markets `reader` on the
 `MainSequenceMarkets` branch, which lets it find the Markets API release (`api`, from
 `source_path: api/main.py`) and write through it; locally, `MARKETS_API_URL` (and
 `MARKETS_API_TOKEN`) select a Markets API instead.
@@ -210,7 +210,7 @@ deployment applies the migration, and a person runs the rest.
    (`binance-connectors signal-job pause <uid>`, `PATCH ... {"scheduled": false}` or the CLI's
    `--no-scheduled`) and note which ones were scheduled. Pause the configurations, not the Jobs:
    the push re-applies the Jobs' declared schedules. Start no manual run until step 8.
-3. **Push.** An Organization admin pushes (the workloads declare view on the MainSequenceMarkets
+3. **Push.** An Organization admin pushes (the workloads declare reader on the MainSequenceMarkets
    branch). The migration Job applies 0019, 0020 and 0021 (which drops the unused
    Markets-namespace `InterpolatedPrices` table revision 0003 created) and registers the six
    instances; where the 1d bars source produces suffix `66cf0aee4febe30f` it also registers
@@ -417,7 +417,7 @@ when someone promotes it deliberately. It used to be declared in its own file,
 `binance-bars-update.yaml`; moving it into this file creates a new Job (see
 [Cleanup after the single-workflow push](#cleanup-after-the-single-workflow-push)). No such Job
 existed on the `main` branch on 2026-10-11, so the push that carries this file creates it from that
-push's commit. Like every workload in the file, it declares `view` on the MetaTables branch.
+push's commit. Like every workload in the file, it declares `reader` on the MetaTables branch.
 
 The manifest intentionally does not create a schedule. Add a platform schedule only after its target
 output tables have been migrated (by the workflow's migration Job in hosted environments) and a
@@ -459,13 +459,13 @@ How they run:
   `job_uid` and `job`. Run lists and `/v1/operations/job-runs/{uid}` find a configuration's runs by
   their `--configuration-uid` argument.
 
-The API declares `edit` on both Jobs, so manual runs through the API work once its workload User has
+The API declares `runner` on both Jobs, so manual runs through the API work once its workload User has
 table access through the Team. The scheduled run cannot start runs of its own Job yet. A JobRun acts
 as its Job's workload User, which holds no grant on that Job (tdag-django #841), and the workflow
 file cannot declare access to the resource itself. So the scheduled run's `Job.filter(name=...)`
 finds nothing and it fails with "does not exist on this branch yet". Starting a run would also need
-`edit` on the Job. Until the design changes, someone who manages each Job grants the Job's own
-workload User `edit` on it after the push. Whether the platform accepts that grant has not been
+`runner` on the Job. Until the design changes, someone who manages each Job grants the Job's own
+workload User `runner` on it after the push. Whether the platform accepts that grant has not been
 checked ([ADR 0020](../adr/0020-workload-access-and-table-owning-team.md#consequences)).
 Confirm it on the first scheduled run.
 
