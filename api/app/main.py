@@ -6,7 +6,6 @@ import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from hashlib import sha256
-from importlib.metadata import version
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,6 +14,7 @@ from fastapi.responses import JSONResponse
 from mainsequence.client import RequestIdentityError, User
 from mainsequence.server.fastapi import install_request_identity
 
+from .package_version import package_version
 from .routers.accounts import router as accounts_router
 from .routers.assets import router as assets_router
 from .routers.bar_configurations import router as bar_configurations_router
@@ -64,7 +64,7 @@ def create_app(*, attach_runtime: bool = True) -> FastAPI:
 
     application = FastAPI(
         title="Binance Connectors API",
-        version=version("binance-connectors"),
+        version=package_version(),
         description=(
             "Capability-oriented API over the existing Binance provider adapters and ms-markets."
         ),

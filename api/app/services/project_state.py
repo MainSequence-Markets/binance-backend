@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from importlib.metadata import version
 
+from ..package_version import package_version
 from ..schemas import (
     SUPPORTED_ACCOUNT_FAMILIES,
     SUPPORTED_ASSET_CLASSES,
@@ -27,7 +28,7 @@ def get_project_configuration(*, request_user_uid: str | None) -> ProjectConfigu
         ordering="unique_identifier",
     )
     return ProjectConfigurationResponse(
-        api_version=version("binance-connectors"),
+        api_version=package_version(),
         ms_markets_version=version("ms-markets"),
         supported_account_families=SUPPORTED_ACCOUNT_FAMILIES,
         supported_asset_classes=SUPPORTED_ASSET_CLASSES,
