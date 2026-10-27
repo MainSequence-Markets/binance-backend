@@ -5,8 +5,7 @@ name: binance-connectors-api
 # from this file (ADR 0020). The workloads that reach Markets registries (assets, categories,
 # calendars, accounts, holdings, portfolios, signal metadata) call the Markets API instead of
 # holding grants on mainsequence.markets (ms-markets ADR 0047): each declares view on the
-# MainSequenceMarkets branch, which lets it find the Markets API release, and its workload User is
-# listed in the Markets MARKETS_REGISTRY_WRITERS constant (docs/operations/index.md). Binance
+# MainSequenceMarkets branch, which lets it find the Markets API release. Binance
 # account credentials are application-encrypted columns sealed under the BINANCE_CONNECTORS_DATA_KEY
 # Secret; the workloads that write or read them declare value_reader on it here, and no workload
 # reads per-account Secrets any more (ADR 0021).

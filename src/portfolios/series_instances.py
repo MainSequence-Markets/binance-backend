@@ -161,10 +161,9 @@ def bind_signal_series(signal_uid: str) -> Any:
     ``PortfolioDatasets.register`` binds only the signal a Portfolio row names
     (``Portfolio.signal_uid``). A signal configuration's own signal, read by signal uid, and a
     USD-M portfolio's exposure signal (its Portfolio row carries no ``signal_uid``) are bound
-    with ``PortfolioDatasets.register_signal`` after their runs. It runs on the Markets API
-    (write-policy resource ``portfolio-datasets``), verifies the table against the
-    ``SignalWeightsTS`` contract as the Markets workload, and needs the signal's
-    ``SignalMetadata`` row, which every signal run writes first.
+    with ``PortfolioDatasets.register_signal`` after their runs. It runs on the Markets API,
+    verifies the table against the ``SignalWeightsTS`` contract as the Markets workload, and
+    needs the signal's ``SignalMetadata`` row, which every signal run writes first.
     """
 
     from msm_portfolios.api.datasets import PortfolioDatasets
@@ -187,11 +186,10 @@ def register_portfolio_series(
 ) -> Any:
     """Record a portfolio's instance tables in the Markets catalog and reconcile it.
 
-    ``PortfolioDatasets.register`` runs on the Markets API (write-policy resource
-    ``portfolio-datasets``, ms-markets ADR 0047): values, weights for a spot portfolio, and the
-    signal instance. It is idempotent, so the portfolio Job (and the legacy category builder)
-    calls it after every run. Markets verifies each table, so its workload needs ``data_viewer``
-    on them first.
+    ``PortfolioDatasets.register`` runs on the Markets API (ms-markets ADR 0047): values,
+    weights for a spot portfolio, and the signal instance. It is idempotent, so the portfolio
+    Job (and the legacy category builder) calls it after every run. Markets verifies each table,
+    so its workload needs ``data_viewer`` on them first.
 
     ``signal_uid`` is the portfolio's signal; it is also bound by uid
     (:func:`bind_signal_series`): ``register`` binds only a signal the Portfolio row names, and a

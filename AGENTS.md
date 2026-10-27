@@ -28,9 +28,7 @@ the Markets API (ms-markets ADR 0047): every entrypoint calls a `src/assets/msm_
 which selects ms-markets' remote row backend and attaches only this repository's tables. Use the
 `msm.api` row calls and the set-based helpers in `src/markets_api.py` (one call per set, never one
 per row); never import a Markets table class to build a statement or attach one, and keep every own
-row class's `__required_tables__` to this repository's tables. A new
-Markets write needs its resource in the Markets `MARKETS_REGISTRY_WRITERS` constant for the
-workloads that make it; list it in `docs/operations/index.md#markets-api-access`.
+row class's `__required_tables__` to this repository's tables.
 
 Signal and portfolio time series live only in this repository's instances of the ms-markets
 contracts (`src/portfolios/series_instances.py`, revisions 0019 and 0020). Bind every signal,

@@ -181,30 +181,13 @@ foreign keys to Markets tables are references, not attachments. `Asset.filter(..
 (`AccountHoldingsSnapshots.publish`, `AssetSnapshots.publish`) then run on the Markets API as the
 workload. Reads are set-based: one row call per set of identifiers, never one per row.
 Currency spots and futures are registered with one `CurrencySpot.upsert_many` and one
-`Future.upsert_many` call per registration (resources `currency-spot` and `future`), wherever
-assets are registered: the API and the signal Job's Universe refresh.
+`Future.upsert_many` call per registration, wherever assets are registered: the API and the
+signal Job's Universe refresh.
 
-Two things make the calls work in each Environment:
-
-- the workflow grants every workload that calls Markets `view` on the `MainSequenceMarkets`
-  branch, which lets it find the Markets API release (`api`, from `source_path: api/main.py`);
-  locally, `MARKETS_API_URL` (and `MARKETS_API_TOKEN`) select a Markets API instead;
-- an Environment admin lists the workload User uids in the Markets deployment's
-  `MARKETS_REGISTRY_WRITERS` constant under each resource the workload writes. The Markets API
-  refuses an application's write to any other resource with 403 (`MarketsAccessError`). Reads need
-  no entry.
-
-| Workload | `MARKETS_REGISTRY_WRITERS` resources |
-|---|---|
-| `binance-connectors-api` | `asset-type`, `asset`, `currency-spot`, `future`, `index-type`, `index`, `asset-snapshots`, `asset-category`, `account`, `account-holdings-set`, `account-holdings`, `signal-metadata` |
-| `binance-market-cap-signal` | `asset-type`, `asset`, `currency-spot`, `future`, `index-type`, `index`, `asset-snapshots`, `asset-category`, `signal-metadata`, `portfolio-datasets` |
-| `binance-market-cap-portfolio` | `calendar`, `calendar-date`, `calendar-session`, `calendar-event`, `portfolio`, `signal-metadata`, `portfolio-datasets` |
-| `migrate-binance-credentials` | `account` |
-| `binance-bars-update` | none (reads only) |
-| `migrate-binance-connectors` | none (does not call Markets) |
-
-A person running the CLI (`account register`, `register-top-market-cap-assets`,
-`portfolio mkcap` ...) is not restricted by the constant; the Markets API checks only applications.
+In each Environment, the workflow grants every workload that calls Markets `view` on the
+`MainSequenceMarkets` branch, which lets it find the Markets API release (`api`, from
+`source_path: api/main.py`) and write through it; locally, `MARKETS_API_URL` (and
+`MARKETS_API_TOKEN`) select a Markets API instead.
 
 ### Portfolio Series Cutover
 
@@ -222,9 +205,7 @@ In each Environment, in this order. None of these steps is run by code in this r
 deployment applies the migration, and a person runs the rest.
 
 1. **Markets first.** The Markets deployment runs ms-markets 3.0.0 with revisions 0021 (portfolio
-   catalog) and 0022 applied, and the `MARKETS_REGISTRY_WRITERS` entries of
-   [Markets API Access](#markets-api-access) exist, with the Markets workload able to read the
-   constant.
+   catalog) and 0022 applied.
 2. **Hold the schedules.** Set `scheduled` to false on every signal and portfolio configuration
    (`binance-connectors signal-job pause <uid>`, `PATCH ... {"scheduled": false}` or the CLI's
    `--no-scheduled`) and note which ones were scheduled. Pause the configurations, not the Jobs:

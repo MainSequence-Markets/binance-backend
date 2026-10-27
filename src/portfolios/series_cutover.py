@@ -30,9 +30,9 @@ The move runs once per Environment while the schedules are held, after the migra
 the instances; re-running it copies only the gaps. A configuration with a pending or running Job
 run is skipped and reported; a portfolio that never ran has nothing to move. A rollback is: hold
 the schedules, deploy the previous release, run ``move-series --rollback --execute`` from a
-checkout of this release, resume. The person who runs it needs ``data_viewer`` on the tables read,
-Writer on ``binance-connectors`` (and on ``mainsequence.markets`` for a rollback), and the
-write-policy resource ``portfolio-datasets``. Without ``--execute`` it only counts.
+checkout of this release, resume. The person who runs it needs ``data_viewer`` on the tables read
+and Writer on ``binance-connectors`` (and on ``mainsequence.markets`` for a rollback). Without
+``--execute`` it only counts.
 """
 
 from __future__ import annotations
