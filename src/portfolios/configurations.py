@@ -39,7 +39,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
 from src.market_data.configurations import BinanceBarsConfigurationTable
-from src.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
+from src.metatable_mixins import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 from src.universes.derived_registry import DerivedUniverseTable
 from src.universes.registry import AssetUniverseTable
 

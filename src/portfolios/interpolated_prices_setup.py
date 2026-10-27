@@ -96,8 +96,7 @@ def _revision_contains_table(table_name: str) -> bool:
 
 def _command_env(overrides: dict[str, str]) -> dict[str, str]:
     env = os.environ.copy()
-    # Only the project root: provider references are ``src.``-qualified, and putting ``src/`` itself
-    # on the path would let ``src/metatables.py`` shadow the installed ``metatables`` package.
+    # Only the project root: provider references are ``src.``-qualified.
     paths = [str(_PROJECT_ROOT)]
     existing_pythonpath = env.get("PYTHONPATH")
     if existing_pythonpath:

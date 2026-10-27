@@ -14,7 +14,7 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
-from src.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
+from src.metatable_mixins import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 from src.universes.sources import UniverseSourceTable, utc_now
 
 

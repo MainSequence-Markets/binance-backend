@@ -37,7 +37,7 @@ from sqlalchemy.types import JSON, Uuid
 
 from metatables import EncryptedString
 
-from ..metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
+from ..metatable_mixins import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 from ..settings import BINANCE_CONNECTORS_DATA_KEY_SECRET_NAME, PROJECT_NAMESPACE_SLUG
 
 # Columns that hold a Binance credential. They are encrypted in the application process under the

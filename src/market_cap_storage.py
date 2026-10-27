@@ -11,7 +11,7 @@ from msm.settings import ASSET_IDENTIFIER_DIMENSION
 from sqlalchemy import DateTime, Float, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from src.metatables import BinanceMarketsTimeIndexMetaTableMixin, ProjectStorageNameMixin
+from src.metatable_mixins import BinanceMarketsTimeIndexMetaTableMixin, ProjectStorageNameMixin
 
 
 class BaseCurrencyMarketCapStorage(

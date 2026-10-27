@@ -17,7 +17,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON, Uuid
 
 from mainsequence.client.exceptions import ConflictError
-from src.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
+from src.metatable_mixins import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 
 UTC = dt.timezone.utc
 SOURCE_KIND_MARKET_CAP = "market_cap"

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from importlib.metadata import version
+import sys
+import tomllib
+from importlib.metadata import packages_distributions, version
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -129,3 +131,21 @@ def test_production_code_does_not_use_removed_updater_run_keywords() -> None:
 
     assert "debug_mode=" not in source
     assert "force_update=" not in source
+
+
+def test_no_top_level_src_name_shadows_another_module() -> None:
+    # Hosted runtimes run with PYTHONPATH=/workspace/src:/workspace, so a top-level name under
+    # src/ wins over the standard library and every installed package. src/metatables.py
+    # shadowed the MetaTables client that way (IBKR's first hosted migration failed on import).
+    def normalize(name: str) -> str:
+        return name.lower().replace("_", "-")
+
+    root = Path(__file__).resolve().parents[1]
+    own = normalize(tomllib.loads((root / "pyproject.toml").read_text())["project"]["name"])
+    taken = set(sys.stdlib_module_names) | {
+        name
+        for name, distributions in packages_distributions().items()
+        if own not in {normalize(distribution) for distribution in distributions}
+    }
+    names = {path.stem for path in (root / "src").iterdir() if not path.name.startswith(("_", "."))}
+    assert not names & taken

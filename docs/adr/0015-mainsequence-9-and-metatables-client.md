@@ -11,6 +11,21 @@ to `mainsequence` 9.0.24 and `mainsequence-metatable` 0.1.35 and pins `ms-market
 Date: 2026-10-01 (floors raised to `mainsequence` 9.0.2 and `mainsequence-metatable` 0.1.6 the
 same day)
 
+Amended: 2026-10-27 by the
+[mixins module amendment](#2026-10-27-amendment-project-mixins-module-renamed): the project mixins
+live in `src/metatable_mixins.py`, not `src/metatables.py`.
+
+## 2026-10-27 Amendment: Project Mixins Module Renamed
+
+Hosted runtimes run with `PYTHONPATH=/workspace/src:/workspace` (tdag-django
+`CODE_REPOSITORY_RUNTIME_PYTHONPATH`), so a top-level name under `src/` wins over installed
+packages. `src/metatables.py` therefore shadowed the MetaTables client inside every hosted Job and
+the API; the same collision made IBKR's first hosted migration fail on import (issue #5). The
+project mixins move to `src/metatable_mixins.py`, and `tests/test_sdk8_migration.py` keeps every
+top-level name under `src/` clear of the standard library and of other installed distributions.
+Decision 5 (subprocesses get only the repository root on `PYTHONPATH`) stays; it no longer guards
+against this shadowing.
+
 ## Context
 
 `mainsequence` 9 moved MetaTables out of the SDK into the separate `mainsequence-metatable`

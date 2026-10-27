@@ -26,7 +26,7 @@ from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..binance_raw_locations import normalize_frequency_id
-from ..metatables import BinanceMarketsTimeIndexMetaTableMixin, ProjectStorageNameMixin
+from ..metatable_mixins import BinanceMarketsTimeIndexMetaTableMixin, ProjectStorageNameMixin
 
 
 def _time_index_column() -> Mapped[dt.datetime]:

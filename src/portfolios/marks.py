@@ -18,7 +18,7 @@ from sqlalchemy import DateTime, Float, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from metatables import TimeIndexTableRef, TimeIndexTableUpdater
-from src.metatables import BinanceMarketsTimeIndexMetaTableMixin, ProjectStorageNameMixin
+from src.metatable_mixins import BinanceMarketsTimeIndexMetaTableMixin, ProjectStorageNameMixin
 
 
 class BinancePortfolioMarkStorage(

@@ -19,7 +19,7 @@ from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, String, Text, 
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
-from src.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
+from src.metatable_mixins import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 
 BarKind = Literal["trade_time"]
 BAR_KINDS: tuple[BarKind, ...] = ("trade_time",)

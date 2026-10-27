@@ -25,7 +25,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
-from src.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
+from src.metatable_mixins import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 from src.universes.registry import AssetUniverseTable
 from src.universes.sources import utc_now
 

@@ -19,7 +19,7 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON, Uuid
 
-from ..metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
+from ..metatable_mixins import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 from ..settings import (
     BINANCE_COINM_FUTURES_MARKET_TYPE,
     BINANCE_COINM_FUTURES_VENUE,

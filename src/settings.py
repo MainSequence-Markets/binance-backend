@@ -11,7 +11,7 @@ PROJECT_NAMESPACE_SLUG = PROJECT_NAMESPACE.replace("-", "_")
 # Physical table "app" segment for project-owned MetaTables. ms-markets names every table
 # ``ms_markets__<identifier>__<namespace>`` (msm.base.MARKETS_TABLE_APP is hard-coded); project-owned
 # tables use this project app instead so they are clearly owned by this project rather than the shared
-# ms-markets app. See src/metatables.py (data tables) and src/migrations (Alembic version table).
+# ms-markets app. See src/metatable_mixins.py (data tables) and src/migrations (Alembic version table).
 PROJECT_TABLE_APP = PROJECT_NAMESPACE_SLUG
 
 BINANCE_SPOT_EXCHANGE_INFO_URL = (
