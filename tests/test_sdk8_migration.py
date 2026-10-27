@@ -20,7 +20,7 @@ def test_runtime_dependency_versions_are_sdk9_targets() -> None:
     assert Version("0.1.57") <= Version(version("mainsequence-metatable")) < Version("0.2")
     # Exactly the release the Environment's MainSequence Markets deployment runs: 3.0.0 brings the
     # Markets API client and the portfolio contract instances (ms-markets ADR 0047).
-    assert Version(version("ms-markets")) == Version("3.0.0")
+    assert Version(version("ms-markets")) == Version("3.0.1")
 
 
 def test_fixed_identity_nodes_use_sdk8_output_table_hook() -> None:

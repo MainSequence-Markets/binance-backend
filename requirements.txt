@@ -169,7 +169,7 @@ more-itertools==11.1.0
     # via
     #   jaraco-classes
     #   jaraco-functools
-ms-markets==3.0.0
+ms-markets==3.0.1
     # via binance-connectors
 narwhals==2.22.1
     # via scikit-learn

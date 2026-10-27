@@ -95,12 +95,12 @@ configuration's `portfolio_uid`, and deleting a Derived Universe deletes its map
 
 The repository pins what the Environment runs. The upgrade run's read-only check on 2026-10-11
 found MetaTables at 0.1.34 and MainSequence Markets at `ms-markets` 2.2.10 in Production and
-development. `pyproject.toml` now requires exactly `ms-markets` 3.0.0 (the Markets API client and
+development. `pyproject.toml` now requires exactly `ms-markets` 3.0.1 (the Markets API client and
 the portfolio contract instances, ms-markets ADR 0047) and `mainsequence-metatable` 0.1.57 or later,
 with `mainsequence` 9.0.32 or later; `uv.lock` and `requirements.txt` resolve the published
-ms-markets 3.0.0, `mainsequence` 9.0.33 and MetaTables 0.1.57. Push it only after that
+ms-markets 3.0.1, `mainsequence` 9.0.33 and MetaTables 0.1.57. Push it only after that
 Environment's Markets deployment runs
-3.0.0 with its revisions 0021 and 0022 applied
+3.0.1 with its revisions 0021 and 0022 applied
 ([ADR 0020](../adr/0020-workload-access-and-table-owning-team.md), [ADR 0021](../adr/0021-application-encrypted-account-credentials.md)).
 An API older than 0.1.19 still reports the runtime-switch fields that 0.1.19 removed. The client
 rejects its runtime context, so the migration Job fails before it migrates anything and the API does
@@ -212,7 +212,7 @@ Universe memberships that change over time, so history is copied, never recomput
 In each Environment, in this order. None of these steps is run by code in this repository; the
 deployment applies the migration, and a person runs the rest.
 
-1. **Markets first.** The Markets deployment runs ms-markets 3.0.0 with revisions 0021 (portfolio
+1. **Markets first.** The Markets deployment runs ms-markets 3.0.1 with revisions 0021 (portfolio
    catalog) and 0022 applied.
 2. **Hold the schedules.** Set `scheduled` to false on every signal and portfolio configuration
    (`binance-connectors signal-job pause <uid>`, `PATCH ... {"scheduled": false}` or the CLI's

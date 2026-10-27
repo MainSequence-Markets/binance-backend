@@ -14,7 +14,7 @@ dependencies = [
     # ms-markets 3.0.0 requires mainsequence-metatable 0.1.57 or later.
     "mainsequence-metatable>=0.1.57,<0.2",
     # Exactly the ms-markets release the Environment's MainSequence Markets deployment runs.
-    "ms-markets[portfolios]==3.0.0",
+    "ms-markets[portfolios]==3.0.1",
     "pip>=26.2.2",
     "setuptools>=82.0.1",
     "uvicorn==0.52.4",
