@@ -40,8 +40,10 @@ The workflow (API 3.0.0) declares every resource the project deploys
 | `migrate-binance-connectors` | `job` | the deployment migration Job, `src/jobs/migrate_binance_connectors.py` |
 | `migrate-binance-credentials` | `job` | the one-off credential migration, `src/jobs/migrate_binance_credentials.py`, run by hand ([ADR 0021](../adr/0021-application-encrypted-account-credentials.md)) |
 | `binance-bars-update` | `job` | the manual bars Job, `src/cli/run_bars_datanode_entry.py` |
-| `binance-market-cap-signal` | `job` | the signal Job, `src/jobs/run_binance_market_cap_signal.py`, daily at 00:30 UTC |
-| `binance-market-cap-portfolio` | `job` | the portfolio Job, `src/jobs/run_binance_market_cap_portfolio.py`, daily at 02:00 UTC |
+| `binance-market-cap-signal` | `job` | the signal Job, `src/jobs/run_binance_market_cap_signal.py`, one signal configuration per run, no schedule |
+| `binance-market-cap-portfolio` | `job` | the portfolio Job, `src/jobs/run_binance_market_cap_portfolio.py`, one portfolio configuration per run, no schedule |
+| `binance-market-cap-signal-dispatcher` | `job` | the signal dispatcher, `src/jobs/dispatch_binance_market_cap_signal.py`, daily at 00:30 UTC |
+| `binance-market-cap-portfolio-dispatcher` | `job` | the portfolio dispatcher, `src/jobs/dispatch_binance_market_cap_portfolio.py`, daily at 02:00 UTC |
 
 Its execution graph deploys the API only after the migration Job succeeds:
 
@@ -64,17 +66,18 @@ candidate image and applies, in order:
 A failed migration stops the rollout and the previous release keeps serving. The Job applies only
 this repository's providers: the ms-markets schema is migrated by the ms-markets deployment.
 
-The bars, signal and portfolio Jobs are declared in the same file, but no step references them. The
-steps form one connected group, which runs only when every target in it admits the push. A Job
-named in it would tie its promotion to the API's, and the backend would still not hold the Job's
-new image back until the migration ends: a Job's image step activates the image as soon as it is
-ready (tdag-django `f16c42249`;
+The bars, signal and portfolio Jobs and the two dispatchers are declared in the same file, but no
+step references them. The steps form one connected group, which runs only when every target in it
+admits the push. A Job named in it would tie its promotion to the API's, and the backend would
+still not hold the Job's new image back until the migration ends: a Job's image step activates the
+image as soon as it is ready (tdag-django `f16c42249`;
 [ADR 0020](../adr/0020-workload-access-and-table-owning-team.md#consequences)).
 
 So each of these Jobs keeps its own promotion policy:
 
-- **Signal and portfolio Jobs:** a push promotes their image independently of the migration. A run
-  before the migration ends, or after it fails, uses the new image against the previous schema.
+- **Signal and portfolio Jobs and their dispatchers:** a push promotes their image independently of
+  the migration. A run before the migration ends, or after it fails, uses the new image against the
+  previous schema.
 - **Bars Job:** promotion is disabled, so it keeps its image.
 
 That is why revisions stay backward compatible: add first, and drop or rename in a later release
@@ -126,7 +129,8 @@ Rules:
   project tables reference; this repository does not migrate them.
 - Commit the revision with the code that needs it, and keep it usable by the release still serving:
   add first, drop or rename in a later release. Keep the new code usable on the previous schema
-  too, because the signal and portfolio Jobs can run the new image before the migration ends.
+  too, because the signal and portfolio Jobs and their dispatchers can run the new image before the
+  migration ends.
 - Never run `metatables migrations upgrade` or `downgrade` against a hosted runtime, and never
   migrate at application startup.
 
@@ -138,12 +142,14 @@ what each one needs, and the push grants it with the pusher's authority
 
 | Key | Declared access |
 |---|---|
-| `binance-connectors-api` | `reader` on the MetaTables and MainSequenceMarkets branches; `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret; `runner` on `binance-market-cap-signal` and `binance-market-cap-portfolio`, whose runs it starts |
+| `binance-connectors-api` | `reader` on the MetaTables and MainSequenceMarkets branches; `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret; `runner` on `binance-market-cap-signal` and `binance-market-cap-portfolio`, whose runs it starts; `viewer` on `binance-market-cap-signal-dispatcher` and `binance-market-cap-portfolio-dispatcher`, whose schedules it reports |
 | `migrate-binance-connectors` | `reader` on the MetaTables branch |
 | `migrate-binance-credentials` | `reader` on the MetaTables and MainSequenceMarkets branches; `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret |
 | `binance-bars-update` | `reader` on the MetaTables and MainSequenceMarkets branches |
 | `binance-market-cap-signal` | `reader` on the MetaTables and MainSequenceMarkets branches |
 | `binance-market-cap-portfolio` | `reader` on the MetaTables and MainSequenceMarkets branches |
+| `binance-market-cap-signal-dispatcher` | `reader` on the MetaTables branch; `runner` on `binance-market-cap-signal`, whose runs it starts |
+| `binance-market-cap-portfolio-dispatcher` | `reader` on the MetaTables and MainSequenceMarkets branches; `runner` on `binance-market-cap-portfolio`, whose runs it starts |
 
 The MetaTables and MainSequenceMarkets entries name other repositories' branches. The push must
 therefore resolve to a person who manages these workloads and can view those branches, such as an
@@ -166,9 +172,11 @@ tables belong to one platform Team per Environment:
    grants the Team Writer on both namespaces, keeping every existing grant. Its Writer on
    `mainsequence.markets` is no longer needed by any workload; the cutover below removes it once
    the history is moved.
-4. **Members.** The Team's members are the workload Users of the six resources above
+4. **Members.** The Team's members are the workload Users of the eight resources above
    (`workload_user_uid` on each Job and on the API release). A resource's workload User exists once a
    push applies its declaration, and a recreated resource has a new one that needs membership again.
+   The dispatchers read the configuration tables (and the portfolio dispatcher its preflight's
+   inputs), so they need membership before their first scheduled run.
 
 ### Markets API Access
 
@@ -208,8 +216,9 @@ deployment applies the migration, and a person runs the rest.
    catalog) and 0022 applied.
 2. **Hold the schedules.** Set `scheduled` to false on every signal and portfolio configuration
    (`binance-connectors signal-job pause <uid>`, `PATCH ... {"scheduled": false}` or the CLI's
-   `--no-scheduled`) and note which ones were scheduled. Pause the configurations, not the Jobs:
-   the push re-applies the Jobs' declared schedules. Start no manual run until step 8.
+   `--no-scheduled`) and note which ones were scheduled. Pause the configurations, not the
+   dispatchers: the push re-applies the dispatchers' declared schedules. Start no manual run until
+   step 8.
 3. **Push.** An Organization admin pushes (the workloads declare reader on the MainSequenceMarkets
    branch). The migration Job applies 0019, 0020 and 0021 (which drops the unused
    Markets-namespace `InterpolatedPrices` table revision 0003 created) and registers the six
@@ -426,15 +435,18 @@ manual run succeeds in the intended environment.
 ## Signal And Portfolio Jobs
 
 Signal and portfolio configurations run on two Jobs declared in
-`.mainsequence/workflows/binance-connectors-api.yaml`, one per kind
-([ADR 0018](../adr/0018-workflow-declared-configuration-jobs.md)). No code creates a Job: since
-`mainsequence` 9.0.2 only a workflow declaration can, and the push that carries a declaration creates
-its Job.
+`.mainsequence/workflows/binance-connectors-api.yaml`, one per kind, and two dispatcher Jobs in the
+same file start their daily runs
+([ADR 0018](../adr/0018-workflow-declared-configuration-jobs.md#2026-10-27-amendment-dispatcher-jobs-hold-the-schedules)).
+No code creates a Job: since `mainsequence` 9.0.2 only a workflow declaration can, and the push that
+carries a declaration creates its Job.
 
-| Key | Display name | Daily schedule | Scheduled argument |
+| Key | Display name | Daily schedule | Arguments |
 |---|---|---|---|
-| `binance-market-cap-signal` | `Binance Market Cap Signal` | `30 0 * * *` UTC | `--scheduled` |
-| `binance-market-cap-portfolio` | `Binance Market Cap Portfolio` | `0 2 * * *` UTC | `--scheduled` |
+| `binance-market-cap-signal` | `Binance Market Cap Signal` | none | `--configuration-uid <uid>` |
+| `binance-market-cap-portfolio` | `Binance Market Cap Portfolio` | none | `--configuration-uid <uid>` |
+| `binance-market-cap-signal-dispatcher` | `Binance Market Cap Signal Dispatcher` | `30 0 * * *` UTC | `--scheduled` |
+| `binance-market-cap-portfolio-dispatcher` | `Binance Market Cap Portfolio Dispatcher` | `0 2 * * *` UTC | `--scheduled` |
 
 How they run:
 
@@ -445,29 +457,36 @@ How they run:
   - A run is refused while the configuration's newest run is pending or running, or while the Job's
     image is not ready, which includes the image build after each push.
   - A portfolio run also needs an allowed preflight.
-- **The scheduled run executes nothing itself.** It starts one `--configuration-uid` run for each
-  configuration whose `scheduled` flag is true. It skips configurations with a pending or running
-  run and portfolios whose preflight is blocked, prints what it launched, skipped and failed, and
-  fails if any start failed.
+- **The scheduled run is the dispatcher's, and it executes nothing itself.** It starts one
+  `--configuration-uid` run of its kind's Job for each configuration whose `scheduled` flag is true.
+  It skips configurations with a pending or running run and portfolios whose preflight is blocked,
+  prints what it launched, skipped and failed, and fails if any start failed.
 - **`scheduled` is the only per-configuration operational setting**, and it defaults to true.
   `POST /v1/signal-jobs/{uid}/actions/pause` and `resume` set it for a signal. `PATCH` sets it for
   either kind, and so do the CLI's `--scheduled` and `--no-scheduled`.
 - **Schedule and compute belong to the declarations:** 0.25 CPU, 0.5 GiB and 3600 seconds for
-  each Job. To change them, edit the workflow file and push. A push re-applies the declared
-  schedule, so a schedule edited on the platform lasts only until the next push.
-- **Run history comes from each Job's 500 newest runs.** Configuration responses report the Job as
-  `job_uid` and `job`. Run lists and `/v1/operations/job-runs/{uid}` find a configuration's runs by
-  their `--configuration-uid` argument.
+  each of the four Jobs. To change them, edit the workflow file and push. A push re-applies the
+  declared schedules, so a schedule edited on the platform lasts only until the next push. The
+  kind's Jobs declare `task_schedule: null` and `scheduled_command_args: []`, because a push
+  changes only the fields a declaration states: the first push of this layout removes any schedule
+  earlier pushes attached to them.
+- **Run history comes from each Job's 500 newest runs.** Configuration responses report the kind's
+  Job as `job_uid` and `job`, with the schedule of its dispatcher; a signal is `ready` when it is
+  scheduled and the dispatcher has a schedule. Run lists and `/v1/operations/job-runs/{uid}` find a
+  configuration's runs by their `--configuration-uid` argument. A dispatcher's run is not a
+  configuration run, so that route does not return it.
 
-The API declares `runner` on both Jobs, so manual runs through the API work once its workload User has
-table access through the Team. The scheduled run cannot start runs of its own Job yet. A JobRun acts
-as its Job's workload User, which holds no grant on that Job (tdag-django #841), and the workflow
-file cannot declare access to the resource itself. So the scheduled run's `Job.filter(name=...)`
-finds nothing and it fails with "does not exist on this branch yet". Starting a run would also need
-`runner` on the Job. Until the design changes, someone who manages each Job grants the Job's own
-workload User `runner` on it after the push. Whether the platform accepts that grant has not been
-checked ([ADR 0020](../adr/0020-workload-access-and-table-owning-team.md#consequences)).
-Confirm it on the first scheduled run.
+Starting runs of a Job needs `runner` on it. A JobRun acts as its own Job's workload User, which
+holds no grant on that Job (tdag-django #841), and a workflow resource cannot declare access to
+itself (`validate-workflow` answers `self_reference`). So the scheduled run lives on a separate
+dispatcher Job, whose workload User declares `runner` on its kind's Job: it finds that Job by name,
+reads its newest runs and calls `run_job`. Both dispatchers declare `reader` on the MetaTables
+branch, to read the configurations. Only the portfolio dispatcher declares `reader` on the
+MainSequenceMarkets branch, because its preflight reads Markets registries (assets and calendars);
+the signal dispatcher reaches no Markets registry. The API declares `runner` on both kinds' Jobs,
+whose runs it starts, and `viewer` on both dispatchers, whose schedules it reports. Manual runs and
+scheduled runs work once the workload Users have table access through the Team; neither has run on
+the platform yet.
 
 ### Cleanup Of Per-Configuration Jobs
 
@@ -476,18 +495,19 @@ Before ADR 0018, the API created one Job per configuration. That worked with SDK
 so no push deletes it. Nothing refers to it any more, but it keeps its schedule and its old image.
 Its runs fail or repeat work until it is deleted.
 
-On each platform branch, after the push that creates the two declared Jobs:
+On each platform branch, after the push that creates the four declared Jobs:
 
 1. List the candidates from a checkout of the branch:
    `mainsequence code-repository jobs list --filter "name__contains=Binance Market Cap"`.
-   - The two declared Jobs are named exactly `Binance Market Cap Signal` and
-     `Binance Market Cap Portfolio`.
+   - The four declared Jobs are named exactly `Binance Market Cap Signal`,
+     `Binance Market Cap Portfolio`, `Binance Market Cap Signal Dispatcher` and
+     `Binance Market Cap Portfolio Dispatcher`.
    - A per-configuration Job is named `Binance Market Cap Signal — <configuration name> [<UID
      prefix>]` or `Binance Market Cap Portfolio — <configuration name> [<UID prefix>]`.
 2. Delete each per-configuration Job in the platform UI, or with
    `uv run python -c "from mainsequence.client import Job; Job.destroy_by_uid('<Job UID>')"`.
    The `mainsequence` 9.0.24 CLI has no Job delete command. Deleting a Job also deletes its JobRuns.
-3. Check that the list from step 1 shows only the two declared Jobs.
+3. Check that the list from step 1 shows only the four declared Jobs.
 
 On 2026-10-11 the platform's `main` branch had no Job named like `Binance Market Cap`, so there is
 nothing to delete there.
@@ -593,11 +613,12 @@ To refresh the market-cap state artifact from Binance before registration:
 - The upgrade run's audit on 2026-10-11 found no Team that owns this application's tables in any
   Environment. An Organization admin creates it before the first hosted migration
   ([Workload access and the owning Team](#workload-access-and-the-owning-team)).
-- The scheduled signal and portfolio runs cannot yet start configuration runs of their own Job
+- No dispatcher has run on the platform yet: the push that creates them, their Team membership
+  and their first scheduled runs are still to be checked
   ([Signal and Portfolio Jobs](#signal-and-portfolio-jobs)).
-- The signal and portfolio Jobs promote with every push, independently of the migration. Their
-  launchers have no schema gate, so a run before the migration ends uses the new image against
-  the previous schema; backward-compatible revisions keep that safe
+- The signal and portfolio Jobs and their dispatchers promote with every push, independently of
+  the migration. Their launchers have no schema gate, so a run before the migration ends uses the
+  new image against the previous schema; backward-compatible revisions keep that safe
   ([Deployment and migrations](#deployment-and-migrations)).
 - `metatables migrations revision --autogenerate` refuses a provider whose newly reserved tables
   do not exist yet while the history has heads: "Refusing to autogenerate a migration ... cannot
@@ -611,8 +632,8 @@ To refresh the market-cap state artifact from Binance before registration:
   ([ADR 0020](../adr/0020-workload-access-and-table-owning-team.md#consequences)).
 - The bars Job (`binance-bars-update` in `.mainsequence/workflows/binance-connectors-api.yaml`)
   declares no schedule; schedules and per-run arguments remain deployment configuration.
-- Every signal configuration shares the signal Job's schedule and compute, and every portfolio
-  configuration shares the portfolio Job's. A configuration's run history covers its Job's 500
-  newest runs.
+- Every signal configuration shares the signal dispatcher's schedule and the signal Job's compute,
+  and every portfolio configuration shares the portfolio dispatcher's schedule and the portfolio
+  Job's compute. A configuration's run history covers its Job's 500 newest runs.
 - Dashboard release operations are not active yet because the repository only contains the scaffold app.
 - The new Binance DataNodes were implemented but were not run in this task.

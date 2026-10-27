@@ -9,6 +9,84 @@ runs of its own Job.
 
 Date: 2026-10-04
 
+Amended: 2026-10-27 by the
+[dispatcher Jobs amendment](#2026-10-27-amendment-dispatcher-jobs-hold-the-schedules): two
+dispatcher Jobs hold the daily schedules and start the scheduled runs, and each kind's Job runs only
+when started. Where decisions 1, 2 and 5 and the consequences below disagree with it, the amendment
+applies.
+
+## 2026-10-27 Amendment: Dispatcher Jobs Hold The Schedules
+
+### Context
+
+Decision 2 put the scheduled run on the kind's own Job, where it starts runs of that same Job. Under
+workflow API 3.0.0, which the file declares since issue #3, starting a run needs `runner` on the
+Job. A JobRun acts as its Job's workload User, which holds no grant on that Job (tdag-django #841),
+and a workflow resource cannot declare access to itself: `validate-workflow` answers
+`self_reference`. So the scheduled run's `Job.filter(name=...)` finds nothing and fails with "does
+not exist on this branch yet", and `run_job` would need `runner` as well. This follows from the
+documented rules; no scheduled run has been observed failing, because none has run on the platform.
+[ADR 0020](0020-workload-access-and-table-owning-team.md#consequences) left it open, with a grant by
+hand that was never checked. alpaca-connectors met the same problem and adopted dispatcher Jobs
+(its ADR 0013, decision 8); this amendment applies that design (issue #4).
+
+### Decision
+
+1. `.mainsequence/workflows/binance-connectors-api.yaml` declares one dispatcher Job per kind,
+   outside `execution.steps`, after the kind's Job:
+
+   | Key | Name | Execution path | Daily crontab (UTC) | Declared access |
+   |---|---|---|---|---|
+   | `binance-market-cap-signal-dispatcher` | `Binance Market Cap Signal Dispatcher` | `src/jobs/dispatch_binance_market_cap_signal.py` | `30 0 * * *` | `runner` on `binance-market-cap-signal`; `reader` on the MetaTables branch |
+   | `binance-market-cap-portfolio-dispatcher` | `Binance Market Cap Portfolio Dispatcher` | `src/jobs/dispatch_binance_market_cap_portfolio.py` | `0 2 * * *` | `runner` on `binance-market-cap-portfolio`; `reader` on the MetaTables and MainSequenceMarkets branches |
+
+   - A dispatcher carries its kind's former crontab and `scheduled_command_args: ["--scheduled"]`,
+     with the same compute and promotion policy as the kind's Job (decision 1).
+   - Its entry point takes only `--scheduled` and calls `dispatch_scheduled_configurations`,
+     unchanged from decision 2. With `runner` on the kind's Job it finds that Job by name, reads
+     its newest runs and starts one `--configuration-uid` run per scheduled configuration.
+   - The signal dispatcher reads only the signal configuration table, through MetaTables, so it
+     declares no MainSequenceMarkets access. The portfolio dispatcher's preflight reads the quote
+     Asset and the rebalance Calendar through the Markets API, so it declares `reader` on the
+     MainSequenceMarkets branch.
+   - Both read this application's tables, so their workload Users join the Environment's Team
+     (ADR 0020).
+2. The kind's Job keeps manual runs only. Its entry point takes only `--configuration-uid`, and its
+   declaration states `task_schedule: null` and `scheduled_command_args: []`: a push changes only
+   the fields a declaration states, and would otherwise keep a schedule an earlier push attached.
+   Its key, name and execution path do not change, so a push keeps its identity.
+3. The API keeps `runner` on the two kinds' Jobs and declares `viewer` on the two dispatchers.
+   Responses (decision 5) report the kind's Job as `job_uid` and `job`, with the dispatcher's
+   schedule. A signal is `ready` when it is scheduled and the dispatcher has a schedule, and the
+   schedule is null while no dispatcher exists.
+
+### Consequences
+
+- **The scheduled run is a run of the dispatcher.** It acts as the dispatcher's workload User and
+  uses that User's `runner` on the kind's Job, which replaces the consequence "The scheduled run
+  starts runs of its own Job from inside that Job". `/v1/operations/job-runs/{uid}` does not return
+  a dispatcher's run, because it is not a run of a configuration Job.
+- **The push creates two Jobs with new workload Users.** They need Team membership before their
+  first scheduled run; otherwise the run fails on its first table read.
+- **Configuration responses keep their shape**, so the monitor still shows one shared schedule per
+  kind.
+- **Four declared Jobs share the `Binance Market Cap` prefix.** The cleanup of per-configuration
+  Jobs in [Operations](../operations/index.md#cleanup-of-per-configuration-jobs) lists all four.
+
+### Verification
+
+- `pytest` (network sockets blocked) passes 512 tests and `ruff check` passes. The tests cover the
+  dispatcher declarations and their access, the kind's Jobs' explicit null schedule, both parsers
+  and launchers, the dispatcher lookup, the reported schedule and lifecycle, and the API's
+  `viewer` entries. One test runs the signal dispatcher's entry point with the platform and
+  MetaTables replaced, and fails if anything asks for a Markets API client.
+- On 2026-10-27 the backend's `validate-workflow` action (branch
+  `69215faa-004e-416c-9302-ac0f918215c5`) answered `valid: true` for API 3.0.0 with no errors or
+  warnings.
+- **Not verified:** the push that creates the dispatchers and clears the kind's Jobs' schedules; a
+  hosted scheduled run, including `run_job` from inside a dispatcher's runtime; and the API reading
+  a dispatcher's schedule with `viewer`.
+
 ## Context
 
 [ADR 0013](0013-universe-backed-market-cap-portfolios.md) gave each Signal Configuration and each

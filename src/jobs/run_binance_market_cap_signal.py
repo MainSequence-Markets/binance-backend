@@ -1,7 +1,8 @@
 """Entry point of the workflow-declared `binance-market-cap-signal` Job (ADR 0018).
 
-`--configuration-uid <uid>` executes one signal configuration; `--scheduled` (the Job's
-scheduled run) starts one run per scheduled signal configuration.
+`--configuration-uid <uid>` executes one signal configuration. The API, the CLI and the
+`binance-market-cap-signal-dispatcher` Job's scheduled run start these runs; the Job has no
+schedule of its own.
 """
 
 from __future__ import annotations

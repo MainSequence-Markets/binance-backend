@@ -43,7 +43,8 @@ the persisted Future mappings plus the one canonical
 `BinancePerpetualFundingRateTS` dataset. Neither workflow accepts a TimeIndexMetaTable UID.
 
 Signal and portfolio configurations run on the two Jobs declared in
-`.mainsequence/workflows/binance-connectors-api.yaml`, one per kind
+`.mainsequence/workflows/binance-connectors-api.yaml`, one per kind, and a dispatcher Job per kind
+starts the daily scheduled runs
 ([ADR 0018](adr/0018-workflow-declared-configuration-jobs.md)).
 
 - **Requests.** Create and update requests accept `scheduled` (default true). It decides whether
@@ -51,8 +52,10 @@ Signal and portfolio configurations run on the two Jobs declared in
   `job` settings gets 422, because the schedule and compute belong to the workflow file.
 - **Signal actions.** `pause` and `resume` set `scheduled`. `reconcile` only ensures the signal's
   metadata.
-- **Responses.** They report the kind's Job as `job_uid` and `job` (its schedule, compute and
-  image). Both are null until a push creates the Job on the branch.
+- **Responses.** They report the kind's Job as `job_uid` and `job`: its compute and image, with
+  the schedule of the kind's dispatcher. Both are null until a push creates the Job on the branch,
+  and the schedule is null while the dispatcher does not exist. A signal is `ready` when it is
+  scheduled and the dispatcher has a schedule.
 - **Runs.** A run returns 202 with the JobRun UID and a `status_url`. Run lists and
   `/v1/operations/job-runs/{job_run_uid}` find a configuration's runs by their
   `--configuration-uid` argument.

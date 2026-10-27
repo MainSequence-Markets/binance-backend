@@ -33,11 +33,16 @@ resources:
           policy: value_reader
       # The API starts per-configuration runs (`--configuration-uid <uid>`) of these Jobs and reads
       # their runs (ADR 0018). Starting a run needs `runner` on the Job; the API never changes them.
+      # Configuration responses report the schedule of each kind's dispatcher, which `viewer` sees.
       resources:
         - key: binance-market-cap-signal
           policy: runner
         - key: binance-market-cap-portfolio
           policy: runner
+        - key: binance-market-cap-signal-dispatcher
+          policy: viewer
+        - key: binance-market-cap-portfolio-dispatcher
+          policy: viewer
 
   - key: migrate-binance-connectors
     kind: job
@@ -108,17 +113,69 @@ resources:
         - repository: MainSequenceMarkets
           policy: reader
 
-  # One shared Job per configuration kind (ADR 0018). The API starts a manual run with
-  # `--configuration-uid <uid>`; the scheduled run (`--scheduled`) starts one such run for every
-  # configuration whose `scheduled` flag is set. No step references them: a push promotes their
-  # image independently of the migration, so revisions must stay backward compatible (ADR 0020).
-  # A push re-applies the declared schedule.
+  # One shared Job per configuration kind (ADR 0018). The API, the CLI and the kind's dispatcher
+  # below start a run with `--configuration-uid <uid>`. These Jobs have no schedule: the scheduled
+  # run starts runs of the kind's Job, and a Job cannot declare access to itself. A push changes
+  # only the fields a declaration states, so `task_schedule: null` and the empty
+  # `scheduled_command_args` remove any schedule earlier pushes set. No step references the four
+  # Jobs: a push promotes their image independently of the migration, so revisions must stay
+  # backward compatible (ADR 0020).
   - key: binance-market-cap-signal
     kind: job
     spec:
       name: Binance Market Cap Signal
-      description: Run one signal configuration (--configuration-uid) or start a run per scheduled one (--scheduled).
+      description: Run one signal configuration (--configuration-uid).
       execution_path: src/jobs/run_binance_market_cap_signal.py
+      cpu_request: "0.25"
+      memory_request: "0.5"
+      max_runtime_seconds: 3600
+      spot: false
+      task_schedule: null
+      scheduled_command_args: []
+      automatic_redeployment:
+        enabled: true
+        tag_regex: null
+    access:
+      branches:
+        - repository: MetaTables
+          policy: reader
+        - repository: MainSequenceMarkets
+          policy: reader
+
+  - key: binance-market-cap-portfolio
+    kind: job
+    spec:
+      name: Binance Market Cap Portfolio
+      description: Run one portfolio configuration (--configuration-uid).
+      execution_path: src/jobs/run_binance_market_cap_portfolio.py
+      cpu_request: "0.25"
+      memory_request: "0.5"
+      max_runtime_seconds: 3600
+      spot: false
+      task_schedule: null
+      scheduled_command_args: []
+      automatic_redeployment:
+        enabled: true
+        tag_regex: null
+    access:
+      branches:
+        - repository: MetaTables
+          policy: reader
+        - repository: MainSequenceMarkets
+          policy: reader
+
+  # The kinds' daily scheduled runs (ADR 0018). Each dispatcher's scheduled run (`--scheduled`)
+  # reads the scheduled configurations and starts one run of its kind's Job per configuration,
+  # through `runner` on that Job (src/operations/portfolio_jobs.py). A push re-applies the declared
+  # schedule. The signal dispatcher reads only this repository's configuration table, so it needs
+  # no Markets API; the portfolio dispatcher's preflight reads Markets registries (assets,
+  # calendars) through it.
+  - key: binance-market-cap-signal-dispatcher
+    kind: job
+    spec:
+      name: Binance Market Cap Signal Dispatcher
+      description: Start one Binance Market Cap Signal run per scheduled signal configuration (--scheduled).
+      execution_path: src/jobs/dispatch_binance_market_cap_signal.py
       cpu_request: "0.25"
       memory_request: "0.5"
       max_runtime_seconds: 3600
@@ -136,15 +193,16 @@ resources:
       branches:
         - repository: MetaTables
           policy: reader
-        - repository: MainSequenceMarkets
-          policy: reader
+      resources:
+        - key: binance-market-cap-signal
+          policy: runner
 
-  - key: binance-market-cap-portfolio
+  - key: binance-market-cap-portfolio-dispatcher
     kind: job
     spec:
-      name: Binance Market Cap Portfolio
-      description: Run one portfolio configuration (--configuration-uid) or start a run per scheduled one (--scheduled).
-      execution_path: src/jobs/run_binance_market_cap_portfolio.py
+      name: Binance Market Cap Portfolio Dispatcher
+      description: Start one Binance Market Cap Portfolio run per scheduled portfolio configuration (--scheduled).
+      execution_path: src/jobs/dispatch_binance_market_cap_portfolio.py
       cpu_request: "0.25"
       memory_request: "0.5"
       max_runtime_seconds: 3600
@@ -164,6 +222,9 @@ resources:
           policy: reader
         - repository: MainSequenceMarkets
           policy: reader
+      resources:
+        - key: binance-market-cap-portfolio
+          policy: runner
 
 execution:
   steps:

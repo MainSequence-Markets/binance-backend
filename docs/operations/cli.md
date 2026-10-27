@@ -102,9 +102,10 @@ session that can read it, or a workload that declares it.
 ## Portfolios
 
 The preferred ADR 0013 workflow uses durable resources. Two Jobs declared in the workflow file run
-them, one for signals and one for portfolios
-([ADR 0018](../adr/0018-workflow-declared-configuration-jobs.md)). A configuration holds no
-schedule or compute of its own: `--no-scheduled` leaves it out of its Job's daily scheduled run.
+them, one for signals and one for portfolios, and a dispatcher Job per kind starts their daily
+scheduled runs ([ADR 0018](../adr/0018-workflow-declared-configuration-jobs.md)). A configuration
+holds no schedule or compute of its own: `--no-scheduled` leaves it out of its kind's daily
+scheduled run.
 
 ```bash
 binance-connectors signal-job create --name "Top crypto market cap" --universe-uid <UNIVERSE_UID>
@@ -140,7 +141,7 @@ deployment migration Job prints, adding `--sqlalchemy-url sqlite:///<file>` with
 file that `metatables --local runtime status` reports, then run the command again
 ([Known gaps](index.md#known-gaps)).
 Hosted environments get the storage from the deployment workflow's migration Job once a committed
-revision creates the table. Portfolio preflight and `--check-only` never register assets, publish data, generate a revision, or apply a migration; `--check-only` verifies the environment the process selects. The signal and portfolio Job entry points take `--configuration-uid <uid>` for one configuration or `--scheduled` for the Job's scheduled run, and no other arguments.
+revision creates the table. Portfolio preflight and `--check-only` never register assets, publish data, generate a revision, or apply a migration; `--check-only` verifies the environment the process selects. The signal and portfolio Job entry points take only `--configuration-uid <uid>`, one configuration per run; their dispatchers' entry points take only `--scheduled`, the daily scheduled run.
 
 Copy every configuration's history from the ms-markets core tables into this connector's
 instances and register their Markets catalog rows, once per Environment while the schedules are

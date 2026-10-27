@@ -194,25 +194,41 @@ class DeploymentWorkflowTests(unittest.TestCase):
             self.assertEqual(policy, {"enabled": True, "tag_regex": None}, key)
 
     def test_every_workload_declares_reader_on_the_metatables_branch(self) -> None:
-        # Every workload but the migration Job also calls the Markets API (ms-markets ADR 0047),
-        # which it finds with reader on the MainSequenceMarkets branch.
+        # Every other workload also calls the Markets API (ms-markets ADR 0047), which it finds
+        # with reader on the MainSequenceMarkets branch. The migration Job applies only this
+        # repository's providers, and the signal dispatcher reads only its configuration table.
+        no_markets = {"migrate-binance-connectors", "binance-market-cap-signal-dispatcher"}
         for key, resource in self.resources.items():
             expected = [{"repository": "MetaTables", "policy": "reader"}]
-            if key != "migrate-binance-connectors":
+            if key not in no_markets:
                 expected.append({"repository": "MainSequenceMarkets", "policy": "reader"})
             self.assertEqual(resource["access"]["branches"], expected, key)
             self.assertNotIn("branch", resource["access"], key)
 
-    def test_api_may_start_the_jobs_it_dispatches_and_no_others(self) -> None:
+    def test_api_and_dispatchers_may_start_only_the_jobs_they_dispatch(self) -> None:
+        # The API starts and lists runs of the kind's Jobs and reports their dispatchers'
+        # schedules. Each dispatcher starts runs of its kind's Job only: a Job cannot declare
+        # access to itself (`self_reference`), so the kind's Job cannot start its own runs.
         from src.operations.portfolio_jobs import JOB_SPECS
 
         api_access = self.resources["binance-connectors-api"]["access"]
         self.assertEqual(
             api_access["resources"],
-            [{"key": spec.workflow_key, "policy": "runner"} for spec in JOB_SPECS.values()],
+            [{"key": spec.workflow_key, "policy": "runner"} for spec in JOB_SPECS.values()]
+            + [
+                {"key": spec.dispatcher_workflow_key, "policy": "viewer"}
+                for spec in JOB_SPECS.values()
+            ],
         )
+        dispatchers = {spec.dispatcher_workflow_key: spec for spec in JOB_SPECS.values()}
         for key, resource in self.resources.items():
-            if key != "binance-connectors-api":
+            if key in dispatchers:
+                self.assertEqual(
+                    resource["access"]["resources"],
+                    [{"key": dispatchers[key].workflow_key, "policy": "runner"}],
+                    key,
+                )
+            elif key != "binance-connectors-api":
                 self.assertNotIn("resources", resource["access"], key)
             self.assertNotIn("acts_for_requester", resource, key)
 
@@ -233,6 +249,8 @@ class DeploymentWorkflowTests(unittest.TestCase):
                 "binance-bars-update",
                 "binance-market-cap-signal",
                 "binance-market-cap-portfolio",
+                "binance-market-cap-signal-dispatcher",
+                "binance-market-cap-portfolio-dispatcher",
             ],
         )
 
@@ -303,7 +321,7 @@ class DeploymentWorkflowTests(unittest.TestCase):
         }
         self.assertNotIn("binance-bars-update", referenced)
 
-    def test_configuration_jobs_run_daily_outside_the_deployment_graph(self) -> None:
+    def test_dispatchers_run_daily_and_configuration_jobs_only_when_started(self) -> None:
         # A step would tie their promotion to the API's connected group without holding their
         # image back until the migration ends, so they promote with every push on their own.
         from src.operations.portfolio_jobs import JOB_SPECS, SCHEDULED_ARGUMENT
@@ -316,19 +334,47 @@ class DeploymentWorkflowTests(unittest.TestCase):
         }
         expressions = {"signal": "30 0 * * *", "portfolio": "0 2 * * *"}
         for kind, spec in JOB_SPECS.items():
-            resource = self.resources[spec.workflow_key]
-            self.assertEqual(resource["kind"], "job")
-            declared = resource["spec"]
-            self.assertEqual(declared["name"], spec.name)
-            self.assertEqual(declared["execution_path"], spec.execution_path)
-            self.assertTrue((PROJECT_ROOT / spec.execution_path).is_file())
-            self.assertEqual(declared["scheduled_command_args"], [SCHEDULED_ARGUMENT])
+            job = self.resources[spec.workflow_key]
+            dispatcher = self.resources[spec.dispatcher_workflow_key]
+            for key, resource, name, path in (
+                (spec.workflow_key, job, spec.name, spec.execution_path),
+                (
+                    spec.dispatcher_workflow_key,
+                    dispatcher,
+                    spec.dispatcher_name,
+                    spec.dispatcher_execution_path,
+                ),
+            ):
+                self.assertEqual(resource["kind"], "job", key)
+                declared = resource["spec"]
+                self.assertEqual(declared["name"], name)
+                self.assertEqual(declared["execution_path"], path)
+                self.assertTrue((PROJECT_ROOT / path).is_file(), path)
+                self.assertEqual(
+                    (
+                        declared["cpu_request"],
+                        declared["memory_request"],
+                        declared["max_runtime_seconds"],
+                        declared["spot"],
+                    ),
+                    ("0.25", "0.5", 3600, False),
+                    key,
+                )
+                self.assertEqual(
+                    declared["automatic_redeployment"], {"enabled": True, "tag_regex": None}
+                )
+                self.assertNotIn(key, referenced)
+            # The kind's Job runs only when started. A push changes only the fields a declaration
+            # states, so the explicit null and empty list remove the schedule earlier pushes set.
+            self.assertIn("task_schedule", job["spec"])
+            self.assertIsNone(job["spec"]["task_schedule"])
+            self.assertEqual(job["spec"]["scheduled_command_args"], [])
+            # The dispatcher holds the kind's daily schedule and its scheduled argument.
             self.assertEqual(
-                declared["task_schedule"],
+                dispatcher["spec"]["task_schedule"],
                 {"schedule": {"type": "crontab", "expression": expressions[kind], "timezone": "UTC"}},
             )
-            self.assertEqual(declared["automatic_redeployment"], {"enabled": True, "tag_regex": None})
-            self.assertNotIn(spec.workflow_key, referenced)
+            self.assertEqual(dispatcher["spec"]["scheduled_command_args"], [SCHEDULED_ARGUMENT])
 
 
 if __name__ == "__main__":

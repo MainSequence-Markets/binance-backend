@@ -1,4 +1,5 @@
-"""ADR 0018: signal and portfolio configurations run on two workflow-declared Jobs."""
+"""ADR 0018: signal and portfolio configurations run on two workflow-declared Jobs, whose
+scheduled runs two dispatcher Jobs start."""
 
 from __future__ import annotations
 
@@ -11,8 +12,12 @@ import pytest
 
 from src.operations import portfolio_jobs
 from src.operations.portfolio_jobs import (
+    PORTFOLIO_DISPATCHER_EXECUTION_PATH,
+    PORTFOLIO_DISPATCHER_JOB_NAME,
     PORTFOLIO_EXECUTION_PATH,
     PORTFOLIO_JOB_NAME,
+    SIGNAL_DISPATCHER_EXECUTION_PATH,
+    SIGNAL_DISPATCHER_JOB_NAME,
     SIGNAL_EXECUTION_PATH,
     SIGNAL_JOB_NAME,
     WORKFLOW_PATH,
@@ -22,6 +27,8 @@ from src.operations.portfolio_jobs import (
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SIGNAL_JOB_UID = "99999999-9999-9999-9999-999999999999"
 PORTFOLIO_JOB_UID = "88888888-8888-8888-8888-888888888888"
+SIGNAL_DISPATCHER_UID = "77777777-7777-7777-7777-777777777771"
+PORTFOLIO_DISPATCHER_UID = "77777777-7777-7777-7777-777777777772"
 A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 C = "cccccccc-cccc-cccc-cccc-cccccccccccc"
@@ -56,6 +63,21 @@ class FakeJob:
             raise RuntimeError("Job 'x' did not start.")
         self.calls.append(list(command_args))
         return {"message": "accepted", "job_run_uid": f"run-{len(self.calls)}"}
+
+
+def _dispatcher(kind: str = "signal", **overrides) -> FakeJob:
+    """The kind's dispatcher Job, which holds the schedule of the kind's Job."""
+    values = {
+        "uid": SIGNAL_DISPATCHER_UID if kind == "signal" else PORTFOLIO_DISPATCHER_UID,
+        "name": SIGNAL_DISPATCHER_JOB_NAME if kind == "signal" else PORTFOLIO_DISPATCHER_JOB_NAME,
+        "execution_path": (
+            SIGNAL_DISPATCHER_EXECUTION_PATH
+            if kind == "signal"
+            else PORTFOLIO_DISPATCHER_EXECUTION_PATH
+        ),
+        **overrides,
+    }
+    return FakeJob(**values)
 
 
 def _run(
@@ -224,20 +246,44 @@ def test_runs_map_back_to_configurations_through_their_arguments(platform) -> No
 
 def test_configuration_state_before_the_push_has_no_job_and_no_runs(platform) -> None:
     state = portfolio_jobs.configuration_job_state("portfolio", [A])
-    assert state == ConfigurationJobState(job=None, latest_runs={})
+    assert state == ConfigurationJobState(job=None, latest_runs={}, dispatcher=None)
     assert portfolio_jobs.list_configuration_runs(SimpleNamespace(uid=A), kind="portfolio") == []
+
+
+def test_configuration_state_names_the_dispatcher_that_schedules_the_job(platform) -> None:
+    job = FakeJob(
+        uid=PORTFOLIO_JOB_UID, name=PORTFOLIO_JOB_NAME, execution_path=PORTFOLIO_EXECUTION_PATH
+    )
+    dispatcher = _dispatcher("portfolio")
+    platform.jobs = [job, dispatcher, _dispatcher("signal")]
+
+    state = portfolio_jobs.configuration_job_state("portfolio", [A])
+
+    assert (state.job, state.dispatcher) == (job, dispatcher)
+    assert portfolio_jobs.resolve_dispatcher_job("portfolio") is dispatcher
+    assert {"name": PORTFOLIO_DISPATCHER_JOB_NAME, "timeout": 60} in platform.job_queries
+
+    platform.jobs = [job, _dispatcher("portfolio", execution_path="src/jobs/other.py")]
+    with pytest.raises(RuntimeError, match="does not run"):
+        portfolio_jobs.resolve_dispatcher_job("portfolio")
 
 
 def test_job_run_lookup_owns_only_runs_of_this_branch_jobs(platform) -> None:
     mine, dispatch, bars, other_branch, missing = (
         f"{index}{index}{index}{index}0000-0000-0000-0000-000000000000" for index in range(1, 6)
     )
-    platform.jobs = [FakeJob()]
+    dispatcher_run = "66660000-0000-0000-0000-000000000000"
+    platform.jobs = [FakeJob(), _dispatcher()]
     platform.runs = [
         _run(mine, A),
         _run(dispatch),
         _run(bars, job_uid="bars-job", job_name="Binance Bars Update"),
         _run(other_branch, A, job_uid="77777777-7777-7777-7777-777777777777"),
+        _run(
+            dispatcher_run,
+            job_uid=SIGNAL_DISPATCHER_UID,
+            job_name=SIGNAL_DISPATCHER_JOB_NAME,
+        ),
     ]
 
     run = portfolio_jobs.get_configuration_job_run(mine)
@@ -247,6 +293,8 @@ def test_job_run_lookup_owns_only_runs_of_this_branch_jobs(platform) -> None:
     assert portfolio_jobs.get_configuration_job_run(bars) is None
     assert portfolio_jobs.get_configuration_job_run(other_branch) is None
     assert portfolio_jobs.get_configuration_job_run(missing) is None
+    # A dispatcher's scheduled run belongs to no configuration and is not a configuration run.
+    assert portfolio_jobs.get_configuration_job_run(dispatcher_run) is None
 
 
 def test_scheduled_run_starts_one_run_per_scheduled_configuration(platform, monkeypatch) -> None:
@@ -294,15 +342,51 @@ def test_scheduled_portfolio_run_skips_a_blocked_preflight(platform, monkeypatch
     "argv",
     [
         [],
+        ["--scheduled"],
         ["--configuration-uid", A, "--scheduled"],
         ["--configuration-uid", "not-a-uid"],
         ["--universe-uid", A],
     ],
 )
-def test_job_entry_points_accept_exactly_one_mode(argv) -> None:
+def test_job_entry_points_run_exactly_one_configuration(argv) -> None:
+    # The scheduled run belongs to the dispatcher: a Job cannot declare `runner` on itself.
     for kind in ("signal", "portfolio"):
         with pytest.raises(SystemExit):
             portfolio_jobs.build_job_argument_parser(kind).parse_args(argv)
+        parsed = portfolio_jobs.build_job_argument_parser(kind).parse_args(
+            ["--configuration-uid", A.upper()]
+        )
+        assert parsed.configuration_uid == A
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [[], ["--configuration-uid", A], ["--scheduled", "--configuration-uid", A]],
+)
+def test_dispatcher_entry_points_take_only_the_scheduled_argument(argv) -> None:
+    for kind in ("signal", "portfolio"):
+        with pytest.raises(SystemExit):
+            portfolio_jobs.build_dispatcher_argument_parser(kind).parse_args(argv)
+        assert (
+            portfolio_jobs.build_dispatcher_argument_parser(kind)
+            .parse_args(["--scheduled"])
+            .scheduled
+        )
+
+
+def test_dispatcher_job_starts_the_scheduled_runs_of_its_kind(monkeypatch) -> None:
+    dispatched = []
+    monkeypatch.setattr(
+        portfolio_jobs,
+        "dispatch_scheduled_configurations",
+        lambda kind: dispatched.append(kind) or {"kind": kind, "failed": []},
+    )
+
+    assert portfolio_jobs.run_dispatcher_job("portfolio", ["--scheduled"])["kind"] == "portfolio"
+    assert dispatched == ["portfolio"]
+    with pytest.raises(SystemExit):
+        portfolio_jobs.run_configuration_job("signal", ["--scheduled"])
+    assert dispatched == ["portfolio"]
 
 
 def test_signal_entry_point_executes_the_selected_configuration(monkeypatch, capsys) -> None:
@@ -324,16 +408,35 @@ def test_signal_entry_point_executes_the_selected_configuration(monkeypatch, cap
     }
 
 
-def test_scheduled_entry_point_fails_when_a_start_fails(monkeypatch, capsys) -> None:
-    from src.jobs.run_binance_market_cap_portfolio import main
+@pytest.mark.parametrize(
+    ("launcher", "kind"),
+    [
+        ("dispatch_binance_market_cap_signal", "signal"),
+        ("dispatch_binance_market_cap_portfolio", "portfolio"),
+    ],
+)
+def test_dispatcher_entry_point_fails_only_when_a_start_fails(
+    monkeypatch, capsys, launcher, kind
+) -> None:
+    import importlib
 
+    main = importlib.import_module(f"src.jobs.{launcher}").main
+    failed: list[dict[str, int]] = []
     monkeypatch.setattr(
         portfolio_jobs,
         "dispatch_scheduled_configurations",
-        lambda kind: {"kind": kind, "launched": [], "skipped": [], "failed": [{"x": 1}]},
+        lambda kind: {"kind": kind, "launched": [], "skipped": [], "failed": list(failed)},
     )
+
+    assert main(["--scheduled"]) == 0
+    assert json.loads(capsys.readouterr().out)["kind"] == kind
+
+    failed.append({"x": 1})
     assert main(["--scheduled"]) == 1
-    assert json.loads(capsys.readouterr().out)["kind"] == "portfolio"
+    assert json.loads(capsys.readouterr().out)["kind"] == kind
+
+    with pytest.raises(SystemExit):
+        main(["--configuration-uid", A])
 
 
 def test_pause_and_resume_toggle_the_scheduled_flag(monkeypatch) -> None:
@@ -361,10 +464,18 @@ def test_signal_responses_report_the_declared_job_and_lifecycle(monkeypatch) -> 
         def model_dump(self, mode="json"):
             return {"uid": str(self.uid), "name": self.name, "scheduled": self.scheduled}
 
-    job = FakeJob(task_schedule={"schedule": {"type": "crontab", "expression": "30 0 * * *"}})
+    # The Job has no schedule of its own; its dispatcher's schedule is the one reported.
+    job = FakeJob()
+    dispatcher = _dispatcher(
+        task_schedule={
+            "schedule": {"type": "crontab", "expression": "30 0 * * *", "timezone": "UTC"}
+        }
+    )
     run = portfolio_jobs._shape_run(_run("a-run", A, status="RUNNING"))
     rows = [Row(uid=A, name="a", scheduled=True), Row(uid=B, name="b", scheduled=False)]
-    states = {"signal": ConfigurationJobState(job=job, latest_runs={A: run})}
+    states = {
+        "signal": ConfigurationJobState(job=job, latest_runs={A: run}, dispatcher=dispatcher)
+    }
     monkeypatch.setattr(
         portfolio_resources,
         "configuration_job_state",
@@ -381,13 +492,68 @@ def test_signal_responses_report_the_declared_job_and_lifecycle(monkeypatch) -> 
     assert (first["job_uid"], second["job_uid"]) == (SIGNAL_JOB_UID, SIGNAL_JOB_UID)
     assert first["job"]["uid"] == SIGNAL_JOB_UID
     assert first["job"]["schedule_expression"] == "30 0 * * *"
+    assert first["job"]["schedule_timezone"] == "UTC"
     assert (first["lifecycle_state"], second["lifecycle_state"]) == ("ready", "paused")
     assert (first["latest_run_status"], second["latest_run_status"]) == ("RUNNING", None)
+
+    # Without a dispatcher nothing schedules the Job, so a scheduled configuration is paused.
+    states["signal"] = ConfigurationJobState(job=job, latest_runs={})
+    (unscheduled,) = portfolio_resources._signal_responses(rows[:1])
+    assert unscheduled["job_uid"] == SIGNAL_JOB_UID
+    assert unscheduled["job"]["schedule_expression"] is None
+    assert unscheduled["lifecycle_state"] == "paused"
 
     states.clear()
     (provisioning,) = portfolio_resources._signal_responses(rows[:1])
     assert (provisioning["job_uid"], provisioning["job"]) == (None, None)
     assert provisioning["lifecycle_state"] == "provisioning"
+
+
+def test_portfolio_responses_report_the_job_with_its_dispatchers_schedule(monkeypatch) -> None:
+    from api.app.services import portfolio_resources
+
+    class Row(SimpleNamespace):
+        def model_dump(self, mode="json"):
+            return {"uid": str(self.uid), "scheduled": True}
+
+    job = FakeJob(
+        uid=PORTFOLIO_JOB_UID, name=PORTFOLIO_JOB_NAME, execution_path=PORTFOLIO_EXECUTION_PATH
+    )
+    dispatcher = _dispatcher(
+        "portfolio", task_schedule={"schedule": {"type": "crontab", "expression": "0 2 * * *"}}
+    )
+    row = Row(
+        uid=A,
+        signal_configuration_uid=B,
+        rebalance_configuration_uid=C,
+        exposure_type="spot_currency",
+    )
+    monkeypatch.setattr(
+        portfolio_resources,
+        "configuration_job_state",
+        lambda kind, uids: ConfigurationJobState(job=job, latest_runs={}, dispatcher=dispatcher),
+    )
+    monkeypatch.setattr(
+        portfolio_resources,
+        "signal_configurations_by_uids",
+        lambda uids: {B: SimpleNamespace(uid=B, derived_universe_uid=None)},
+    )
+    monkeypatch.setattr(
+        portfolio_resources,
+        "rebalance_configurations_by_uids",
+        lambda uids: {C: SimpleNamespace(strategy="calendar")},
+    )
+    monkeypatch.setattr(
+        portfolio_resources,
+        "build_universe_market_cap_signal",
+        lambda row: SimpleNamespace(signal_uid="signal-b"),
+    )
+
+    (response,) = portfolio_resources._portfolio_responses([row])
+
+    assert response["job_uid"] == PORTFOLIO_JOB_UID
+    assert response["job"]["uid"] == PORTFOLIO_JOB_UID
+    assert response["job"]["schedule_expression"] == "0 2 * * *"
 
 
 def test_signal_create_stores_only_the_configuration(monkeypatch) -> None:

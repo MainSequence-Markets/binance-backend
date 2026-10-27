@@ -7,6 +7,11 @@ floors). It adds declared access to the workflow file of
 `execution.steps`. Amended by [ADR 0021](0021-application-encrypted-account-credentials.md): the
 consequence "Per-account Secrets are granted by hand" no longer applies. Binance account credentials
 are application-encrypted columns, and the workflow declares the one keyring Secret they need.
+Amended on 2026-10-27 by
+[ADR 0018's dispatcher amendment](0018-workflow-declared-configuration-jobs.md#2026-10-27-amendment-dispatcher-jobs-hold-the-schedules):
+the consequence "The scheduled runs cannot start configuration runs yet" no longer applies. Two
+dispatcher Jobs hold the schedules and declare `runner` on the kind's Job, and the API also declares
+`viewer` on them.
 
 Date: 2026-10-11 (floors raised to `mainsequence` 9.0.24 and `mainsequence-metatable` 0.1.35 on
 2026-10-14)

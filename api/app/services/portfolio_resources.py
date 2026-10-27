@@ -1,7 +1,9 @@
 """HTTP shaping for ADR 0013 signal, rebalance, portfolio, and Job resources.
 
 Each configuration kind runs on one workflow-declared Job (ADR 0018). Responses report that
-Job as `job_uid` and `job`, both null until a push creates it on the branch.
+Job as `job_uid` and `job`: its compute and image, with the live schedule of the kind's dispatcher
+Job, whose scheduled run starts the Job's scheduled runs. Both are null until a push creates the
+Job on the branch, and the schedule is null while no dispatcher exists.
 """
 
 from __future__ import annotations
@@ -94,14 +96,15 @@ def _schedule_payload(job: Any) -> dict[str, Any]:
     }
 
 
-def _job_payload(job: Any | None) -> dict[str, Any] | None:
+def _job_payload(job: Any | None, dispatcher: Any | None = None) -> dict[str, Any] | None:
+    """The kind's Job, with the schedule of the dispatcher that starts its scheduled runs."""
     if job is None:
         return None
     image_status = getattr(job, "image_status", None)
     image_status = getattr(image_status, "value", image_status)
     return {
         "uid": str(job.uid),
-        **_schedule_payload(job),
+        **_schedule_payload(dispatcher),
         "cpu_request": str(job.cpu_request) if job.cpu_request is not None else None,
         "memory_request": str(job.memory_request) if job.memory_request is not None else None,
         "max_runtime_seconds": job.max_runtime_seconds,
@@ -111,18 +114,24 @@ def _job_payload(job: Any | None) -> dict[str, Any] | None:
     }
 
 
-def _lifecycle_state(job: Any | None, row: Any) -> str:
+def _lifecycle_state(job: Any | None, row: Any, dispatcher: Any | None = None) -> str:
+    """``provisioning`` before the push creates the Job, then ``ready`` or ``paused``.
+
+    ``ready`` means the configuration is scheduled and the dispatcher that starts the Job's
+    scheduled runs has a schedule.
+    """
     if job is None:
         return "provisioning"
-    if row.scheduled and getattr(job, "task_schedule", None):
+    if row.scheduled and getattr(dispatcher, "task_schedule", None):
         return "ready"
     return "paused"
 
 
-def _job_fields(job: Any | None, run: Any | None) -> dict[str, Any]:
+def _job_fields(job: Any | None, run: Any | None, dispatcher: Any | None = None) -> dict[str, Any]:
+    """The shared Job, its dispatcher's schedule and a configuration's newest run."""
     return {
         "job_uid": str(job.uid) if job is not None else None,
-        "job": _job_payload(job),
+        "job": _job_payload(job, dispatcher),
         "latest_run_status": run.status if run is not None else None,
         "latest_run_at": run.execution_start if run is not None else None,
     }
@@ -139,8 +148,8 @@ def _signal_responses(rows: list[Any]) -> list[dict[str, Any]]:
                 {
                     **row.model_dump(mode="json"),
                     "signal_uid": signal_uid,
-                    **_job_fields(state.job, run),
-                    "lifecycle_state": _lifecycle_state(state.job, row),
+                    **_job_fields(state.job, run, state.dispatcher),
+                    "lifecycle_state": _lifecycle_state(state.job, row, state.dispatcher),
                 }
             )
         )
@@ -296,7 +305,7 @@ def _portfolio_responses(rows: list[Any]) -> list[dict[str, Any]]:
                         else None
                     ),
                     "rebalance_strategy": rebalance.strategy,
-                    **_job_fields(state.job, run),
+                    **_job_fields(state.job, run, state.dispatcher),
                 }
             )
         )

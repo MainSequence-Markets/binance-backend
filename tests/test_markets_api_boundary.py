@@ -677,9 +677,90 @@ def test_workloads_that_call_markets_can_find_the_markets_api() -> None:
         resource["key"]: {branch["repository"] for branch in resource["access"]["branches"]}
         for resource in workflow["resources"]
     }
+    # The migration Job applies only this repository's providers, and the signal dispatcher only
+    # reads the signal configuration table and starts runs; neither reaches a Markets registry.
+    no_markets = {"migrate-binance-connectors", "binance-market-cap-signal-dispatcher"}
     for key, repositories in branches.items():
-        expected = {"MetaTables"} if key == "migrate-binance-connectors" else {
-            "MetaTables",
-            "MainSequenceMarkets",
-        }
+        expected = {"MetaTables"} if key in no_markets else {"MetaTables", "MainSequenceMarkets"}
         assert repositories == expected, key
+
+
+def test_signal_dispatch_reaches_no_markets_registry(monkeypatch) -> None:
+    # The signal dispatcher declares no MainSequenceMarkets access: its scheduled run reads the
+    # signal configuration table through MetaTables and starts runs of the signal Job. A Markets
+    # call added to this path needs that declaration in the workflow file first.
+    import msm
+    import msm.bootstrap
+    import msm.repositories.base
+
+    import mainsequence.client
+    import src.portfolios.configurations as configurations
+    from src.jobs.dispatch_binance_market_cap_signal import main
+    from src.operations.portfolio_jobs import SIGNAL_EXECUTION_PATH, SIGNAL_JOB_NAME
+
+    started: list[list[str]] = []
+    statements: list[str] = []
+
+    class SignalJob:
+        uid = str(uuid.uuid4())
+        name = SIGNAL_JOB_NAME
+        execution_path = SIGNAL_EXECUTION_PATH
+        image_status = "ready"
+
+        def run_job(self, *, timeout=None, command_args=None):
+            started.append(list(command_args))
+            return {"job_run_uid": "run-1"}
+
+    class Job:
+        @classmethod
+        def filter(cls, *, name, timeout):
+            return [SignalJob()] if name == SIGNAL_JOB_NAME else []
+
+    class JobRun:
+        @classmethod
+        def iter_filter(cls, **kwargs):
+            return iter(())
+
+    runtime = SimpleNamespace(context=SimpleNamespace(timeout=None))
+    configuration_uid = str(uuid.uuid4())
+    monkeypatch.setattr(mainsequence.client, "Job", Job)
+    monkeypatch.setattr(mainsequence.client, "JobRun", JobRun)
+    monkeypatch.setattr(msm, "start_engine", lambda **kwargs: runtime)
+    monkeypatch.setattr(msm.bootstrap, "resolve_runtime", lambda **kwargs: runtime)
+    monkeypatch.setattr(
+        msm.repositories.base,
+        "compile_markets_statement",
+        lambda statement, **kwargs: statements.append(str(statement)) or "operation",
+    )
+    monkeypatch.setattr(
+        msm.repositories.base, "execute_markets_operation", lambda operation, **kwargs: {}
+    )
+    monkeypatch.setattr(
+        configurations,
+        "operation_result_rows",
+        lambda result: [
+            {
+                "uid": configuration_uid,
+                "name": "top 10",
+                "description": None,
+                "universe_uid": str(uuid.uuid4()),
+                "weighting_method": "market_cap",
+                "maximum_forward_fill_seconds": 172_800,
+                "scheduled": True,
+                "created_at": WHEN,
+                "updated_at": WHEN,
+            }
+        ],
+    )
+    with (
+        patch("msm.bootstrap.get_runtime", side_effect=_no_runtime),
+        patch(
+            "msm.client.MarketsClient.from_environment",
+            side_effect=AssertionError("the signal dispatch reached the Markets API"),
+        ),
+    ):
+        assert main(["--scheduled"]) == 0
+
+    assert started == [["--configuration-uid", configuration_uid]]
+    assert len(statements) == 1
+    assert "binance_connectors__market_cap_signal_configuration" in statements[0]
