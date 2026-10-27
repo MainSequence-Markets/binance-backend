@@ -178,6 +178,49 @@ def extract_market_cap_symbols(top_n: int = 100) -> list[MarketCapEntry]:
     ]
 
 
+class MarketCapArtifactNotFoundError(RuntimeError):
+    """The market-cap Artifact is not in its Bucket, or the caller cannot see it."""
+
+
+class MarketCapArtifactAccessError(RuntimeError):
+    """Main Sequence refused the caller an action on the market-cap Artifact or its Bucket."""
+
+
+# What each step of the Artifact path needs (platform access policies).
+MARKET_CAP_ARTIFACT_POLICIES = (
+    "Reading the snapshot needs `viewer` on the Artifact. Writing it needs `contributor` on the "
+    "Bucket to create it, and `editor` on the Artifact to replace or delete it. The people who "
+    "own the Bucket and the Artifact attach these policies."
+)
+
+
+def _access_refusal(
+    exc: Exception,
+    *,
+    action: str,
+    artifact_name: str,
+    bucket_name: str,
+) -> MarketCapArtifactAccessError | None:
+    """Explain the SDK's typed refusal (HTTP 403), or return None for any other error."""
+    try:
+        from mainsequence.client.exceptions import PermissionDeniedError
+    except ImportError:
+        return None
+
+    if not isinstance(exc, PermissionDeniedError):
+        return None
+    payload = exc.payload if isinstance(exc.payload, dict) else {}
+    required = payload.get("required_action")
+    granting = ", ".join(str(policy) for policy in payload.get("granting_policies") or ())
+    missing = ""
+    if required:
+        missing = f" It needs `{required}`" + (f", which {granting} grant." if granting else ".")
+    return MarketCapArtifactAccessError(
+        f"Main Sequence refused to {action} the market-cap Artifact {artifact_name!r} in bucket "
+        f"{bucket_name!r}.{missing} {MARKET_CAP_ARTIFACT_POLICIES}"
+    )
+
+
 def get_or_create_market_cap_bucket(bucket_name: str = DEFAULT_MARKET_CAP_BUCKET_NAME) -> Any:
     from mainsequence.client import Bucket
 
@@ -323,12 +366,20 @@ def load_market_cap_state_artifact(
     from mainsequence.client import Artifact
 
     artifact_filename = artifact_name or _default_market_cap_artifact_name(top_n)
-    artifact = Artifact.get_or_none(
-        name=artifact_filename,
-        bucket_name=bucket_name,
-    )
+    try:
+        artifact = Artifact.get_or_none(
+            name=artifact_filename,
+            bucket_name=bucket_name,
+        )
+    except Exception as exc:
+        refusal = _access_refusal(
+            exc, action="read", artifact_name=artifact_filename, bucket_name=bucket_name
+        )
+        if refusal is None:
+            raise
+        raise refusal from exc
     if artifact is None:
-        raise RuntimeError(
+        raise MarketCapArtifactNotFoundError(
             f"Market-cap artifact {artifact_filename!r} was not found in bucket "
             f"{bucket_name!r}."
         )
@@ -348,11 +399,11 @@ def upload_market_cap_state_artifact(
 
     entries = entries or extract_market_cap_symbols(top_n=top_n)
     extracted_at = datetime.now(timezone.utc).isoformat()
-    bucket = get_or_create_market_cap_bucket(bucket_name=bucket_name)
     artifact_filename = artifact_name or _default_market_cap_artifact_name(top_n)
 
     temp_path: Path | None = None
     try:
+        bucket = get_or_create_market_cap_bucket(bucket_name=bucket_name)
         with tempfile.NamedTemporaryFile(
             mode="w",
             newline="",
@@ -375,6 +426,13 @@ def upload_market_cap_state_artifact(
             name=artifact_filename,
             bucket_name=bucket.name,
         )
+    except Exception as exc:
+        refusal = _access_refusal(
+            exc, action="write", artifact_name=artifact_filename, bucket_name=bucket_name
+        )
+        if refusal is None:
+            raise
+        raise refusal from exc
     finally:
         if temp_path is not None:
             temp_path.unlink(missing_ok=True)
@@ -397,15 +455,16 @@ def get_market_cap_entries(
         )
         return entries
 
+    # A refusal (MarketCapArtifactAccessError) propagates with the policy it needs; only a
+    # missing snapshot is rebuilt.
     try:
         return load_market_cap_state_artifact(
             top_n=top_n,
             bucket_name=bucket_name,
             artifact_name=artifact_name,
         )
-    except RuntimeError as exc:
-        if "was not found in bucket" not in str(exc):
-            raise
+    except MarketCapArtifactNotFoundError:
+        pass
 
     entries = extract_market_cap_symbols(top_n=top_n)
     upload_market_cap_state_artifact(
