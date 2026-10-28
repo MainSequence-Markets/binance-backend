@@ -17,9 +17,10 @@ Every workload in `.mainsequence/workflows/binance-connectors-api.yaml` declares
 `access.branches: [{repository: MetaTables, policy: reader}]`, every workload that calls the Markets
 API also declares `{repository: MainSequenceMarkets, policy: reader}`, and the API declares `runner` on
 exactly the Jobs it starts runs of. The tables belong to one platform Team per Environment, with
-Writer on the `binance-connectors` namespace and the workload Users of those resources as members.
-An Organization admin sets the Team up in the platform and MetaTables Security; never grant a table
-directly to a workload User, and never run the migration Job as an admin to get around a refusal.
+`editor` on the `binance-connectors` namespace and the workload Users of those resources as members.
+The first migration creates the namespace; an Organization admin then grants the Team `editor` on
+it and adds the members. Never grant a table directly to a workload User, and never run the
+migration Job as an admin to get around a refusal.
 See ADR 0020 and `docs/operations/index.md#workload-access-and-the-owning-team`.
 
 Markets registries (assets, asset types, currency spots, futures, indexes, asset categories and

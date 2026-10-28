@@ -167,11 +167,23 @@ tables belong to one platform Team per Environment:
    registries with MetaTables: see [Markets API Access](#markets-api-access), and its time series
    only in the one-off [Portfolio Series Cutover](#portfolio-series-cutover).
 3. **The Team.** An Organization admin creates one Team for the Environment, for example
-   `binance-connectors-production` for the `main` branch. In that Environment's MetaTables, the
-   admin creates the `binance-connectors` namespace if it is missing, and in MetaTables Security
-   grants the Team Writer on both namespaces, keeping every existing grant. Its Writer on
-   `mainsequence.markets` is no longer needed by any workload; the cutover below removes it once
-   the history is moved.
+   `binance-connectors-production` for the `main` branch. Nobody creates the `binance-connectors`
+   namespace by hand: the first migration in the Environment creates it and gives only the
+   migration Job's workload User `editor` on it (MetaTables ADR 0024). After that migration, the
+   admin grants the Team `editor` on it, keeping every existing grant, and pushes again. Until
+   then the API exits at startup with `LookupError: Could not resolve registered markets
+   MetaTables`, the run fails at `deploy_api`, and the failed revision is not retried
+   ([ADR 0020, 2026-10-28 amendment](../adr/0020-workload-access-and-table-owning-team.md#2026-10-28-amendment-the-first-migration-creates-the-namespace)).
+   With the namespace and Team UIDs, from a checkout of the Environment's branch:
+
+   ```bash
+   .venv/bin/python -c "from metatables.models import Namespace; Namespace.get_by_uid('<NAMESPACE_UID>').grant_role('<TEAM_UID>', 'editor', principal_kind='team')"
+   ```
+
+   A person, not the Team, holds `owner` on the namespace, because the Team's members are
+   workloads. Environments that ran earlier releases may also give the Team a role on
+   `mainsequence.markets`; no workload needs it, and the cutover below removes it once the
+   history is moved.
 4. **Members.** The Team's members are the workload Users of the eight resources above
    (`workload_user_uid` on each Job and on the API release). A resource's workload User exists once a
    push applies its declaration, and a recreated resource has a new one that needs membership again.

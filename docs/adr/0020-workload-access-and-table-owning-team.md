@@ -12,9 +12,41 @@ Amended on 2026-10-27 by
 the consequence "The scheduled runs cannot start configuration runs yet" no longer applies. Two
 dispatcher Jobs hold the schedules and declare `runner` on the kind's Job, and the API also declares
 `viewer` on them.
+Amended on 2026-10-28 by the
+[namespace amendment](#2026-10-28-amendment-the-first-migration-creates-the-namespace): the first
+migration creates the `binance-connectors` namespace, and the Team is granted `editor` on it after
+that migration, not before the push.
 
 Date: 2026-10-11 (floors raised to `mainsequence` 9.0.24 and `mainsequence-metatable` 0.1.35 on
 2026-10-14)
+
+## 2026-10-28 Amendment: The First Migration Creates The Namespace
+
+Decision 6 has an Organization admin create the `binance-connectors` namespace and grant the Team
+Writer on it before the first push. MetaTables ADR 0024 (`mainsequence-metatable` 0.1.46) replaced
+that model:
+
+- Nobody creates the namespace by hand. The first migration in an Environment registers the
+  provider's tables, which creates the namespace and gives the migration Job's workload User
+  `editor` on it. No other principal gets a role.
+- Access is a role: `data_viewer`, `data_writer`, `editor` or `owner`. Writer is now `editor`,
+  which the bars, signal and portfolio Jobs need because they run updaters.
+
+The 2026-10-27 Production push of `52e61e5` (workflow run `f518b375-de40-4ac2-a46a-6978863c31b3`)
+was the first migration there:
+
+- The migration Job created the namespace, registered the tables and succeeded. The consequence
+  "A migration that runs before that fails with `namespace_not_writable`" did not happen.
+- The API then exited at startup: ms-markets' table attach raised `LookupError: Could not resolve
+  registered markets MetaTables for [...]` for all 15 project tables, because its workload User,
+  a Team member, held no role on the namespace. The run failed at `deploy_api`.
+- The failed revision was not retried after the grant, so the API needs a new workflow run.
+
+After the first migration in an Environment, an Organization admin grants the Team `editor` on
+`binance-connectors`, keeping every existing grant, adds the workload Users of the workflow file's
+resources to the Team, and pushes again. A person, not the Team, holds `owner` on the namespace,
+because the Team's members are workloads (`docs/operations/index.md`, Workload Access And The
+Owning Team). The rest of this ADR stands.
 
 ## Context
 
