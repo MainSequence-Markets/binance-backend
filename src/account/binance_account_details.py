@@ -129,6 +129,31 @@ class _BinanceAccountDetailCommon:
             ),
         },
     )
+    # The account's owner (ADR 0022): set by the first registration, never changed by a rotation.
+    owner_gateway_uid: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+        info={
+            "label": "Owner Gateway",
+            "description": (
+                "First half of the account's owner: the Main Sequence user UID of a Main Sequence "
+                "owner, or the workload User UID of the gateway application that vouches for an "
+                "external person; null when unknown or after removal."
+            ),
+        },
+    )
+    owner_user_uid: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+        info={
+            "label": "Owner User",
+            "description": (
+                "Second half of the account's owner: the same Main Sequence user UID for a Main "
+                "Sequence owner, or the gateway application's opaque id for an external person; "
+                "null when unknown or after removal."
+            ),
+        },
+    )
     account_type: Mapped[str | None] = mapped_column(
         String(32), nullable=True, info={"label": "Account Type", "description": "Binance account type."}
     )
@@ -174,6 +199,7 @@ class BinanceSpotAccountDetails(
         "BinanceSpotAccountDetails",
         Index(None, "account_unique_identifier", unique=True),
         Index(None, "api_key_fingerprint"),
+        Index(None, "owner_gateway_uid", "owner_user_uid"),
     )
 
     maker_commission: Mapped[int | None] = mapped_column(
@@ -219,6 +245,7 @@ class BinanceFuturesAccountDetail(
         "BinanceFuturesAccountDetail",
         Index(None, "account_unique_identifier", unique=True),
         Index(None, "api_key_fingerprint"),
+        Index(None, "owner_gateway_uid", "owner_user_uid"),
     )
 
     fee_tier: Mapped[int | None] = mapped_column(

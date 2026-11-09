@@ -8,15 +8,27 @@ listing pages on the detail tables and hydrates their accounts with one batch ro
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Iterable
 from typing import Any
 
 from msm.api.base import operation_result_rows
+from msm.api.http import not_found
 from msm.repositories.crud import get_model_by_uid
 
 from src.account.binance_account_details import CREDENTIAL_COLUMNS
+from src.account.ownership import (
+    OWNER_GATEWAY_COLUMN,
+    OWNER_USER_COLUMN,
+    AccountOwnedByAnotherError,
+    AccountOwner,
+    registered_owner,
+    require_owner_may_register,
+)
 from src.account.services import (
     BinanceCredentials,
     account_family_from_row,
+    delete_account_credentials,
     detail_model_for_family,
     detail_row_has_credentials,
     is_binance_account_row,
@@ -26,9 +38,11 @@ from src.account.services import (
     store_account_credentials,
 )
 
-from ..identity import acting_user_uid
+from ..identity import acting_owner, acting_user_uid
 from ..schemas import AccountRegistrationRequest, AccountResponse, AccountUpdateRequest
 from .common import collection_response
+
+logger = logging.getLogger(__name__)
 
 
 def _context():
@@ -62,6 +76,7 @@ def _serialize_account(row: dict[str, Any]) -> AccountResponse:
     account_uid = str(row["uid"])
     family = account_family_from_row(row)
     detail = _detail_row(account_uid, family)
+    owner = registered_owner(detail)
     return AccountResponse(
         uid=account_uid,
         account_uid=account_uid,
@@ -74,6 +89,9 @@ def _serialize_account(row: dict[str, Any]) -> AccountResponse:
         has_credentials=detail_row_has_credentials(detail),
         credentials_updated_at=detail.get("credentials_updated_at"),
         credentials_updated_by_user_uid=detail.get("credentials_updated_by_user_uid"),
+        owner=(
+            {"gateway_uid": owner.gateway_uid, "user_uid": owner.user_uid} if owner else None
+        ),
         can_trade=detail.get("can_trade"),
         snapshot_time=detail.get("update_time"),
     )
@@ -91,8 +109,11 @@ def _get_account_row(account_uid: str) -> dict[str, Any] | None:
     return row if row is not None and is_binance_account_row(row) else None
 
 
-def _registered_account_uids() -> list[str]:
-    """Every account that has a Binance detail row, from this connector's own tables."""
+def _registered_account_uids(owner: AccountOwner | None = None) -> list[str]:
+    """Every account that has a Binance detail row, from this connector's own tables.
+
+    ``owner`` keeps only the rows recorded for that exact owner pair (ADR 0022).
+    """
 
     from msm.repositories.base import compile_markets_statement, execute_markets_operation
     from sqlalchemy import select
@@ -105,8 +126,14 @@ def _registered_account_uids() -> list[str]:
     context = _context()
     account_uids: set[str] = set()
     for detail_model in (BinanceSpotAccountDetails, BinanceFuturesAccountDetail):
+        statement = select(detail_model.account_uid.label("account_uid"))
+        if owner is not None:
+            statement = statement.where(
+                getattr(detail_model, OWNER_GATEWAY_COLUMN) == owner.gateway_uid,
+                getattr(detail_model, OWNER_USER_COLUMN) == owner.user_uid,
+            )
         operation = compile_markets_statement(
-            select(detail_model.account_uid.label("account_uid")),
+            statement,
             context=context,
             operation="select",
         )
@@ -137,10 +164,11 @@ def list_accounts(
     active: bool | None,
     is_paper: bool | None,
     ordering: str,
+    owner: AccountOwner | None = None,
 ):
     from msm.api.accounts import Account
 
-    account_uids = _registered_account_uids()
+    account_uids = _registered_account_uids(owner=owner)
     accounts = Account.filter(uid__in=account_uids, limit=len(account_uids)) if account_uids else []
     rows = [_account_dict(account) for account in accounts]
     rows = [row for row in rows if is_binance_account_row(row)]
@@ -169,25 +197,94 @@ def list_accounts(
     )
 
 
-def preflight_account_registration(request: AccountRegistrationRequest) -> dict[str, Any]:
-    return plan_binance_account(
+def _registration_by_identifier(unique_identifier: str, family: str) -> dict[str, Any] | None:
+    """The detail row already registered for this account identity, if any."""
+
+    from msm.api.accounts import Account
+
+    account = Account.get_by_unique_identifier(unique_identifier)
+    if account is None:
+        return None
+    return _detail_row(str(account.uid), family) or None
+
+
+def preflight_account_registration(
+    request: AccountRegistrationRequest, *, owner: AccountOwner | None = None
+) -> dict[str, Any]:
+    plan = plan_binance_account(
         account_family=request.account_family,
         credentials=_request_credentials(request.api_key, request.api_secret),
     )
+    if owner is not None:
+        existing = _registration_by_identifier(
+            plan["account_unique_identifier"], plan["account_family"]
+        )
+        try:
+            require_owner_may_register(existing, owner)
+        except AccountOwnedByAnotherError as exc:
+            plan.update(
+                allowed=False,
+                detail="The account cannot be registered.",
+                blockers=[*plan.get("blockers", []), str(exc)],
+            )
+    return plan
 
 
-def create_account_registration(request: AccountRegistrationRequest) -> AccountResponse:
+def create_account_registration(
+    request: AccountRegistrationRequest, *, owner: AccountOwner | None = None
+) -> AccountResponse:
     result = register_binance_account(
         account_family=request.account_family,
         credentials=_request_credentials(request.api_key, request.api_secret),
         account_name=request.account_name,
         is_paper=False,
         acting_user_uid=acting_user_uid(),
+        owner=owner,
     )
     account = get_account(result.account_uid)
     if account is None:
         raise RuntimeError("Registered account could not be read back.")
     return account
+
+
+def require_account_access(account_uid: str, owner: AccountOwner) -> None:
+    """Answer 404 unless an external person's call names that person's own account (ADR 0022).
+
+    Calls for a Main Sequence user are unchanged and read nothing here. An account the external
+    person does not own gets the same answer as a missing one, before Binance is called.
+    """
+
+    if not owner.is_external:
+        return
+    row = _get_account_row(account_uid)
+    detail = _detail_row(account_uid, account_family_from_row(row)) if row is not None else None
+    if registered_owner(detail) != owner:
+        raise not_found("Account registration not found.")
+
+
+def require_accounts_access(account_uids: Iterable[str], owner: AccountOwner) -> None:
+    for account_uid in account_uids:
+        require_account_access(account_uid, owner)
+
+
+def require_path_account_access(account_uid: str) -> None:
+    """Route dependency for the routes under ``/v1/accounts/{account_uid}/``."""
+
+    require_account_access(account_uid, acting_owner())
+
+
+def log_account_action(action: str, *, owner: AccountOwner, account_uid: str | None) -> None:
+    """Record who an account action was for; the owner pair is public, keys never appear."""
+
+    logger.info(
+        "Account %s.",
+        action,
+        extra={
+            "account_uid": account_uid,
+            "owner_gateway_uid": owner.gateway_uid,
+            "owner_user_uid": owner.user_uid,
+        },
+    )
 
 
 def get_account(account_uid: str) -> AccountResponse | None:
@@ -253,13 +350,27 @@ def refresh_account_registration(account_uid: str) -> tuple[AccountResponse, dic
 
 
 def remove_account_registration(account_uid: str) -> dict[str, Any]:
+    """Delete the account's stored keys and deactivate it; its holdings history stays.
+
+    The keys go first, so a removal that fails half way never leaves an inactive account that still
+    holds them. Registering the same key again reactivates the same ``Account``, whose identifier
+    comes from the key's fingerprint and the family.
+    """
+
     row = _get_account_row(account_uid)
     if row is None:
         raise LookupError(f"Binance account registration {account_uid} does not exist.")
+    delete_account_credentials(
+        account_uid=account_uid,
+        account_family=account_family_from_row(row),
+        acting_user_uid=acting_user_uid(),
+        context=_context(),
+    )
     _update_account(account_uid, account_is_active=False)
     return {
         "account_uid": account_uid,
         "removed": True,
+        "credentials_deleted": True,
         "account_deactivated": True,
         "holdings_retained": True,
     }

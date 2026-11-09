@@ -4,7 +4,9 @@ Status: Accepted. Since `mainsequence` 9.0.18 the hosted assertion also carries 
 `team_uids` and `is_organization_admin`, and the repository requires 9.0.24
 ([ADR 0020](0020-workload-access-and-table-owning-team.md)). Since SDK 9.0.22 the vendored
 `api_surfaces` skill describes the contract below, so the outdated skill text the Context names is
-gone.
+gone. Since [ADR 0022](0022-account-owners-vouched-for-by-trusted-applications.md) the repository
+requires `mainsequence` 9.0.38, which also attaches a verified request's W3C Baggage (caller
+context) to its OpenTelemetry context; `api/app/identity.py` alone reads it, for `acting_owner()`.
 
 Date: 2026-10-05
 

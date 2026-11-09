@@ -9,8 +9,8 @@ credential validation, registration, and snapshots remain under `src/`.
 
 - `/health` and `/v1/project-state/*`
 - `/v1/assets`, discovery, registration plan/execute, and observable registration operations
-- `/v1/accounts`, Secret-reference selection, registration preflight/create, refresh, update, and
-  deactivation
+- `/v1/accounts`, registration preflight/create, refresh, update, sync, and removal (which deletes
+  the stored keys and deactivates the account)
 - `/v1/accounts/{account_uid}/holdings`, latest snapshots, capture preflight/action, and snapshot
   detail
 - `/v1/market-data/bar-configurations`, discovery, CRUD, and deterministic shared-dataset resolution
@@ -19,6 +19,7 @@ credential validation, registration, and snapshots remain under `src/`.
 - `/v1/portfolio-configurations`, discovery, exposure capabilities, CRUD, read-only preflight,
   run submission, Job runs, and ledger-derived accounting results
 - `/v1/operations/job-runs/{job_run_uid}`, owned JobRun status, logs, image, commit, and failure details
+- `/v1/operations/{operation_uid}`, an `account_sync` operation, to the acting owner that started it
 - `/v1/universe-sources`, discovery, CRUD, and read-only CoinLore preview
 - `/v1/universes`, discovery, CRUD, assets, dry-run/execute Run, lock, unlock, and removal
 - `/v1/derived-universes`, discovery, CRUD, assets, persisted mappings, and dry-run/execute
@@ -60,9 +61,59 @@ starts the daily scheduled runs
   `/v1/operations/job-runs/{job_run_uid}` find a configuration's runs by their
   `--configuration-uid` argument.
 
+## Account Sync And Removal
+
+`POST /v1/accounts/{account_uid}/actions/sync` takes no body and works for spot and USDⓈ-M futures
+accounts alike. It runs the holdings capture in the request: it reads the Binance account with its
+stored keys and publishes one `AccountHoldingsSet` into ms-markets. It answers 200 with a terminal
+`ObservableOperation[AccountSyncRequest, AccountSyncResult]`, `action: "account_sync"`:
+
+- `succeeded`: `result` carries `account_uid`, `holdings_set_uid`, `time_index`, `holdings_rows`
+  and `extra.unresolved_symbols`.
+- `failed`: the capture ran and failed; `error` carries the sanitized `code`, `message` and
+  `retryable`.
+
+A refused request is an HTTP error and starts no operation: 404 for an unknown account or, on a
+vouched call, another person's account; 409 `account_credentials_missing` for an account with no
+stored keys (a removed one included). `GET /v1/operations/{operation_uid}` returns the operation to
+the acting owner that started it and 404 to anyone else. Operations live in the API process (`msm.api.http.InMemoryOperationStore`), so a
+restart forgets them. The request and result types are defined in `api/app/schemas.py` until
+ms-markets ships them in `msm.api.http` (mainsequence-projects/MainSequenceMarkets#44).
+`.../holdings/actions/capture` stays until HunchAPI has moved to the sync.
+
+Removing an account (`DELETE /v1/accounts/{account_uid}` or the bulk `POST
+/v1/accounts/actions/remove`) deletes its stored `api_key` and `api_secret`, then deactivates the
+`Account`, and clears the account's owner. The detail row, its `api_key_fingerprint` and the
+holdings history stay. The response says `credentials_deleted: true`. Registering the same key again stores new envelopes on the same
+row and reactivates the same `Account`, whose identifier comes from the key's fingerprint and the
+family.
+
 Collection responses use `items` plus `pageInfo`. Discovery responses use
 `command-center.resource_discovery@v1`, and account bulk preflights use
 `command-center.bulk_action_preflight@v1`.
+
+## Account Owners
+
+Every account has an owner, a person pair returned as `owner: {gateway_uid, user_uid}`
+([ADR 0022](adr/0022-account-owners-vouched-for-by-trusted-applications.md)). A Main Sequence user
+is `(uid, uid)`. A person a gateway application serves, who is not a Main Sequence user, is
+`(gateway workload User UID, the gateway's person id)`. The first registration sets the owner;
+rotations never change it; removal clears it.
+
+- **Vouching.** A caller listed in `BINANCE_CONNECTORS_VOUCHING_CALLERS` (a JSON list of
+  `{caller_uid, segment, gateway_uids}`, `[]` in the workflow) may name a person in the W3C Baggage
+  keys `mainsequence.<segment>.external_user_gateway` and `.external_user_uid`. Context from any
+  other caller is ignored. An untrusted gateway is `403 caller_context_untrusted_gateway`; one key,
+  equal values or an invalid value is `400 caller_context_invalid`. A malformed allow-list stops the
+  API from starting.
+- **Registration.** Registering a key another owner holds is `409 account_owned_by_another`, before
+  any write; the preflight reports it as a blocker.
+- **Scope.** A vouched call reaches only the person's accounts: every route that names an account
+  (the account, its refresh and sync, its holdings, the bulk remove and capture) answers 404 for
+  anyone else's. `GET /v1/accounts` lists only the person's accounts.
+- **Listing filters.** `GET /v1/accounts?owner_gateway_uid=...&owner_user_uid=...`, both or neither.
+
+Calls for Main Sequence users are unchanged.
 
 ## Credential Boundary
 

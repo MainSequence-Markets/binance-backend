@@ -3,7 +3,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from fastapi import APIRouter, Body, Query
+from fastapi import APIRouter, Body, Depends, Query
 from msm.api.http import BulkActionPreflightResponse
 
 from ..errors import api_http_error, not_found
@@ -13,6 +13,7 @@ from ..schemas import (
     ResourceCollection,
     ResourceDiscoveryResponse,
 )
+from ..services.accounts import require_path_account_access
 from ..services.common import resource_discovery, validate_ordering, validate_page_window
 from ..services.holdings import (
     capture_holdings,
@@ -21,7 +22,12 @@ from ..services.holdings import (
     preflight_holdings,
 )
 
-router = APIRouter(prefix="/v1/accounts/{account_uid}/holdings", tags=["Holdings"])
+# An external person's call reaches only that person's accounts (ADR 0022).
+router = APIRouter(
+    prefix="/v1/accounts/{account_uid}/holdings",
+    tags=["Holdings"],
+    dependencies=[Depends(require_path_account_access)],
+)
 
 
 @router.get("", response_model=ResourceCollection)

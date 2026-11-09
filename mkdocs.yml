@@ -48,4 +48,5 @@ nav:
       - SDK Request Identity: adr/0019-sdk-request-identity.md
       - Workload Access And Table-Owning Team: adr/0020-workload-access-and-table-owning-team.md
       - Application-Encrypted Account Credentials: adr/0021-application-encrypted-account-credentials.md
+      - Account Owners Vouched For By Trusted Applications: adr/0022-account-owners-vouched-for-by-trusted-applications.md
   - Documentation Summary: SUMMARY.md

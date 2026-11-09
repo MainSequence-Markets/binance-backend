@@ -8,6 +8,9 @@ once, after every router is mounted, and the platform's FastAPI launcher refuses
 without it. Routes get the caller only from `request_user_uid()` in `api/app/identity.py`, which
 calls `mainsequence.client.User.get_logged_user()`. Never read the caller from identity headers,
 `request.state` or the process's own SDK user, and never add a local, synthetic or header fallback.
+Only `acting_owner()` in the same module reads the request's caller context (W3C Baggage, through
+`opentelemetry.baggage`), and only from callers on `BINANCE_CONNECTORS_VOUCHING_CALLERS`; every
+route that names an account checks it with `require_account_access()` (ADR 0022).
 Every route needs a caller except the routes the workflow declares in `public_ingress` (none). The
 vendored SDK `api_surfaces` skill describes the same contract. These guarantees cover HTTP: review
 the SDK's WebSocket identity contract before adding a WebSocket route. See ADR 0019 and

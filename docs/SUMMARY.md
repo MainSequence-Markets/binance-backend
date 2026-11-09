@@ -46,3 +46,4 @@
   - [ADR 0019: SDK Request Identity](adr/0019-sdk-request-identity.md)
   - [ADR 0020: Workload Access And Table-Owning Team](adr/0020-workload-access-and-table-owning-team.md)
   - [ADR 0021: Application-Encrypted Account Credentials](adr/0021-application-encrypted-account-credentials.md)
+  - [ADR 0022: Account Owners Vouched For By Trusted Applications](adr/0022-account-owners-vouched-for-by-trusted-applications.md)

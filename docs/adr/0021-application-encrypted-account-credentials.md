@@ -12,6 +12,18 @@ Amended: 2026-10-27 by the
 [deployment amendment](#2026-10-27-amendment-the-push-needs-the-secret): the Secret must exist
 before the first push to an Environment, not only before the first write.
 
+## 2026-11-09 Amendment: Removal Deletes The Keys
+
+Removing an account used to deactivate the `Account` and keep its `api_key` and `api_secret`.
+A person who removes an account expects the keys to go, as alpaca-connectors does ("the stored keys
+go with the row"). Since this amendment `remove_account_registration` first calls
+`src/account/services.py:delete_account_credentials`, which sets both columns to null through the
+model and records `credentials_updated_at` and `credentials_updated_by_user_uid`, then deactivates
+the `Account`. The detail row, its `api_key_fingerprint` and the holdings history stay; the
+response adds `credentials_deleted: true`. A later refresh, capture or sync of the removed account
+answers that it has no keys; registering the same key again stores new envelopes on the same row.
+No schema change: both columns were already nullable (mainsequence-projects/binance-connectors#11).
+
 ## 2026-10-27 Amendment: The Push Needs The Secret
 
 The consequence "The schema migration and the deployment need no Secret" was wrong under workflow
@@ -127,7 +139,10 @@ manage the keyring.
    can register, refresh, update or remove any Binance account; the request identity says who called
    (ADR 0019) and authorizes nothing. `credentials_updated_by_user_uid` records who stored the
    credentials so the row carries that fact; it is not an access check, and no per-person grant is
-   introduced here. Enforcing per-person ownership would be a separate decision.
+   introduced here. Enforcing per-person ownership would be a separate decision. *Amended by
+   [ADR 0022](0022-account-owners-vouched-for-by-trusted-applications.md): every account records an
+   owner pair, and a call a trusted application vouches for reaches only its person's accounts;
+   other calls are unchanged.*
 9. **Rotation.** `metatables encryption rotate BINANCE_CONNECTORS_DATA_KEY` prints the keyring with a
    new active key; a person stores it as the Secret's new value; `metatables encryption re-encrypt
    --table <uid>` is run for each of the two detail tables; then the old key is dropped from the

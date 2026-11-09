@@ -118,6 +118,16 @@ class AccountUpdateRequest(BaseModel):
         return self
 
 
+class AccountOwnerResponse(BaseModel):
+    """Who an account belongs to (ADR 0022): ``(uid, uid)`` for a Main Sequence user, or the
+    gateway application's workload User UID and its opaque person id for an external person."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    gateway_uid: str
+    user_uid: str
+
+
 class AccountResponse(BaseModel):
     """A registered account. It never carries a credential, only the key's fingerprint."""
 
@@ -134,6 +144,8 @@ class AccountResponse(BaseModel):
     has_credentials: bool = False
     credentials_updated_at: Any | None = None
     credentials_updated_by_user_uid: str | None = None
+    # Null for a registration whose owner was never recorded, or a removed one (ADR 0022).
+    owner: AccountOwnerResponse | None = None
     can_trade: bool | None = None
     snapshot_time: Any | None = None
 
@@ -213,6 +225,35 @@ class HoldingsCaptureResponse(BaseModel):
     time_index: Any
     holdings_rows: int
     unresolved_symbols: list[str]
+
+
+# The account sync types belong in ``msm.api.http`` (mainsequence-projects/MainSequenceMarkets#44).
+# Until ms-markets ships them they are defined here with the same fields; import them from there
+# once it does.
+
+
+class AccountSyncRequest(BaseModel):
+    """What an ``account_sync`` operation syncs. The endpoint takes no body."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    account_uid: str
+
+
+class AccountSyncResult(BaseModel):
+    """The holdings snapshot an ``account_sync`` operation published into ms-markets."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    account_uid: str
+    holdings_set_uid: str | None
+    time_index: dt.datetime
+    holdings_rows: int
+    extra: dict[str, Any] = Field(default_factory=dict)
+
+
+class AccountSyncOperationResponse(ObservableOperation[AccountSyncRequest, AccountSyncResult]):
+    action: Literal["account_sync"]
 
 
 class UniverseSourceCreateRequest(BaseModel):

@@ -21,6 +21,13 @@ resources:
       revision_retention_count: 3
       cors_allowed_origins:
         - https://*.site-dev.main-sequence.app
+      env_vars:
+        # The callers trusted to name an external person in the caller context, and the gateways
+        # each may vouch for (ADR 0022): a JSON list of {caller_uid, segment, gateway_uids}. An
+        # entry is added only once that caller meets ADR 0022 section 9; a malformed value stops
+        # the API from starting, and the previous revision keeps serving.
+        - name: BINANCE_CONNECTORS_VOUCHING_CALLERS
+          value: "[]"
     access:
       branches:
         - repository: MetaTables

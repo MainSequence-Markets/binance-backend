@@ -87,7 +87,16 @@ credential migration Job, and a developer's SDK session needs it to run `account
 The HTTP API takes the values themselves (`api_key` and `api_secret` as `SecretStr`, Secret names
 rejected) on `POST /v1/accounts`, its preflight and `PATCH /v1/accounts/{uid}`, and returns only
 `api_key_fingerprint`, `has_credentials`, `credentials_updated_at` and
-`credentials_updated_by_user_uid`. Refresh and holdings capture read the stored credentials.
+`credentials_updated_by_user_uid`. Refresh, holdings capture and the account sync
+(`POST /v1/accounts/{uid}/actions/sync`) read the stored credentials. Removing an account deletes
+them (`delete_account_credentials` sets both columns to null) and deactivates the `Account`; its
+holdings history stays, and registering the same key again reuses the same `Account`.
+
+Each detail row also records the account's owner, `owner_gateway_uid` and `owner_user_uid`
+([ADR 0022](../adr/0022-account-owners-vouched-for-by-trusted-applications.md)).
+`register_binance_account(owner=AccountOwner(...))` refuses a key another owner holds with
+`AccountOwnedByAnotherError` before any write; without `owner` (the CLI) the recorded owner is left
+alone. Removal clears the owner with the keys.
 
 ```bash
 # Register (the secret is prompted for; nothing is read from the environment):
