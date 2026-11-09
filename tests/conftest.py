@@ -235,3 +235,23 @@ def hosted_caller(monkeypatch: pytest.MonkeyPatch, clean_identity_environment: N
         classmethod(lambda cls: from_environment(cls, fetch_jwks=discover_keys)),
     )
     return caller
+
+
+@pytest.fixture(autouse=True)
+def schema_is_current(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Launcher tests run as if the deployment's migration Job had finished (schema gate).
+
+    The gate's readers are resolved when called, so replacing them here keeps every launcher test
+    offline; `tests/test_schema_gate.py` passes its own readers where it tests the comparison.
+    """
+
+    from src.migrations import schema_gate
+
+    monkeypatch.setattr(
+        schema_gate,
+        "applied_revisions",
+        lambda migration: (
+            schema_gate.code_head_revision(schema_gate.script_directory(migration)),
+        ),
+    )
+    monkeypatch.setattr(schema_gate, "markets_api_version", schema_gate.required_markets_version)

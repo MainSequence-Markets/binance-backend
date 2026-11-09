@@ -53,4 +53,9 @@ response that carries a value. The keyring Secret is created by a person with `m
 new-keyring` and granted with `access.secrets` in the workflow file; never store a credential in a
 platform Secret or in `Account.metadata_json`. See ADR 0021.
 
+Every launcher under `src/jobs/` and `src/cli/run_bars_datanode_entry.py`, except the schema
+migration Job `src/jobs/migrate_binance_connectors.py`, starts with
+`src.migrations.schema_gate.skip_if_schema_behind` before it attaches a runtime or touches a
+table, and returns 0 when it reports the schema behind. Keep it first in any new launcher.
+
 Main Sequence SDK guidance: `.agents/skills/mainsequence/`.

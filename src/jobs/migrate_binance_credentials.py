@@ -226,6 +226,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
 
+    # Revision 0018 must be applied before the credential columns can be written (ADR 0020
+    # amendment: the schema gate).
+    from src.migrations.schema_gate import skip_if_schema_behind
+
+    if skip_if_schema_behind("Binance credential migration Job"):
+        return 0
+
     from src.assets.msm_runtime import create_api_markets_runtime
 
     runtime = create_api_markets_runtime()

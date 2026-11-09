@@ -158,10 +158,16 @@ Jobs stay outside the graph, as Alpaca's do.
   image independently of `migrate`. A run before the migration ends, or after it fails, therefore
   uses the new image against the previous schema; ADR 0018 already accepted this window.
   - Decision 5 is what keeps such a run working.
-  - Unlike Alpaca's launchers (its ADR 0012), these launchers have no schema gate: they do not
-    compare the applied revision with the image's head.
-  - Only portfolio preflight blocks a run, and only when the Environment's `InterpolatedPrices`
-    storage is not registered.
+  - Amended 2026-11-09 (binance-connectors issue #8): every launcher except the schema migration
+    Job now starts with the schema gate of `src/migrations/schema_gate.py`, the pattern of
+    Alpaca's ADR 0012. It reads the applied revisions of `binance_connectors.alembic_version` with
+    a governed select and the Markets API's `/health` release, and ends the run cleanly, with a
+    printed reason, while either is behind the image. A database ahead of the image never blocks
+    a run. The gate covers the signal and portfolio Jobs, their dispatchers, the bars Job and the
+    credential migration Job. The signal dispatcher declares no MainSequenceMarkets access and
+    reads no Markets table, so it checks the MetaTables history only (`markets=False`).
+  - Only portfolio preflight blocks a run otherwise, and only when the Environment's
+    `InterpolatedPrices` storage is not registered.
 - **The bars Job starts on this push's image.** No `Binance Bars Update` Job exists on the
   platform branch yet, so the push creates it from this commit. Later pushes do not promote it.
 - **A new environment still needs a committed revision for its `InterpolatedPrices` table.**

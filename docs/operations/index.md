@@ -81,9 +81,15 @@ So each of these Jobs keeps its own promotion policy:
 - **Bars Job:** promotion is disabled, so it keeps its image.
 
 That is why revisions stay backward compatible: add first, and drop or rename in a later release
-(see Rules below). The launchers have no schema gate like Alpaca's (its ADR 0012): they do not
-compare the applied revision with the image's head. Only portfolio preflight blocks a run, and only
-while the Environment's `InterpolatedPrices` storage is not registered.
+(see Rules below). Every launcher except the schema migration Job also starts with the schema gate
+(`src/migrations/schema_gate.py`, the pattern of Alpaca's ADR 0012): it compares the applied
+revisions of `binance_connectors.alembic_version` with the image's head and the Markets API's
+`/health` release with the `ms-markets` release the image runs, and ends the run with a printed
+reason while either is behind. The signal dispatcher, which declares no MainSequenceMarkets
+access, checks the MetaTables history only. A database ahead of the image never blocks a run.
+Beyond that, only
+portfolio preflight blocks a run, and only while the Environment's `InterpolatedPrices` storage is
+not registered.
 
 An API or agent added later goes into this file with its own `prepare_image` step and a `deploy`
 step that needs `migrate` and that image step.
@@ -641,9 +647,9 @@ To refresh the market-cap state artifact from Binance before registration:
   and their first scheduled runs are still to be checked
   ([Signal and Portfolio Jobs](#signal-and-portfolio-jobs)).
 - The signal and portfolio Jobs and their dispatchers promote with every push, independently of
-  the migration. Their launchers have no schema gate, so a run before the migration ends uses the
-  new image against the previous schema; backward-compatible revisions keep that safe
-  ([Deployment and migrations](#deployment-and-migrations)).
+  the migration. Their launchers start with the schema gate, so a run before the migration ends
+  prints that the schema is behind and exits 0 without work; backward-compatible revisions keep a
+  run that passed the gate safe ([Deployment and migrations](#deployment-and-migrations)).
 - `metatables migrations revision --autogenerate` refuses a provider whose newly reserved tables
   do not exist yet while the history has heads: "Refusing to autogenerate a migration ... cannot
   see any provider physical tables". That covers the dynamic `InterpolatedPrices` provider for a
