@@ -4,7 +4,7 @@
 ``.../holdings/actions/capture`` inside the request: it reads the Binance account with its stored
 keys and publishes one ``AccountHoldingsSet`` into ms-markets. It answers 200 with a terminal
 ``ObservableOperation[AccountSyncRequest, AccountSyncResult]`` (``action: "account_sync"``), which
-``GET /v1/operations/{operation_uid}`` returns to the caller that started it.
+``GET /v1/operations/{operation_uid}`` returns to the acting owner that started it (ADR 0022).
 
 A refused request is an HTTP error and starts no operation: an unknown account (404) or an account
 with no stored keys (409 ``account_credentials_missing``). A capture that ran and failed is a
@@ -24,6 +24,7 @@ from msm.api.http import (
     api_error,
 )
 
+from src.account.ownership import AccountOwner
 from src.account.services import account_family_from_row, detail_row_has_credentials
 
 from ..errors import api_http_error
@@ -34,6 +35,18 @@ ACCOUNT_SYNC_ACTION = "account_sync"
 _CAPTURE_STEP = ("capture", "Read the Binance account and publish its holdings")
 
 _OPERATIONS = InMemoryOperationStore[AccountSyncRequest, AccountSyncResult]()
+
+
+def operation_owner_key(owner: AccountOwner) -> str:
+    """Who an operation belongs to: a Main Sequence user's UID, or an external person's pair.
+
+    A vouched call's operation belongs to the person, not to the vouching caller, so the same
+    caller acting for another person never reads it (ADR 0022).
+    """
+
+    if not owner.is_external:
+        return owner.user_uid
+    return f"{owner.gateway_uid}/{owner.user_uid}"
 
 
 def _operation_model(
@@ -112,4 +125,4 @@ def get_sync_operation(operation_uid: str, *, owner_uid: str) -> AccountSyncOper
     return _operation_model(operation)
 
 
-__all__ = ["ACCOUNT_SYNC_ACTION", "get_sync_operation", "sync_account"]
+__all__ = ["ACCOUNT_SYNC_ACTION", "get_sync_operation", "operation_owner_key", "sync_account"]

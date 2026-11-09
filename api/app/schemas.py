@@ -118,6 +118,16 @@ class AccountUpdateRequest(BaseModel):
         return self
 
 
+class AccountOwnerResponse(BaseModel):
+    """Who an account belongs to (ADR 0022): ``(uid, uid)`` for a Main Sequence user, or the
+    gateway application's workload User UID and its opaque person id for an external person."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    gateway_uid: str
+    user_uid: str
+
+
 class AccountResponse(BaseModel):
     """A registered account. It never carries a credential, only the key's fingerprint."""
 
@@ -134,6 +144,8 @@ class AccountResponse(BaseModel):
     has_credentials: bool = False
     credentials_updated_at: Any | None = None
     credentials_updated_by_user_uid: str | None = None
+    # Null for a registration whose owner was never recorded, or a removed one (ADR 0022).
+    owner: AccountOwnerResponse | None = None
     can_trade: bool | None = None
     snapshot_time: Any | None = None
 

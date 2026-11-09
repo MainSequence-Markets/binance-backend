@@ -55,6 +55,13 @@ from . import (
     build_account_unique_identifier,
     normalize_account_family,
 )
+from .ownership import (
+    NO_OWNER_COLUMN_VALUES,
+    OWNER_GATEWAY_COLUMN,
+    OWNER_USER_COLUMN,
+    AccountOwner,
+    require_owner_may_register,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -293,7 +300,8 @@ def delete_account_credentials(
     Both ``api_key`` and ``api_secret`` become null, so the detail row holds no key value, encrypted
     or not. The row itself, its ``api_key_fingerprint`` (the account identity) and the account's
     holdings history stay; registering the same key again stores new envelopes on the same row.
-    ``credentials_updated_at`` and ``credentials_updated_by_user_uid`` record the deletion.
+    ``credentials_updated_at`` and ``credentials_updated_by_user_uid`` record the deletion. The
+    owner (ADR 0022) is cleared with the keys, so the next registration claims the account.
     """
 
     from msm.repositories.crud import update_model
@@ -308,6 +316,7 @@ def delete_account_credentials(
             "api_secret": None,
             "credentials_updated_at": dt.datetime.now(dt.timezone.utc).replace(microsecond=0),
             "credentials_updated_by_user_uid": acting_user_uid,
+            **NO_OWNER_COLUMN_VALUES,
         },
         returning=False,
     )
@@ -504,6 +513,7 @@ def register_binance_account(
     account_name: str | None = None,
     is_paper: bool = False,
     acting_user_uid: str | None = None,
+    owner: AccountOwner | None = None,
     store_credentials: bool = True,
     snapshot_time: dt.datetime | None = None,
     now_ms: int | None = None,
@@ -517,6 +527,12 @@ def register_binance_account(
     are. Requires the project MetaTables to have been migrated: locally with
     ``metatables --local migrations upgrade --provider src.migrations:migration``, in hosted
     environments by the deployment workflow's migration Job.
+
+    ``owner`` (ADR 0022) is checked against the existing detail row for this key right after
+    Binance has accepted it, before any write, the currency asset registration included: an
+    account another owner holds is refused with ``AccountOwnedByAnotherError``. A new row, or one
+    without an owner, records ``owner``; the same owner registers again unchanged. Without
+    ``owner`` (the CLI, a refresh) the recorded owner is left as it is.
     """
 
     # Imports are deferred so this module is importable offline; these touch the SDK/runtime.
@@ -549,6 +565,12 @@ def register_binance_account(
         else create_futures_markets_runtime(include_categories=False, models=account_models)
     )
     operation_context = _markets_operation_context(runtime_ctx)
+
+    if owner is not None:
+        require_owner_may_register(
+            _existing_detail_row(operation_context, detail_model, unique_identifier), owner
+        )
+        values.update(owner.column_values())
 
     # (1) get-or-create the account, then upsert the detail row. The account's metadata names the
     # provider and family only; credentials are columns of the detail row, never metadata.
@@ -587,6 +609,23 @@ def register_binance_account(
         snapshot_time=when,
         holdings_rows=len(rows),
     )
+
+
+def _existing_detail_row(context: Any, detail_model: Any, unique_identifier: str) -> dict[str, Any] | None:
+    """The owner columns of the detail row already registered for this account identity, if any."""
+
+    from msm.api.base import operation_result_rows
+    from msm.repositories.base import compile_markets_statement, execute_markets_operation
+    from sqlalchemy import select
+
+    statement = select(
+        detail_model.account_uid,
+        getattr(detail_model, OWNER_GATEWAY_COLUMN),
+        getattr(detail_model, OWNER_USER_COLUMN),
+    ).where(detail_model.account_unique_identifier == unique_identifier)
+    operation = compile_markets_statement(statement, context=context, operation="select")
+    rows = operation_result_rows(execute_markets_operation(operation, context=context))
+    return dict(rows[0]) if rows else None
 
 
 def publish_account_holdings(

@@ -295,7 +295,14 @@ def test_http_contract_machinery_comes_from_ms_markets() -> None:
     assert issubclass(ResourceCollection, MarketsResourceCollection)
     assert issubclass(ResourceDiscoveryResponse, ResourceDiscovery)
     assert issubclass(AssetRegistrationOperationResponse, ObservableOperation)
-    assert api_http_error is markets_api_http_error
+    # The connector adds only its ownership refusal (ADR 0022); everything else is ms-markets'.
+    for exc in (LookupError("missing"), ValueError("bad"), RuntimeError("down")):
+        mine, markets = api_http_error(exc), markets_api_http_error(exc)
+        assert (mine.status_code, mine.detail) == (markets.status_code, markets.detail)
+    from src.account.ownership import AccountOwnedByAnotherError
+
+    owned = api_http_error(AccountOwnedByAnotherError())
+    assert (owned.status_code, owned.detail["code"]) == (409, "account_owned_by_another")
     assert isinstance(assets._OPERATIONS, InMemoryOperationStore)
 
     app = create_app(attach_runtime=False)

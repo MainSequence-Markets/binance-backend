@@ -5,9 +5,9 @@ from __future__ import annotations
 from fastapi import APIRouter, Response
 
 from ..errors import api_http_error, not_found
-from ..identity import request_user_uid
+from ..identity import acting_owner
 from ..schemas import AccountSyncOperationResponse, JobRunStatusResponse
-from ..services.account_sync import get_sync_operation
+from ..services.account_sync import get_sync_operation, operation_owner_key
 from ..services.operations import get_job_run
 
 router = APIRouter(prefix="/v1/operations", tags=["Operations"])
@@ -27,12 +27,12 @@ def job_run_get(job_run_uid: str) -> JobRunStatusResponse:
 
 @router.get("/{operation_uid}", response_model=AccountSyncOperationResponse)
 def operation_get(operation_uid: str, response: Response) -> AccountSyncOperationResponse:
-    """An ``account_sync`` operation, to the caller that started it; 404 for anyone else."""
+    """An ``account_sync`` operation, to the acting owner that started it; 404 for anyone else."""
 
     response.headers["Cache-Control"] = "no-store"
-    owner_uid = request_user_uid()
+    owner_key = operation_owner_key(acting_owner())
     try:
-        return get_sync_operation(operation_uid, owner_uid=owner_uid)
+        return get_sync_operation(operation_uid, owner_uid=owner_key)
     except Exception as exc:
         raise api_http_error(exc) from exc
 

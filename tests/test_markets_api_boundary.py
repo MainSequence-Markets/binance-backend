@@ -196,7 +196,7 @@ def test_api_accounts_page_own_detail_rows_and_hydrate_accounts_in_one_call(monk
         ]
 
     monkeypatch.setattr(Account, "filter", classmethod(account_filter))
-    monkeypatch.setattr(accounts, "_registered_account_uids", lambda: sorted([spot, futures]))
+    monkeypatch.setattr(accounts, "_registered_account_uids", lambda owner=None: sorted([spot, futures]))
     monkeypatch.setattr(accounts, "_detail_row", lambda account_uid, family: {})
 
     page = accounts.list_accounts(

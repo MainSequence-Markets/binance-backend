@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from mainsequence.client import RequestIdentityError, User
 from mainsequence.server.fastapi import install_request_identity
 
+from .caller_context import vouching_callers
 from .package_version import package_version
 from .routers.accounts import router as accounts_router
 from .routers.assets import router as assets_router
@@ -52,7 +53,12 @@ def create_app(*, attach_runtime: bool = True) -> FastAPI:
     when hosted, a direct Bearer token checked against ``MAINSEQUENCE_ENDPOINT`` locally. Routes
     read the caller through ``api.app.identity.request_user_uid()``. Each call returns a new
     application with its own installation.
+
+    A malformed ``BINANCE_CONNECTORS_VOUCHING_CALLERS`` fails creation, so the revision that serves
+    keeps serving instead of a revision that silently trusts no caller (ADR 0022).
     """
+
+    vouching_callers()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:

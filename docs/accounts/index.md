@@ -92,6 +92,12 @@ rejected) on `POST /v1/accounts`, its preflight and `PATCH /v1/accounts/{uid}`, 
 them (`delete_account_credentials` sets both columns to null) and deactivates the `Account`; its
 holdings history stays, and registering the same key again reuses the same `Account`.
 
+Each detail row also records the account's owner, `owner_gateway_uid` and `owner_user_uid`
+([ADR 0022](../adr/0022-account-owners-vouched-for-by-trusted-applications.md)).
+`register_binance_account(owner=AccountOwner(...))` refuses a key another owner holds with
+`AccountOwnedByAnotherError` before any write; without `owner` (the CLI) the recorded owner is left
+alone. Removal clears the owner with the keys.
+
 ```bash
 # Register (the secret is prompted for; nothing is read from the environment):
 account register --api-key "<key>" --account-family spot
