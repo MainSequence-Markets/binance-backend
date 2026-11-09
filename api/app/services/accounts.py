@@ -17,6 +17,7 @@ from src.account.binance_account_details import CREDENTIAL_COLUMNS
 from src.account.services import (
     BinanceCredentials,
     account_family_from_row,
+    delete_account_credentials,
     detail_model_for_family,
     detail_row_has_credentials,
     is_binance_account_row,
@@ -253,13 +254,27 @@ def refresh_account_registration(account_uid: str) -> tuple[AccountResponse, dic
 
 
 def remove_account_registration(account_uid: str) -> dict[str, Any]:
+    """Delete the account's stored keys and deactivate it; its holdings history stays.
+
+    The keys go first, so a removal that fails half way never leaves an inactive account that still
+    holds them. Registering the same key again reactivates the same ``Account``, whose identifier
+    comes from the key's fingerprint and the family.
+    """
+
     row = _get_account_row(account_uid)
     if row is None:
         raise LookupError(f"Binance account registration {account_uid} does not exist.")
+    delete_account_credentials(
+        account_uid=account_uid,
+        account_family=account_family_from_row(row),
+        acting_user_uid=acting_user_uid(),
+        context=_context(),
+    )
     _update_account(account_uid, account_is_active=False)
     return {
         "account_uid": account_uid,
         "removed": True,
+        "credentials_deleted": True,
         "account_deactivated": True,
         "holdings_retained": True,
     }

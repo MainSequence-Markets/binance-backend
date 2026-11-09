@@ -9,8 +9,8 @@ credential validation, registration, and snapshots remain under `src/`.
 
 - `/health` and `/v1/project-state/*`
 - `/v1/assets`, discovery, registration plan/execute, and observable registration operations
-- `/v1/accounts`, Secret-reference selection, registration preflight/create, refresh, update, and
-  deactivation
+- `/v1/accounts`, registration preflight/create, refresh, update, sync, and removal (which deletes
+  the stored keys and deactivates the account)
 - `/v1/accounts/{account_uid}/holdings`, latest snapshots, capture preflight/action, and snapshot
   detail
 - `/v1/market-data/bar-configurations`, discovery, CRUD, and deterministic shared-dataset resolution
@@ -19,6 +19,7 @@ credential validation, registration, and snapshots remain under `src/`.
 - `/v1/portfolio-configurations`, discovery, exposure capabilities, CRUD, read-only preflight,
   run submission, Job runs, and ledger-derived accounting results
 - `/v1/operations/job-runs/{job_run_uid}`, owned JobRun status, logs, image, commit, and failure details
+- `/v1/operations/{operation_uid}`, an `account_sync` operation, to the caller that started it
 - `/v1/universe-sources`, discovery, CRUD, and read-only CoinLore preview
 - `/v1/universes`, discovery, CRUD, assets, dry-run/execute Run, lock, unlock, and removal
 - `/v1/derived-universes`, discovery, CRUD, assets, persisted mappings, and dry-run/execute
@@ -59,6 +60,33 @@ starts the daily scheduled runs
 - **Runs.** A run returns 202 with the JobRun UID and a `status_url`. Run lists and
   `/v1/operations/job-runs/{job_run_uid}` find a configuration's runs by their
   `--configuration-uid` argument.
+
+## Account Sync And Removal
+
+`POST /v1/accounts/{account_uid}/actions/sync` takes no body and works for spot and USDⓈ-M futures
+accounts alike. It runs the holdings capture in the request: it reads the Binance account with its
+stored keys and publishes one `AccountHoldingsSet` into ms-markets. It answers 200 with a terminal
+`ObservableOperation[AccountSyncRequest, AccountSyncResult]`, `action: "account_sync"`:
+
+- `succeeded`: `result` carries `account_uid`, `holdings_set_uid`, `time_index`, `holdings_rows`
+  and `extra.unresolved_symbols`.
+- `failed`: the capture ran and failed; `error` carries the sanitized `code`, `message` and
+  `retryable`.
+
+A refused request is an HTTP error and starts no operation: 404 for an unknown account, 409
+`account_credentials_missing` for an account with no stored keys (a removed one included).
+`GET /v1/operations/{operation_uid}` returns the operation to the caller that started it and 404 to
+anyone else. Operations live in the API process (`msm.api.http.InMemoryOperationStore`), so a
+restart forgets them. The request and result types are defined in `api/app/schemas.py` until
+ms-markets ships them in `msm.api.http` (mainsequence-projects/MainSequenceMarkets#44).
+`.../holdings/actions/capture` stays until HunchAPI has moved to the sync.
+
+Removing an account (`DELETE /v1/accounts/{account_uid}` or the bulk `POST
+/v1/accounts/actions/remove`) deletes its stored `api_key` and `api_secret`, then deactivates the
+`Account`. The detail row, its `api_key_fingerprint` and the holdings history stay. The response
+says `credentials_deleted: true`. Registering the same key again stores new envelopes on the same
+row and reactivates the same `Account`, whose identifier comes from the key's fingerprint and the
+family.
 
 Collection responses use `items` plus `pageInfo`. Discovery responses use
 `command-center.resource_discovery@v1`, and account bulk preflights use

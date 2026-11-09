@@ -215,6 +215,35 @@ class HoldingsCaptureResponse(BaseModel):
     unresolved_symbols: list[str]
 
 
+# The account sync types belong in ``msm.api.http`` (mainsequence-projects/MainSequenceMarkets#44).
+# Until ms-markets ships them they are defined here with the same fields; import them from there
+# once it does.
+
+
+class AccountSyncRequest(BaseModel):
+    """What an ``account_sync`` operation syncs. The endpoint takes no body."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    account_uid: str
+
+
+class AccountSyncResult(BaseModel):
+    """The holdings snapshot an ``account_sync`` operation published into ms-markets."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    account_uid: str
+    holdings_set_uid: str | None
+    time_index: dt.datetime
+    holdings_rows: int
+    extra: dict[str, Any] = Field(default_factory=dict)
+
+
+class AccountSyncOperationResponse(ObservableOperation[AccountSyncRequest, AccountSyncResult]):
+    action: Literal["account_sync"]
+
+
 class UniverseSourceCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

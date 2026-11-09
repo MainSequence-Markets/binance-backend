@@ -17,9 +17,9 @@ def capability_summaries() -> list[CapabilitySummary]:
         CapabilitySummary(
             key="accounts",
             name="Binance accounts",
-            purpose="Register Binance accounts from Main Sequence Secret references.",
-            contents=["account registrations", "credential references"],
-            actions=["register", "refresh", "deactivate"],
+            purpose="Register Binance accounts with their API keys, stored encrypted (ADR 0021).",
+            contents=["account registrations", "encrypted API keys"],
+            actions=["register", "refresh", "sync", "remove (deletes the stored keys)"],
             surfaces=["api", "cli"],
             availability="available",
         ),

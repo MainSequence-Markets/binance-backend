@@ -281,6 +281,38 @@ def store_account_credentials(
     )
 
 
+def delete_account_credentials(
+    *,
+    account_uid: str,
+    account_family: str,
+    acting_user_uid: str | None,
+    context: Any = None,
+) -> None:
+    """Delete the stored credentials of a registered account (compiled UPDATE through the model).
+
+    Both ``api_key`` and ``api_secret`` become null, so the detail row holds no key value, encrypted
+    or not. The row itself, its ``api_key_fingerprint`` (the account identity) and the account's
+    holdings history stay; registering the same key again stores new envelopes on the same row.
+    ``credentials_updated_at`` and ``credentials_updated_by_user_uid`` record the deletion.
+    """
+
+    from msm.repositories.crud import update_model
+
+    detail_model = detail_model_for_family(account_family)
+    update_model(
+        _runtime_context(context),
+        model=detail_model,
+        uid=account_uid,
+        values={
+            "api_key": None,
+            "api_secret": None,
+            "credentials_updated_at": dt.datetime.now(dt.timezone.utc).replace(microsecond=0),
+            "credentials_updated_by_user_uid": acting_user_uid,
+        },
+        returning=False,
+    )
+
+
 def _sign(query: str, secret: str) -> str:
     return hmac.new(secret.encode("utf-8"), query.encode("utf-8"), hashlib.sha256).hexdigest()
 
@@ -752,6 +784,7 @@ __all__ = [
     "binance_asset_to_currency_identifier",
     "credential_column_values",
     "credentials_from_detail_row",
+    "delete_account_credentials",
     "detail_model_for_family",
     "detail_row_has_credentials",
     "is_binance_account_row",

@@ -2,18 +2,21 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException, Query
+from fastapi import APIRouter, Body, HTTPException, Query, Response
 from msm.api.http import BulkActionPreflightResponse
 
 from ..errors import api_http_error, bad_request, not_found
+from ..identity import request_user_uid
 from ..schemas import (
     AccountRegistrationRequest,
     AccountResponse,
+    AccountSyncOperationResponse,
     AccountUpdateRequest,
     BulkActionRequest,
     ResourceCollection,
     ResourceDiscoveryResponse,
 )
+from ..services.account_sync import sync_account
 from ..services.accounts import (
     capture_holdings,
     create_account_registration,
@@ -121,13 +124,16 @@ def accounts_remove_preflight(request: BulkActionRequest = Body(...)) -> dict[st
         "contract": "command-center.bulk_action_preflight@v1",
         "allowed": not missing,
         "detail": (
-            "Registrations will be deactivated and holdings retained."
+            "Stored API keys will be deleted, registrations deactivated and holdings retained."
             if not missing
             else "One or more account registrations do not exist."
         ),
         "matched_count": len(request.selection.uids) - len(missing),
         "blockers": [f"Missing account: {uid}" for uid in missing],
-        "warnings": ["Historical holdings rows will be retained."],
+        "warnings": [
+            "The stored API keys are deleted; registering the account again needs them.",
+            "Historical holdings rows will be retained.",
+        ],
     }
 
 
@@ -208,5 +214,21 @@ def account_refresh(account_uid: str) -> AccountResponse:
     try:
         account, _ = refresh_account_registration(account_uid)
         return account
+    except Exception as exc:
+        raise api_http_error(exc) from exc
+
+
+@router.post("/{account_uid}/actions/sync", response_model=AccountSyncOperationResponse)
+def account_sync(account_uid: str, response: Response) -> AccountSyncOperationResponse:
+    """Capture the account's holdings now and answer with the terminal ``account_sync`` operation.
+
+    An unknown account is 404 and an account without stored keys is 409; neither starts an
+    operation. A capture that fails is a ``failed`` operation with its sanitized ``error``.
+    """
+
+    response.headers["Cache-Control"] = "no-store"
+    owner_uid = request_user_uid()
+    try:
+        return sync_account(account_uid, owner_uid=owner_uid)
     except Exception as exc:
         raise api_http_error(exc) from exc
