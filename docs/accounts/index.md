@@ -70,7 +70,9 @@ credential migration Job, and a developer's SDK session needs it to run `account
 
 - **Writing.** `register_binance_account(credentials=BinanceCredentials(api_key=..., api_secret=...))`
   first reads the account from Binance with the supplied values, then upserts the detail row through
-  the model; the compiled statement leaves the process encrypted. The row also records
+  the model; the compiled statement leaves the process encrypted. A key Binance refuses raises
+  `BinanceCredentialsRejectedError` before any write; its message is fixed and carries neither
+  Binance's text nor a key (the API answers `400 binance_credentials_rejected`). The row also records
   `api_key_fingerprint` (`sha256(api_key)[:16]`, the account identity), `credentials_updated_at` and
   `credentials_updated_by_user_uid` (the requester when the request worked for a person, else the
   caller; recorded, not enforced). `store_account_credentials` replaces the two values on an existing

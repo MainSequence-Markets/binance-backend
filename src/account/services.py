@@ -15,7 +15,8 @@ client's ``decrypt_values``. A process that cannot read that Secret fails with a
 falls back to plaintext, to an environment variable or to a shared Secret. Credentials travel in a
 ``BinanceCredentials`` value whose ``repr`` shows only the key's fingerprint, are never logged, and
 are never placed in ``raw_account_payload``. The public API key is also fingerprinted
-(``sha256[:16]``) for the account identity.
+(``sha256[:16]``) for the account identity. A key Binance refuses raises
+``BinanceCredentialsRejectedError``, whose fixed message carries neither Binance's text nor a key.
 
 Runtime: per ADR 0006 the project MetaTables are registered by the ``metatables`` migration engine;
 this module only *attaches* the connector's own tables (``msm.start_engine`` via the existing
@@ -35,6 +36,7 @@ import hmac
 import json
 import logging
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Mapping, Sequence
@@ -74,6 +76,20 @@ _ACCOUNT_ENDPOINT = {
 _DEFAULT_RECV_WINDOW_MS = 5000
 _DEFAULT_TIMEOUT_SECONDS = 15
 
+# Binance error codes that refuse the key itself, from the spot and USDⓈ-M futures error-code
+# references. Any other code (a clock outside recvWindow, -1021, included) is not a key refusal.
+_CREDENTIAL_REJECTION_CODES = frozenset(
+    {
+        -1002,  # UNAUTHORIZED: not authorized to execute this request
+        -1022,  # INVALID_SIGNATURE: the secret does not sign for this key
+        -2014,  # BAD_API_KEY_FMT: API-key format invalid
+        -2015,  # REJECTED_MBX_KEY: invalid API-key, IP, or permissions for action
+        -2017,  # API_KEYS_LOCKED (USDⓈ-M futures): API keys are locked on this account
+    }
+)
+# Enough for Binance's ``{"code": ..., "msg": ...}`` error body; only its code is read.
+_MAX_ERROR_BODY_BYTES = 4096
+
 
 @dataclass(frozen=True)
 class BinanceAccountSnapshot:
@@ -83,6 +99,16 @@ class BinanceAccountSnapshot:
     api_key_fingerprint: str
     balances: list[dict[str, Any]]  # [{asset, quantity}, ...] with non-zero total
     raw_payload: dict[str, Any]  # full response sans balances/positions
+
+
+class BinanceCredentialsRejectedError(ValueError):
+    """Binance refused the API key: its format, its secret, its IP list, its permissions or a lock.
+
+    The message is fixed: it never echoes Binance's text, the key or the secret.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("Binance rejected the API key.")
 
 
 class CredentialsUnavailableError(RuntimeError):
@@ -347,10 +373,38 @@ def _signed_get(
         url,
         headers={"User-Agent": DEFAULT_USER_AGENT, "X-MBX-APIKEY": api_key},
     )
-    with urllib.request.urlopen(
-        request, context=build_ssl_context(), timeout=timeout_seconds
-    ) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(
+            request, context=build_ssl_context(), timeout=timeout_seconds
+        ) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        if _is_credentials_rejection(exc):
+            raise BinanceCredentialsRejectedError() from None
+        raise
+
+
+def _binance_error_code(exc: urllib.error.HTTPError) -> int | None:
+    """The ``code`` of a Binance error body, else ``None``; the body itself is never kept."""
+
+    try:
+        payload = json.loads(exc.read(_MAX_ERROR_BODY_BYTES).decode("utf-8"))
+    except Exception:
+        return None
+    code = payload.get("code") if isinstance(payload, dict) else None
+    return code if isinstance(code, int) and not isinstance(code, bool) else None
+
+
+def _is_credentials_rejection(exc: urllib.error.HTTPError) -> bool:
+    """True when Binance refused the key: HTTP 401, or a 4xx carrying a key-refusal code.
+
+    A 403 without such a code is Binance's WAF and a 5xx is Binance's side, so both stay
+    dependency failures, as do timeouts and network errors (they are not ``HTTPError``).
+    """
+
+    if exc.code == 401:
+        return True
+    return 400 <= exc.code < 500 and _binance_error_code(exc) in _CREDENTIAL_REJECTION_CODES
 
 
 def _spot_balances(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -818,6 +872,7 @@ __all__ = [
     "AccountRegistrationResult",
     "BinanceAccountSnapshot",
     "BinanceCredentials",
+    "BinanceCredentialsRejectedError",
     "CredentialsUnavailableError",
     "account_family_from_row",
     "binance_asset_to_currency_identifier",

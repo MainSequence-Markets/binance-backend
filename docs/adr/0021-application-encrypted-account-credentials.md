@@ -12,6 +12,28 @@ Amended: 2026-10-27 by the
 [deployment amendment](#2026-10-27-amendment-the-push-needs-the-secret): the Secret must exist
 before the first push to an Environment, not only before the first write.
 
+## 2026-11-10 Amendment: A Key Binance Refuses Is 400 `binance_credentials_rejected`
+
+A key Binance refused used to surface as `urllib.error.HTTPError` from `_signed_get`, which the
+shared `api_http_error` maps to `503 dependency_unavailable`, retryable: on 2026-11-10 a fake key
+sent to the Production release's `POST /v1/accounts` was told Binance was unavailable. Since this
+amendment `_signed_get` raises `BinanceCredentialsRejectedError` (a `ValueError`, as
+alpaca-connectors' `AlpacaCredentialsRejectedError`) when Binance answers HTTP 401, or any 4xx
+whose JSON body carries a code that refuses the key, from the spot and USDⓈ-M futures error-code
+references:
+
+- `-1002` UNAUTHORIZED, `-1022` INVALID_SIGNATURE (the secret does not sign for the key);
+- `-2014` BAD_API_KEY_FMT, `-2015` REJECTED_MBX_KEY (invalid key, IP or permissions);
+- `-2017` API_KEYS_LOCKED (USDⓈ-M futures).
+
+`api/app/errors.py` maps it to `400 binance_credentials_rejected`, not retryable, on registration,
+its preflight, rotation (`PATCH`) and refresh; a sync that hits it is a `failed` operation with
+that code. The message is fixed ("Binance rejected the API key."): only the body's `code` is read,
+and nothing of Binance's answer, the key or the secret reaches a response, a log line or the
+exception chain. Everything else is unchanged: a 403 without such a code (Binance's WAF), 418,
+429, other 4xx codes such as `-1021` (a clock outside `recvWindow`), 5xx, timeouts and network
+errors stay `503 dependency_unavailable`. The CLI already reports a `ValueError` as exit code 2.
+
 ## 2026-11-09 Amendment: Removal Deletes The Keys
 
 Removing an account used to deactivate the `Account` and keep its `api_key` and `api_secret`.
