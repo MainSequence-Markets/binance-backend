@@ -127,6 +127,13 @@ values together and must keep the account's identity. Refresh and holdings captu
 the API process; a process that cannot read the Secret fails with a sanitized 503 and never falls
 back to plaintext or to a shared Secret.
 
+A key Binance refuses (HTTP 401, or a 4xx with code `-1002`, `-1022`, `-2014`, `-2015` or
+`-2017`) is `400 binance_credentials_rejected`, not retryable, on registration, its preflight,
+`PATCH` and refresh; a sync that hits it is a `failed` operation with that code. Its message is
+fixed and never carries Binance's text or a key. Binance unreachable or failing (5xx, a 403 from
+its WAF, 418, 429, timeouts) stays `503 dependency_unavailable`
+([ADR 0021](adr/0021-application-encrypted-account-credentials.md), 2026-11-10 amendment).
+
 Responses carry `api_key_fingerprint`, `has_credentials`, `credentials_updated_at` and
 `credentials_updated_by_user_uid` (the requester when the request worked for a person, else the
 caller), never a credential or a Secret name. The API lists no Secrets.
