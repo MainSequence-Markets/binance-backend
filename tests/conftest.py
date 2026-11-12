@@ -255,3 +255,29 @@ def schema_is_current(monkeypatch: pytest.MonkeyPatch) -> None:
         ),
     )
     monkeypatch.setattr(schema_gate, "markets_api_version", schema_gate.required_markets_version)
+
+
+@pytest.fixture
+def registration_reads(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """Serve the API's registration reads from two functions instead of Markets and MetaTables.
+
+    ``install(account_row, detail_row)`` takes ``account_row(uid)`` (the Markets ``Account`` row,
+    or ``None``) and ``detail_row(uid, family)`` (the stored detail row, or ``None``). The single
+    and the batch reads both use them, so a route sees the same accounts whichever read it makes.
+    """
+
+    from api.app.services import accounts
+
+    def install(account_row: Callable[..., object], detail_row: Callable[..., object]) -> None:
+        def account_rows(uids):
+            return {uid: row for uid in uids if (row := account_row(uid)) is not None}
+
+        def detail_rows(family, uids):
+            return {uid: row for uid in uids if (row := detail_row(uid, family)) is not None}
+
+        monkeypatch.setattr(accounts, "_get_account_row", account_row)
+        monkeypatch.setattr(accounts, "_get_account_rows", account_rows)
+        monkeypatch.setattr(accounts, "_stored_detail_row", detail_row)
+        monkeypatch.setattr(accounts, "_stored_detail_rows", detail_rows)
+
+    return install

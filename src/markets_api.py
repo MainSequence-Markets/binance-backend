@@ -31,6 +31,7 @@ __all__ = [
     "filter_rows",
     "indexes_by_unique_identifier",
     "markets_client",
+    "register_account",
     "use_markets_api",
 ]
 
@@ -63,6 +64,18 @@ def markets_client() -> Any:
     if client is not None:
         return client
     return MarketsClient.from_environment()
+
+
+def register_account(request: Any) -> Any:
+    """Register an account and write one holdings snapshot in one Markets call (ms-markets ADR 0051).
+
+    ``POST /api/v1/account/registration/`` creates only the missing asset types and assets, writes
+    only changed asset snapshots, creates the account or updates only its differing fields, and
+    writes the holdings, in one transaction. It is idempotent on the account's
+    ``unique_identifier`` and ``holdings_date``. Returns ms-markets' ``AccountRegistrationResponse``.
+    """
+
+    return markets_client().register_account(request)
 
 
 def filter_rows(

@@ -366,7 +366,6 @@ def test_account_registration_route_hands_the_values_to_the_service_and_returns_
 ) -> None:
     from types import SimpleNamespace
 
-    from api.app.schemas import AccountResponse
     from api.app.services import accounts
 
     from src.account.services import BinanceCredentials
@@ -375,22 +374,30 @@ def test_account_registration_route_hands_the_values_to_the_service_and_returns_
 
     def register(**kwargs):
         captured.update(kwargs)
-        return SimpleNamespace(account_uid="account-1")
+        # Markets' account row and the detail values written, credentials as whether set.
+        return SimpleNamespace(
+            account={
+                "uid": "account-1",
+                "unique_identifier": "fp__BINANCE",
+                "account_name": "Treasury",
+                "is_paper": False,
+                "account_is_active": True,
+            },
+            detail={
+                "api_key": True,
+                "api_secret": True,
+                "api_key_fingerprint": "fp",
+                "credentials_updated_by_user_uid": kwargs["acting_user_uid"],
+            },
+        )
 
-    response_model = AccountResponse(
-        uid="account-1",
-        account_uid="account-1",
-        unique_identifier="fp__BINANCE",
-        account_name="Treasury",
-        account_family="spot",
-        is_paper=False,
-        account_is_active=True,
-        api_key_fingerprint="fp",
-        has_credentials=True,
-        credentials_updated_by_user_uid=local_caller.uid,
-    )
+    def no_read_back(*args, **kwargs):
+        raise AssertionError("A registration answers without reading the account back.")
+
     monkeypatch.setattr(accounts, "register_binance_account", register)
-    monkeypatch.setattr(accounts, "get_account", lambda uid: response_model)
+    monkeypatch.setattr(accounts, "get_account", no_read_back)
+    monkeypatch.setattr(accounts, "_get_account_row", no_read_back)
+    monkeypatch.setattr(accounts, "_stored_detail_row", no_read_back)
 
     with TestClient(create_app(attach_runtime=False)) as client:
         created = client.post(
@@ -416,6 +423,8 @@ def test_account_registration_route_hands_the_values_to_the_service_and_returns_
     assert "AKIAEXAMPLEKEY" not in created.text and "hunter2-secret" not in created.text
     assert created.json()["has_credentials"] is True
     assert created.json()["api_key_fingerprint"] == "fp"
+    assert created.json()["account_family"] == "spot"
+    assert created.json()["credentials_updated_by_user_uid"] == local_caller.uid
     assert rejected.status_code == 422
     assert half.status_code == 422
 
@@ -437,7 +446,7 @@ def test_credential_failures_reach_the_client_sanitized(monkeypatch, local_calle
 
     from src.account.services import CredentialsUnavailableError
 
-    def refresh(uid):
+    def refresh(uid, **kwargs):
         raise CredentialsUnavailableError("Cannot decrypt api_key: Secret BINANCE_CONNECTORS_DATA_KEY")
 
     monkeypatch.setattr(accounts, "refresh_account_registration", refresh)

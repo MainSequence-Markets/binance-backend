@@ -27,13 +27,15 @@ from ..schemas import (
 )
 from ..services.account_sync import operation_owner_key, sync_account
 from ..services.accounts import (
+    AccountRegistration,
     capture_holdings,
     create_account_registration,
     get_account,
+    holdings_preflight,
     list_accounts,
     log_account_action,
     preflight_account_registration,
-    preflight_holdings,
+    read_registrations,
     refresh_account_registration,
     remove_account_registration,
     require_account_access,
@@ -192,19 +194,18 @@ def accounts_remove(request: BulkActionRequest = Body(...)) -> dict[str, Any]:
     return {"results": results}
 
 
-@router.post(
-    "/actions/capture-holdings/preflight",
-    response_model=BulkActionPreflightResponse,
-)
-def accounts_capture_holdings_preflight(
-    request: BulkActionRequest = Body(...),
-) -> dict[str, Any]:
+def _capture_holdings_preflight(
+    request: BulkActionRequest,
+) -> tuple[dict[str, Any], dict[str, AccountRegistration]]:
+    """The bulk preflight and the registrations it read: every selected account in one batch."""
+
     if request.options:
         raise bad_request("Capture holdings accepts no options.")
-    require_accounts_access(request.selection.uids, acting_owner())
-    results = [preflight_holdings(uid) for uid in request.selection.uids]
+    registrations = read_registrations(request.selection.uids)
+    require_accounts_access(request.selection.uids, acting_owner(), registrations=registrations)
+    results = [holdings_preflight(uid, registrations.get(uid)) for uid in request.selection.uids]
     blockers = [blocker for result in results for blocker in result["blockers"]]
-    return {
+    preflight = {
         "contract": "command-center.bulk_action_preflight@v1",
         "allowed": not blockers,
         "detail": (
@@ -217,16 +218,32 @@ def accounts_capture_holdings_preflight(
         "warnings": [],
         "results": results,
     }
+    return preflight, registrations
+
+
+@router.post(
+    "/actions/capture-holdings/preflight",
+    response_model=BulkActionPreflightResponse,
+)
+def accounts_capture_holdings_preflight(
+    request: BulkActionRequest = Body(...),
+) -> dict[str, Any]:
+    preflight, _ = _capture_holdings_preflight(request)
+    return preflight
 
 
 @router.post("/actions/capture-holdings", response_model=dict[str, Any])
 def accounts_capture_holdings(request: BulkActionRequest = Body(...)) -> dict[str, Any]:
-    preflight = accounts_capture_holdings_preflight(request)
+    # The preflight's batch read is the only registration read: each capture reuses its account's.
+    preflight, registrations = _capture_holdings_preflight(request)
     if not preflight["allowed"]:
         raise HTTPException(status_code=409, detail=preflight)
     owner = acting_owner()
     try:
-        results = [capture_holdings(uid) for uid in request.selection.uids]
+        results = [
+            capture_holdings(uid, registration=registrations[uid])
+            for uid in request.selection.uids
+        ]
     except Exception as exc:
         raise api_http_error(exc) from exc
     for uid in request.selection.uids:
@@ -270,9 +287,9 @@ def account_delete(account_uid: str) -> dict[str, Any]:
 
 @router.post("/{account_uid}/actions/refresh", response_model=AccountResponse)
 def account_refresh(account_uid: str) -> AccountResponse:
-    require_account_access(account_uid, acting_owner())
+    registration = require_account_access(account_uid, acting_owner())
     try:
-        account, _ = refresh_account_registration(account_uid)
+        account, _ = refresh_account_registration(account_uid, registration=registration)
         return account
     except Exception as exc:
         raise api_http_error(exc) from exc
@@ -288,9 +305,11 @@ def account_sync(account_uid: str, response: Response) -> AccountSyncOperationRe
 
     response.headers["Cache-Control"] = "no-store"
     owner = acting_owner()
-    require_account_access(account_uid, owner)
+    registration = require_account_access(account_uid, owner)
     try:
-        operation = sync_account(account_uid, owner_uid=operation_owner_key(owner))
+        operation = sync_account(
+            account_uid, owner_uid=operation_owner_key(owner), registration=registration
+        )
     except Exception as exc:
         raise api_http_error(exc) from exc
     log_account_action("synced", owner=owner, account_uid=account_uid)

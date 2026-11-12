@@ -16,7 +16,7 @@ mirroring the asset pattern (one-to-one `AccountTable` detail tables, like
   key and the foreign key to `AccountTable.uid`). Current Binance account metadata only; point-in-time
   balances are holdings, not columns here.
 - `src/account/services.py` — the signed Binance client (`read_binance_account`), the registration
-  service (`register_binance_account`), the refresh service (`refresh_binance_account`) and the
+  service (`register_binance_account`), the holdings sync (`sync_binance_account`) and the
   credential store (`load_account_credentials`, `store_account_credentials`). Credentials travel as
   a `BinanceCredentials` value whose `repr` shows only the key's fingerprint.
 - CLI: `account register --api-key <KEY>` (the secret is prompted for, or read from stdin with
@@ -24,20 +24,54 @@ mirroring the asset pattern (one-to-one `AccountTable` detail tables, like
 
 ## Registration contract
 
-`register_binance_account(...)` / `account register` always, per account:
+`register_binance_account(...)` / `account register` always, per account
+([ADR 0023](../adr/0023-one-markets-call-per-registration-and-sync.md)):
 
-1. **Get-or-create the account.** `Account.upsert(unique_identifier=…)` (idempotent), then upsert the
-   matching `BinanceSpotAccountDetails` / `BinanceFuturesAccountDetail` detail row keyed by
-   `account_uid`.
-2. **Snapshot the holdings.** Read balances via the signed client and publish one timestamped
-   snapshot through the Markets API with `AccountHoldingsSnapshots.publish(...)` (ms-markets ADR
-   0047), which writes the holdings set and its rows (keyed by `(time_index, account_uid,
-   asset_identifier)`) in one Markets operation; a snapshot without positions only records the set
-   (`AccountHoldingsSet.upsert`). The `Account` itself is upserted through the Markets API as well;
-   only the detail row is written to this repository's own table.
+1. **One Markets call.** Read balances via the signed client, then send one `registerAccount`
+   (`POST /api/v1/account/registration/`, ms-markets ADR 0051) through
+   `src.markets_api.register_account`. In one transaction Markets creates the `Account` or updates
+   only its differing fields, creates any held currency asset that is missing, writes an asset
+   snapshot only when it is new or changed, and writes the holdings at the snapshot time, keyed by
+   `(time_index, account_uid, asset_identifier)`. The request sends `overwrite: true`, so holdings
+   already recorded at the same second are replaced, and no `cash_currency`: every Binance balance
+   is a currency asset in `assets`. Registering a key again reactivates its account.
+2. **The detail row.** Upsert the matching `BinanceSpotAccountDetails` /
+   `BinanceFuturesAccountDetail` row on the account uid Markets answered with, with the encrypted
+   credentials. It is this repository's own table; Markets never writes it.
 
-Re-running re-upserts the account/detail and appends a new holdings snapshot (holdings are an
-append-only timestamped history).
+The result carries Markets' account row and the detail values written (credentials only as whether
+they are set), so the API answers a registration without reading it back. Re-running appends a new
+holdings snapshot (holdings are an append-only timestamped history).
+
+The registration call takes at least one position: an account without balances upserts the
+`Account` and records an empty holdings set (`AccountHoldingsSet.upsert`) instead. The call has no
+`metadata_json`, so an account it creates has none; `is_binance_account_row` and
+`account_family_from_row` read the identifier's `__BINANCE` / `__BINANCE_FUTURES` suffix. Markets
+answers an existing asset of another type with a 409, which becomes
+`AccountRegistrationConflictError` (`409 account_registration_conflict` in the API, with a fixed
+message).
+
+## Holdings sync
+
+The sync, the holdings capture, the refresh and the bulk capture all run `sync_binance_account`,
+which never re-registers the account:
+
+1. **Read the registration once**: the `Account` (one Markets row call) and its detail row as stored
+   (one read of the connector's table). A route whose access check already read it (ADR 0022) passes
+   that read on; the bulk capture reads every selected account in one batch (one `Account` read and
+   one detail read per family) and uses it for both its preflight and its captures.
+2. **Read Binance** with the credentials opened from that row; a stored key whose identity is not the
+   account's is refused before Binance is called.
+3. **One Markets call**, `registerAccount`, with the account's fields as they are (a sync never
+   changes the name, the paper flag or the active flag), the held currencies and the positions at the
+   new snapshot time. An account without balances records an empty holdings set instead.
+4. **Write the detail row only when a column changed**, and only those columns. A USDⓈ-M futures
+   account's row usually changes, since Binance's payload carries its wallet and margin totals.
+
+A sync of a known account is therefore one registration read and one Markets call, plus the detail
+update when Binance reported a change. A repeated or concurrent sync of the same account succeeds:
+Markets is idempotent on the account and the snapshot time, and the detail update sets the same
+values.
 
 ## Prerequisite: migrate the MetaTables first
 
@@ -78,7 +112,8 @@ credential migration Job, and a developer's SDK session needs it to run `account
   caller; recorded, not enforced). `store_account_credentials` replaces the two values on an existing
   row; the API's `PATCH` uses it after checking that the new key resolves to the same identity.
 - **Reading.** `load_account_credentials(account_uid=..., account_family=...)` reads the detail row
-  and opens the envelopes with `metatables.decrypt_values` bound to the table and column. A stored
+  and opens the envelopes with `metatables.decrypt_values` bound to the table and column; a sync
+  passes the row it already read as `detail_row=` and nothing is read again. A stored
   value that is not an envelope is refused; a row without credentials, or a process that cannot read
   the Secret, raises `CredentialsUnavailableError` naming the account, the column or the Secret.
   Nothing falls back to plaintext, to an environment variable or to a shared Secret.
@@ -118,9 +153,10 @@ before ADR 0021 are described in
 Holdings rows are keyed by `asset_identifier` = `Asset.unique_identifier`. A Binance balance is
 per-currency (`BTC`, `USDT`), so each balance maps to the project's **currency** asset, built with the
 same identifier builders the asset-registration code uses — `<SYMBOL>__BINANCE` for spot,
-`<SYMBOL>__BINANCE_FUTURES` for USD-M (`services.binance_asset_to_currency_identifier`). The candidate
-is then **verified against the catalog** (a batched `Asset` lookup): a holdings row is emitted only
-when that asset is actually registered. Unknown assets are **skipped and logged**, never fabricated —
-so register the relevant assets first (`register-asset` / `register-top-market-cap-assets`) and the
-balances you hold then resolve. Quantities are stored as positive magnitudes with the sign carried by
-`direction` (1 long / -1 short), per the holdings storage contract.
+`<SYMBOL>__BINANCE_FUTURES` for USD-M (`services.binance_asset_to_currency_identifier`). Every
+non-zero balance is a position, and its currency is sent in the same `registerAccount` call with the
+`currency` asset type and its snapshot values (name and ticker are the symbol, the venue's exchange
+code, the symbol as ticker group). Markets creates a currency asset that is missing and writes its
+snapshot only when it is new or changed; the connector compares nothing itself. Quantities are stored
+as positive magnitudes with the sign carried by `direction` (1 long / -1 short), per the holdings
+storage contract.

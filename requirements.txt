@@ -142,12 +142,12 @@ korean-lunar-calendar==0.3.1
     # via exchange-calendars
 loguru==0.7.3
     # via fastembed
-mainsequence==9.0.33
+mainsequence==9.0.38
     # via
     #   binance-connectors
     #   mainsequence-metatable
     #   ms-markets
-mainsequence-metatable==0.1.57
+mainsequence-metatable==0.1.63
     # via
     #   binance-connectors
     #   ms-markets
@@ -169,7 +169,7 @@ more-itertools==11.1.0
     # via
     #   jaraco-classes
     #   jaraco-functools
-ms-markets==3.0.2
+ms-markets==3.4.0
     # via binance-connectors
 narwhals==2.22.1
     # via scikit-learn

@@ -3,9 +3,14 @@
 This is the only layer that performs authenticated Binance access. It:
 
 - signs Binance account requests (HMAC-SHA256 + ``X-MBX-APIKEY``) and reads balances,
-- registers/updates the ms-markets ``Account`` and the project detail row,
-- publishes a timestamped holdings snapshot through the Markets API
-  (``AccountHoldingsSnapshots.publish``, ms-markets ADR 0047).
+- registers the ms-markets ``Account``, its held currency assets and a timestamped holdings
+  snapshot in one Markets API call (``registerAccount``, ms-markets ADR 0051),
+- writes the project detail row, which stays this connector's own.
+
+A registration (:func:`register_binance_account`) and a holdings sync (:func:`sync_binance_account`)
+make the same one Markets call. A sync starts from the registration its caller read once (the
+``Account`` and the detail row), sends the account's fields as they are, and writes the detail row
+only when a column Binance reports changed.
 
 Security (ADR 0021): each account's Binance API key and secret live in the ``api_key`` and
 ``api_secret`` columns of its detail row, which are ``EncryptedString`` columns sealed in this process
@@ -116,6 +121,19 @@ class CredentialsUnavailableError(RuntimeError):
 
     The message names the account, the column or the Secret; it never carries a credential value.
     """
+
+
+class AccountRegistrationConflictError(ValueError):
+    """Markets refused the registration (HTTP 409): an asset is registered with another type.
+
+    The message is fixed: Markets' own text names identifiers and asset types, and is not passed on.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Main Sequence Markets refused the account registration: it conflicts with a "
+            "registered asset or holdings snapshot."
+        )
 
 
 @dataclass(frozen=True, repr=False)
@@ -255,18 +273,25 @@ def load_account_credentials(
     account_uid: str,
     account_family: str,
     context: Any = None,
+    detail_row: Mapping[str, Any] | None = None,
 ) -> BinanceCredentials:
-    """Read and decrypt the credentials of a registered account from its detail row."""
+    """Read and decrypt the credentials of a registered account from its detail row.
 
-    from msm.api.base import operation_result_rows
-    from msm.repositories.crud import get_model_by_uid
+    ``detail_row`` is the row as stored when the caller has already read it (a sync reads the
+    registration once); it is decrypted instead of read again.
+    """
 
     detail_model = detail_model_for_family(account_family)
-    rows = operation_result_rows(
-        get_model_by_uid(_runtime_context(context), model=detail_model, uid=account_uid)
-    )
+    if detail_row is None:
+        from msm.api.base import operation_result_rows
+        from msm.repositories.crud import get_model_by_uid
+
+        rows = operation_result_rows(
+            get_model_by_uid(_runtime_context(context), model=detail_model, uid=account_uid)
+        )
+        detail_row = rows[0] if rows else None
     return credentials_from_detail_row(
-        rows[0] if rows else None, detail_model=detail_model, account_uid=account_uid
+        detail_row, detail_model=detail_model, account_uid=account_uid
     )
 
 
@@ -526,12 +551,27 @@ def _ms_to_utc(value: Any) -> dt.datetime | None:
 
 @dataclass(frozen=True)
 class AccountRegistrationResult:
+    """What a registration or a sync wrote, enough to answer without reading anything back.
+
+    ``account`` is the ``Account`` row Markets answered with. ``detail`` holds the detail-row
+    columns this call set, with each credential column replaced by whether it is set.
+    """
+
     account_unique_identifier: str
     account_uid: str
     account_family: str
     detail_table: str
     holdings_set_uid: str
     snapshot_time: dt.datetime
+    holdings_rows: int
+    account: dict[str, Any]
+    detail: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class _MarketsRegistration:
+    account: dict[str, Any]
+    holdings_set_uid: str
     holdings_rows: int
 
 
@@ -568,29 +608,28 @@ def register_binance_account(
     is_paper: bool = False,
     acting_user_uid: str | None = None,
     owner: AccountOwner | None = None,
-    store_credentials: bool = True,
     snapshot_time: dt.datetime | None = None,
     now_ms: int | None = None,
 ) -> AccountRegistrationResult:
     """Register a Binance account and snapshot its holdings (ADR 0007 contract).
 
-    Always: (1) get-or-create the ``Account`` (upsert on ``unique_identifier``) and upsert the
-    project detail row; (2) write one timestamped holdings snapshot. With ``store_credentials`` the
-    detail row also receives the encrypted ``api_key`` and ``api_secret`` columns, the key's
-    fingerprint and who stored them (ADR 0021); a refresh passes ``False`` and leaves them as they
-    are. Requires the project MetaTables to have been migrated: locally with
-    ``metatables --local migrations upgrade --provider src.migrations:migration``, in hosted
-    environments by the deployment workflow's migration Job.
+    One Markets call (``registerAccount``, ms-markets ADR 0051) creates the ``Account`` or updates
+    only its differing fields, creates any held currency asset that is missing, writes only changed
+    asset snapshots and writes the holdings at ``snapshot_time``. The project detail row is then
+    upserted on the account uid Markets answered with, with the encrypted ``api_key`` and
+    ``api_secret`` columns, the key's fingerprint and who stored them (ADR 0021). Registering the
+    same key again reactivates the account. Requires the project MetaTables to have been migrated:
+    locally with ``metatables --local migrations upgrade --provider src.migrations:migration``, in
+    hosted environments by the deployment workflow's migration Job.
 
     ``owner`` (ADR 0022) is checked against the existing detail row for this key right after
-    Binance has accepted it, before any write, the currency asset registration included: an
-    account another owner holds is refused with ``AccountOwnedByAnotherError``. A new row, or one
-    without an owner, records ``owner``; the same owner registers again unchanged. Without
-    ``owner`` (the CLI, a refresh) the recorded owner is left as it is.
+    Binance has accepted it, before any write: an account another owner holds is refused with
+    ``AccountOwnedByAnotherError``. A new row, or one without an owner, records ``owner``; the same
+    owner registers again unchanged. Without ``owner`` (the CLI) the recorded owner is left as it
+    is.
     """
 
     # Imports are deferred so this module is importable offline; these touch the SDK/runtime.
-    from msm.api.accounts import Account
     from msm.repositories.crud import upsert_model
 
     from ..assets.msm_runtime import create_futures_markets_runtime, create_spot_markets_runtime
@@ -604,10 +643,7 @@ def register_binance_account(
     detail_model, values = _detail_table_and_values(
         snapshot, account_unique_identifier=unique_identifier
     )
-    if store_credentials:
-        values.update(
-            credential_column_values(credentials, acting_user_uid=acting_user_uid, when=when)
-        )
+    values.update(credential_column_values(credentials, acting_user_uid=acting_user_uid, when=when))
 
     # Attach the runtime (attach-only; tables must be migrated): the Binance detail sidecar this
     # function upserts. The Account, its holdings and the currency Assets are Markets registries,
@@ -626,42 +662,254 @@ def register_binance_account(
         )
         values.update(owner.column_values())
 
-    # (1) get-or-create the account, then upsert the detail row. The account's metadata names the
-    # provider and family only; credentials are columns of the detail row, never metadata.
-    account = Account.upsert(
-        unique_identifier=unique_identifier,
-        account_name=account_name or unique_identifier,
-        is_paper=is_paper,
-        account_is_active=True,
-        metadata_json={"provider": "binance", "account_family": family},
+    # (1) one Markets call: the account, its held currencies and its holdings. The request carries
+    # no metadata: the identifier's suffix names the provider and family, and credentials are
+    # columns of the detail row.
+    registered = _register_with_markets(
+        account={
+            "unique_identifier": unique_identifier,
+            "account_name": account_name or unique_identifier,
+            "is_paper": is_paper,
+            "account_is_active": True,
+        },
+        account_family=family,
+        balances=snapshot.balances,
+        when=when,
     )
+    account_uid = str(registered.account["uid"])
+
+    # (2) the detail row, on the account uid Markets answered with. An upsert, so a repeated or
+    # concurrent registration of the same key writes the same row.
     upsert_model(
         operation_context,
         model=detail_model,
-        values={"account_uid": account.uid, **values},
+        values={"account_uid": account_uid, **values},
         conflict_columns=("account_uid",),
     )
-
-    # (2) snapshot holdings keyed by (time_index, account_uid, asset_identifier). Register any held
-    # currency that is not in the ms-markets catalog yet, on the spot, so the snapshot records the
-    # real balance instead of silently dropping it (resolve-or-register).
-    candidate_identifiers = {
-        binance_asset_to_currency_identifier(bal["asset"], family) for bal in snapshot.balances
-    }
-    registered_identifiers = _ensure_currency_assets_registered(candidate_identifiers)
-    rows = _holdings_positions(
-        snapshot.balances, family, registered_identifiers=registered_identifiers
+    return _registration_result(
+        registered,
+        account_unique_identifier=unique_identifier,
+        account_family=family,
+        detail_model=detail_model,
+        detail=values,
+        when=when,
     )
-    holdings_set_uid = publish_account_holdings(account_uid=str(account.uid), when=when, rows=rows)
+
+
+def sync_binance_account(
+    *,
+    account: Mapping[str, Any],
+    detail_row: Mapping[str, Any] | None,
+    context: Any = None,
+    snapshot_time: dt.datetime | None = None,
+    now_ms: int | None = None,
+) -> AccountRegistrationResult:
+    """Capture a registered account's holdings: one Binance read and one Markets call.
+
+    ``account`` (the Markets ``Account`` row) and ``detail_row`` (its detail row as stored,
+    credential envelopes included) are the registration as the caller read it; nothing is read
+    again. The stored credentials sign the Binance read. The account's fields go to Markets as
+    they are, so a sync never changes them: an inactive account stays inactive. The detail row is
+    written only when a column Binance reports changed. Markets' call is idempotent on the
+    account and ``snapshot_time``, and the detail write sets the same values, so a repeated or
+    concurrent sync of the same account succeeds.
+    """
+
+    from msm.repositories.crud import update_model
+
+    account_uid = str(account["uid"])
+    family = account_family_from_row(account)
+    unique_identifier = str(account["unique_identifier"])
+    credentials = load_account_credentials(
+        account_uid=account_uid, account_family=family, detail_row=detail_row or {}
+    )
+    if build_account_unique_identifier(account_family=family, api_key=credentials.api_key) != (
+        unique_identifier
+    ):
+        raise CredentialsUnavailableError(
+            f"The stored API key of Binance account {account_uid} belongs to another account "
+            "identity. Store this account's own key with PATCH /v1/accounts/{uid}."
+        )
+    snapshot = read_binance_account(account_family=family, credentials=credentials, now_ms=now_ms)
+    when = snapshot_time or dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
+    detail_model, values = _detail_table_and_values(
+        snapshot, account_unique_identifier=unique_identifier
+    )
+
+    registered = _register_with_markets(
+        account={
+            "unique_identifier": unique_identifier,
+            "account_name": str(account["account_name"]),
+            "is_paper": bool(account.get("is_paper", False)),
+            "account_is_active": bool(account.get("account_is_active", False)),
+        },
+        account_family=family,
+        balances=snapshot.balances,
+        when=when,
+        registered_account=account,
+    )
+    changed = _changed_detail_values(detail_model, detail_row or {}, values)
+    if changed:
+        update_model(
+            _runtime_context(context),
+            model=detail_model,
+            uid=account_uid,
+            values=changed,
+            returning=False,
+        )
+    return _registration_result(
+        registered,
+        account_unique_identifier=unique_identifier,
+        account_family=family,
+        detail_model=detail_model,
+        detail=values,
+        when=when,
+    )
+
+
+def _register_with_markets(
+    *,
+    account: Mapping[str, Any],
+    account_family: str,
+    balances: Sequence[Mapping[str, Any]],
+    when: dt.datetime,
+    registered_account: Mapping[str, Any] | None = None,
+) -> _MarketsRegistration:
+    """Register ``account``, its held currencies and its holdings at ``when`` in one Markets call.
+
+    ``registerAccount`` creates only the missing currency assets and writes only the snapshots
+    Markets finds changed; the connector compares nothing itself. ``overwrite`` replaces holdings
+    already recorded at ``when``, as the holdings publish always did, so Markets' remaining 409 is
+    an asset registered with another type: it becomes ``AccountRegistrationConflictError``.
+
+    The call takes at least one position. An account without balances records an empty holdings
+    set instead: one call for ``registered_account`` (a sync), after an ``Account`` upsert for a
+    registration.
+    """
+
+    positions = _holdings_positions(balances, account_family)
+    if not positions:
+        if registered_account is None:
+            from msm.api.accounts import Account
+
+            registered_account = Account.upsert(**account).model_dump(mode="python")
+        return _MarketsRegistration(
+            account=dict(registered_account),
+            holdings_set_uid=publish_account_holdings(
+                account_uid=str(registered_account["uid"]), when=when, rows=[]
+            ),
+            holdings_rows=0,
+        )
+
+    from msm.api.remote import MarketsConflictError
+
+    from ..markets_api import register_account
+
+    try:
+        response = register_account(
+            {
+                "account": dict(account),
+                "assets": _currency_assets(positions),
+                "holdings_date": when,
+                "overwrite": True,
+                "positions": positions,
+            }
+        )
+    except MarketsConflictError:
+        raise AccountRegistrationConflictError() from None
+    return _MarketsRegistration(
+        account=response.account.model_dump(mode="python"),
+        holdings_set_uid=str(response.holdings_set_uid),
+        holdings_rows=len(positions),
+    )
+
+
+def _currency_assets(positions: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """The held currency assets, for Markets to create when missing, with their snapshot values."""
+
+    from ..assets.asset_snapshots import build_asset_snapshot_row
+    from ..assets.binance_spot import MSM_CURRENCY_ASSET_TYPE
+
+    assets: list[dict[str, Any]] = []
+    for position in positions:
+        snapshot = build_asset_snapshot_row(asset_identifier=position["asset_identifier"])
+        assets.append(
+            {
+                "unique_identifier": position["asset_identifier"],
+                "asset_type": {
+                    "asset_type": MSM_CURRENCY_ASSET_TYPE,
+                    "display_name": "Currency",
+                    "description": "Currency asset.",
+                },
+                "snapshot": {
+                    name: snapshot[name]
+                    for name in ("name", "ticker", "exchange_code", "asset_ticker_group_id")
+                },
+            }
+        )
+    return assets
+
+
+def _changed_detail_values(
+    detail_model: Any, stored: Mapping[str, Any], values: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The columns of ``values`` that differ from the stored detail row.
+
+    Rows come back as the MetaTables API sends them, so a datetime column is compared as a
+    datetime and a JSON column read as text is parsed first.
+    """
+
+    from sqlalchemy import JSON, DateTime
+
+    columns = detail_model.__table__.c
+    changed: dict[str, Any] = {}
+    for name, value in values.items():
+        current = stored.get(name)
+        column_type = columns[name].type
+        if isinstance(column_type, DateTime) and current is not None:
+            current = _utc_datetime(current)
+        elif isinstance(column_type, JSON) and isinstance(current, str):
+            current = json.loads(current)
+        if current != value:
+            changed[name] = value
+    return changed
+
+
+def _utc_datetime(value: Any) -> dt.datetime:
+    parsed = (
+        value
+        if isinstance(value, dt.datetime)
+        else dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    )
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc)
+
+
+def _registration_result(
+    registered: _MarketsRegistration,
+    *,
+    account_unique_identifier: str,
+    account_family: str,
+    detail_model: Any,
+    detail: Mapping[str, Any],
+    when: dt.datetime,
+) -> AccountRegistrationResult:
+    from .binance_account_details import CREDENTIAL_COLUMNS
 
     return AccountRegistrationResult(
-        account_unique_identifier=unique_identifier,
-        account_uid=str(account.uid),
-        account_family=family,
+        account_unique_identifier=account_unique_identifier,
+        account_uid=str(registered.account["uid"]),
+        account_family=account_family,
         detail_table=detail_model.__metatable_identifier__,
-        holdings_set_uid=holdings_set_uid,
+        holdings_set_uid=registered.holdings_set_uid,
         snapshot_time=when,
-        holdings_rows=len(rows),
+        holdings_rows=registered.holdings_rows,
+        account=registered.account,
+        detail={
+            name: (bool(value) if name in CREDENTIAL_COLUMNS else value)
+            for name, value in detail.items()
+        },
     )
 
 
@@ -692,7 +940,9 @@ def publish_account_holdings(
 
     Markets writes the holdings set and its rows in one operation
     (``AccountHoldingsSnapshots.publish``, ms-markets ADR 0047); a snapshot without positions
-    only records the set. Returns the holdings set uid.
+    only records the set. Returns the holdings set uid. A registration or a sync publishes its
+    holdings with ``registerAccount`` and uses this only for an account without balances, which
+    that call does not take.
     """
 
     from msm.api.accounts import AccountHoldingsSet, AccountHoldingsSnapshots
@@ -710,38 +960,14 @@ def publish_account_holdings(
     return str(snapshot["holdings_set_uid"])
 
 
-def refresh_binance_account(
-    *,
-    account_uid: str,
-    account_family: str,
-    account_name: str | None = None,
-    is_paper: bool = False,
-    context: Any = None,
-    snapshot_time: dt.datetime | None = None,
-) -> AccountRegistrationResult:
-    """Re-read a registered account with its stored credentials and append a holdings snapshot."""
-
-    credentials = load_account_credentials(
-        account_uid=account_uid, account_family=account_family, context=context
-    )
-    return register_binance_account(
-        account_family=account_family,
-        credentials=credentials,
-        account_name=account_name,
-        is_paper=is_paper,
-        store_credentials=False,
-        snapshot_time=snapshot_time,
-    )
-
-
 def binance_asset_to_currency_identifier(binance_asset: str, account_family: str) -> str:
     """Pure: a Binance balance symbol → this project's currency ``Asset.unique_identifier`` candidate.
 
     A Binance *balance* is per-currency (``BTC``, ``USDT``), so it maps to the project's currency
     asset, not a trading pair. Reuses the same identifier builders the asset-registration code uses
     (``<SYMBOL>__BINANCE`` for spot, ``<SYMBOL>__BINANCE_FUTURES`` for USD-M), so a balance and its
-    registered asset always agree. This only *builds* the candidate; it does not assert the asset is
-    registered — ``_fetch_registered_identifiers`` does that.
+    registered asset always agree. This only *builds* the identifier; Markets creates the asset when
+    a registration or sync names one that is missing.
     """
 
     family = normalize_account_family(account_family)
@@ -757,118 +983,37 @@ def binance_asset_to_currency_identifier(binance_asset: str, account_family: str
     return build_futures_currency_unique_identifier(symbol)
 
 
-def _fetch_registered_identifiers(candidate_identifiers: set[str]) -> set[str]:
-    """Return the subset of ``candidate_identifiers`` that exist in the ms-markets asset catalog.
-
-    One set-based Markets API row call (``Asset.filter(unique_identifier__in=...)``).
-    """
-
-    from ..markets_api import assets_by_unique_identifier
-
-    return set(assets_by_unique_identifier(candidate_identifiers))
-
-
-def _ensure_currency_assets_registered(candidate_identifiers: set[str]) -> set[str]:
-    """Get-or-create a currency ``Asset`` for each candidate identifier; return the full registered set.
-
-    Account holdings reference per-currency assets (``DOGE__BINANCE`` for spot,
-    ``USDT__BINANCE_FUTURES`` for USD-M). Any candidate not already in the ms-markets catalog is
-    registered through the shared project asset registry path so the snapshot records the real
-    balance instead of dropping it. Relies on a markets runtime already being attached by the caller.
-    """
-
-    candidates = {c for c in candidate_identifiers if c}
-    if not candidates:
-        return set()
-
-    from ..assets.binance_spot import MSM_CURRENCY_ASSET_TYPE
-    from ..assets.msm_asset_registry import (
-        MsmAssetRegistrationDefinition,
-        MsmAssetTypeDefinition,
-        ensure_msm_assets,
-    )
-
-    registration = ensure_msm_assets(
-        [
-            MsmAssetRegistrationDefinition(
-                unique_identifier=unique_identifier,
-                asset_type=MSM_CURRENCY_ASSET_TYPE,
-            )
-            for unique_identifier in sorted(candidates)
-        ],
-        asset_types=[
-            MsmAssetTypeDefinition(
-                asset_type=MSM_CURRENCY_ASSET_TYPE,
-                display_name="Currency",
-                description="Currency asset.",
-            )
-        ],
-    )
-
-    missing = sorted(registration.created_assets_by_unique_identifier)
-    if missing:
-        logger.info(
-            "Registered %d previously-unknown currency asset(s) for the holdings snapshot: %s",
-            len(missing),
-            ", ".join(missing),
-        )
-    return set(registration.assets_by_unique_identifier)
-
-
 def _holdings_positions(
     balances: Sequence[Mapping[str, Any]],
     account_family: str,
-    *,
-    registered_identifiers: set[str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Map Binance balances to ``AccountHoldings`` position rows, resolving + verifying assets.
+    """Map Binance balances to ``AccountHoldings`` position rows, one per held currency.
 
-    Each balance symbol is turned into a currency ``Asset.unique_identifier`` candidate and kept
-    only if that asset is actually registered (resolve + verify, never fabricate). Quantities are
+    Each balance symbol becomes its currency ``Asset.unique_identifier``; the registration call
+    that carries the positions also creates any of those assets that is missing. Quantities are
     emitted as positive magnitudes with the sign carried by ``direction`` (1 long / -1 short), per
-    the holdings storage contract. Unregistered assets are skipped and logged once.
-
-    ``registered_identifiers`` may be injected (set of known ``unique_identifier``s) to make this
-    testable offline; when ``None`` the catalog is queried via ``_fetch_registered_identifiers``.
+    the holdings storage contract; a zero balance is no position.
     """
 
     family = normalize_account_family(account_family)
-    candidates = {
-        bal["asset"]: binance_asset_to_currency_identifier(bal["asset"], family) for bal in balances
-    }
-    if registered_identifiers is None:
-        registered_identifiers = _fetch_registered_identifiers(set(candidates.values()))
-
     positions: list[dict[str, Any]] = []
-    skipped: list[str] = []
     for bal in balances:
-        identifier = candidates[bal["asset"]]
-        if identifier not in registered_identifiers:
-            skipped.append(bal["asset"])
-            continue
         quantity = float(bal["quantity"])
         if quantity == 0:
             continue
         positions.append(
             {
-                "asset_identifier": identifier,
+                "asset_identifier": binance_asset_to_currency_identifier(bal["asset"], family),
                 "quantity": abs(quantity),
                 "direction": 1 if quantity > 0 else -1,
                 "extra_details": {"binance_asset": bal["asset"]},
             }
         )
-
-    if skipped:
-        logger.warning(
-            "Skipping %d Binance balance(s) with no registered ms-markets asset "
-            "(register the asset first): %s",
-            len(skipped),
-            ", ".join(sorted(skipped)),
-        )
     return positions
 
 
 __all__ = [
+    "AccountRegistrationConflictError",
     "AccountRegistrationResult",
     "BinanceAccountSnapshot",
     "BinanceCredentials",
@@ -885,8 +1030,8 @@ __all__ = [
     "load_account_credentials",
     "plan_binance_account",
     "read_binance_account",
-    "refresh_binance_account",
     "register_binance_account",
     "publish_account_holdings",
     "store_account_credentials",
+    "sync_binance_account",
 ]

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sys
 import types
 import unittest
 
@@ -492,187 +491,120 @@ class CredentialReadPathTests(_KeyringTestCase):
         self.assertEqual(values["credentials_updated_by_user_uid"], "person-1")
         self.assertEqual(values["api_key_fingerprint"], credentials.fingerprint)
 
-    def test_refresh_uses_the_stored_credentials_and_keeps_them(self) -> None:
+    def test_load_decrypts_a_row_the_caller_already_read_without_reading_again(self) -> None:
         from unittest.mock import patch
+
+        from msm.repositories import crud
 
         from src.account import services
 
-        credentials = services.BinanceCredentials(api_key="AKIAEXAMPLEKEY", api_secret="s")
-        captured: dict[str, object] = {}
+        def no_read(*args, **kwargs):
+            raise AssertionError("A sync reads the detail row once, with its registration.")
 
-        def fake_register(**kwargs):
-            captured.update(kwargs)
-            return "result"
-
-        with (
-            patch.object(services, "load_account_credentials", return_value=credentials) as load,
-            patch.object(services, "register_binance_account", side_effect=fake_register),
-        ):
-            result = services.refresh_binance_account(
-                account_uid="account-uid", account_family="spot", account_name="n", context="ctx"
+        with patch.object(crud, "get_model_by_uid", no_read):
+            credentials = services.load_account_credentials(
+                account_uid="account-uid", account_family="spot", detail_row=self.row()
             )
+            with self.assertRaises(services.CredentialsUnavailableError):
+                services.load_account_credentials(
+                    account_uid="account-uid", account_family="spot", detail_row={}
+                )
 
-        self.assertEqual(result, "result")
-        load.assert_called_once_with(account_uid="account-uid", account_family="spot", context="ctx")
-        self.assertIs(captured["credentials"], credentials)
-        self.assertFalse(captured["store_credentials"])
+        self.assertEqual(credentials.api_key, "AKIAEXAMPLEKEY")
 
 
 class AccountRegistrationServiceTests(unittest.TestCase):
-    def test_detail_upsert_uses_runtime_repository_context(self) -> None:
-        from unittest.mock import Mock, patch
+    def test_registration_is_one_markets_call_then_the_detail_upsert(self) -> None:
+        from unittest.mock import patch
 
+        from msm.api.accounts import AccountRegistrationRequest, AccountRegistrationResponse
+        from msm.repositories import crud
+
+        import src.assets.msm_runtime as msm_runtime
+        import src.markets_api as markets_api
         from src.account import services
+        from src.account.binance_account_details import BinanceSpotAccountDetails
 
-        calls: dict[str, object] = {}
+        calls: dict[str, object] = {"order": []}
         runtime_context = object()
-        runtime = types.SimpleNamespace(context=runtime_context)
+        account_uid = "11111111-1111-4111-8111-111111111111"
 
-        msm_module = types.ModuleType("msm")
-        msm_module.__path__ = []
-        msm_api_module = types.ModuleType("msm.api")
-        msm_api_module.__path__ = []
-        msm_accounts_module = types.ModuleType("msm.api.accounts")
-
-        class FakeAccount:
-            @staticmethod
-            def upsert(**kwargs):
-                calls["account_upsert"] = kwargs
-                return types.SimpleNamespace(uid="account-uid")
-
-        class FakeAccountHoldingsSet:
-            @staticmethod
-            def upsert(**kwargs):
-                calls["holdings_set_upsert"] = kwargs
-                return types.SimpleNamespace(uid="holdings-set-uid")
-
-        class FakeAccountHoldingsSnapshots:
-            @staticmethod
-            def publish(**kwargs):
-                calls["holdings_publish"] = kwargs
-                return {"holdings_set_uid": "published-set-uid", "holdings": []}
-
-        msm_accounts_module.Account = FakeAccount
-        msm_accounts_module.AccountHoldingsSet = FakeAccountHoldingsSet
-        msm_accounts_module.AccountHoldingsSnapshots = FakeAccountHoldingsSnapshots
-
-        msm_api_base_module = types.ModuleType("msm.api.base")
-        msm_api_base_module.operation_result_rows = lambda result: result.get("rows", [])
-
-        msm_repositories_module = types.ModuleType("msm.repositories")
-        msm_repositories_module.__path__ = []
-        msm_repositories_crud_module = types.ModuleType("msm.repositories.crud")
+        def register_account(request):
+            calls["order"].append("markets")
+            calls["request"] = AccountRegistrationRequest.model_validate(request)
+            return AccountRegistrationResponse.model_validate(
+                {
+                    "account": {
+                        "uid": account_uid,
+                        **calls["request"].account.model_dump(),
+                    },
+                    "asset_uids": {},
+                    "holdings_set_uid": "22222222-2222-4222-8222-222222222222",
+                    "holdings_date": calls["request"].holdings_date,
+                }
+            )
 
         def fake_upsert_model(context, *, model, values, conflict_columns):
-            calls["upsert_context"] = context
-            calls["upsert_model"] = model
-            calls["upsert_values"] = values
-            calls["upsert_conflict_columns"] = conflict_columns
+            calls["order"].append("detail")
+            calls.update(context=context, model=model, values=values, conflict=conflict_columns)
             return {"rows": []}
 
-        msm_repositories_crud_module.upsert_model = fake_upsert_model
-
-        src_assets_module = types.ModuleType("src.assets")
-        src_assets_module.__path__ = []
-        src_assets_runtime_module = types.ModuleType("src.assets.msm_runtime")
-
-        def fake_create_spot_markets_runtime(**kwargs):
-            calls["spot_runtime_kwargs"] = kwargs
-            return runtime
-
-        def fake_create_futures_markets_runtime(**kwargs):
-            calls["futures_runtime_kwargs"] = kwargs
-            return runtime
-
-        src_assets_runtime_module.create_spot_markets_runtime = fake_create_spot_markets_runtime
-        src_assets_runtime_module.create_futures_markets_runtime = fake_create_futures_markets_runtime
-
-        fake_modules = {
-            "msm": msm_module,
-            "msm.api": msm_api_module,
-            "msm.api.accounts": msm_accounts_module,
-            "msm.api.base": msm_api_base_module,
-            "msm.repositories": msm_repositories_module,
-            "msm.repositories.crud": msm_repositories_crud_module,
-            "src.assets": src_assets_module,
-            "src.assets.msm_runtime": src_assets_runtime_module,
-        }
         credentials = services.BinanceCredentials(api_key="KEY123", api_secret="SECRET123")
         snapshot = services.BinanceAccountSnapshot(
             account_family="spot",
-            api_key_fingerprint="fingerprint",
-            balances=[],
+            api_key_fingerprint=credentials.fingerprint,
+            balances=[{"asset": "BTC", "quantity": 2.0}, {"asset": "DOGE", "quantity": -5.0}],
             raw_payload={"canTrade": True},
         )
-
-        class FakeDetailModel:
-            __metatable_identifier__ = "FakeDetailModel"
-
-        fake_detail_model = FakeDetailModel
-
         with (
-            patch.dict(sys.modules, fake_modules),
             patch.object(services, "read_binance_account", return_value=snapshot),
             patch.object(
-                services,
-                "_detail_table_and_values",
-                return_value=(fake_detail_model, {"account_unique_identifier": "uid"}),
-            ),
-            patch.object(services, "_ensure_currency_assets_registered", return_value=set()),
-            patch.object(services, "_holdings_positions", return_value=[]),
+                msm_runtime,
+                "create_spot_markets_runtime",
+                return_value=types.SimpleNamespace(context=runtime_context),
+            ) as runtime,
+            patch.object(markets_api, "register_account", register_account),
+            patch.object(crud, "upsert_model", fake_upsert_model),
         ):
             result = services.register_binance_account(
-                account_family="spot",
-                credentials=credentials,
-                acting_user_uid="person-1",
-                now_ms=123,
+                account_family="spot", credentials=credentials, acting_user_uid="person-1"
             )
 
-        self.assertIs(calls["upsert_context"], runtime_context)
-        self.assertIs(calls["upsert_model"], fake_detail_model)
-        # Only the connector's own detail table is attached; the Account and its holdings are
-        # Markets registries written through the Markets API (ms-markets ADR 0047).
-        self.assertEqual(calls["spot_runtime_kwargs"]["models"], [fake_detail_model])
-        # A balance-free snapshot only records the holdings set.
+        # Only the connector's own detail table is attached; the Account, its currencies and its
+        # holdings are one Markets call (ms-markets ADR 0051), then the detail row is upserted.
+        self.assertEqual(runtime.call_args.kwargs["models"], [BinanceSpotAccountDetails])
+        self.assertEqual(calls["order"], ["markets", "detail"])
+        request = calls["request"]
+        self.assertEqual(request.account.account_is_active, True)
+        self.assertTrue(request.overwrite)
         self.assertEqual(
-            calls["holdings_set_upsert"]["account_uid"], "account-uid"
+            [asset.unique_identifier for asset in request.assets],
+            ["BTC__BINANCE", "DOGE__BINANCE"],
         )
-        self.assertEqual(result.holdings_set_uid, "holdings-set-uid")
-        self.assertNotIn("futures_runtime_kwargs", calls)
-        self.assertEqual(calls["upsert_values"]["account_uid"], "account-uid")
-        self.assertEqual(calls["upsert_conflict_columns"], ("account_uid",))
-        self.assertEqual(result.account_uid, "account-uid")
-        # ADR 0021: the credentials go to the detail row through the model, with who stored them;
-        # the Account's metadata carries no Secret names.
-        values = calls["upsert_values"]
+        self.assertEqual(
+            {asset.asset_type.asset_type for asset in request.assets}, {"currency"}
+        )
+        self.assertEqual(
+            [(p.asset_identifier, float(p.quantity), p.direction) for p in request.positions],
+            [("BTC__BINANCE", 2.0, 1), ("DOGE__BINANCE", 5.0, -1)],
+        )
+        self.assertIs(calls["context"], runtime_context)
+        self.assertIs(calls["model"], BinanceSpotAccountDetails)
+        self.assertEqual(calls["conflict"], ("account_uid",))
+        # ADR 0021: the credentials go to the detail row through the model, with who stored them.
+        values = calls["values"]
+        self.assertEqual(values["account_uid"], account_uid)
         self.assertEqual((values["api_key"], values["api_secret"]), ("KEY123", "SECRET123"))
         self.assertEqual(values["api_key_fingerprint"], credentials.fingerprint)
         self.assertEqual(values["credentials_updated_by_user_uid"], "person-1")
         self.assertIsNotNone(values["credentials_updated_at"])
-        self.assertEqual(
-            calls["account_upsert"]["metadata_json"],
-            {"provider": "binance", "account_family": "spot"},
-        )
-        self.assertNotIn("credential_references", str(calls["account_upsert"]))
-
-        # A refresh re-reads with the stored credentials and leaves the columns alone.
-        calls.clear()
-        with (
-            patch.dict(sys.modules, fake_modules),
-            patch.object(services, "read_binance_account", return_value=snapshot),
-            patch.object(
-                services,
-                "_detail_table_and_values",
-                return_value=(fake_detail_model, {"account_unique_identifier": "uid"}),
-            ),
-            patch.object(services, "_ensure_currency_assets_registered", return_value=set()),
-            patch.object(services, "_holdings_positions", return_value=[]),
-        ):
-            services.register_binance_account(
-                account_family="spot", credentials=credentials, store_credentials=False
-            )
-        for column in ("api_key", "api_secret", "credentials_updated_at", "credentials_updated_by_user_uid"):
-            self.assertNotIn(column, calls["upsert_values"], column)
+        # The answer carries Markets' account and the detail written, never a key value.
+        self.assertEqual(result.account_uid, account_uid)
+        self.assertEqual(result.holdings_set_uid, "22222222-2222-4222-8222-222222222222")
+        self.assertEqual(result.holdings_rows, 2)
+        self.assertEqual((result.detail["api_key"], result.detail["api_secret"]), (True, True))
+        self.assertNotIn("SECRET123", repr(result))
+        self.assertNotIn("KEY123", repr(result))
 
     def test_operation_context_accepts_a_repository_context_directly(self) -> None:
         from msm.repositories.base import MarketsRepositoryContext
@@ -706,18 +638,18 @@ class HoldingsAssetMappingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             binance_asset_to_currency_identifier("  ", "spot")
 
-    def test_positions_emitted_only_for_registered_assets(self) -> None:
+    def test_every_held_currency_is_a_position(self) -> None:
         from src.account.services import _holdings_positions
 
         balances = [
             {"asset": "BTC", "quantity": 2.0},
-            {"asset": "DOGE", "quantity": 5.0},  # not registered -> skipped
+            {"asset": "DOGE", "quantity": 5.0},  # registered by the same Markets call if missing
         ]
-        positions = _holdings_positions(
-            balances, "spot", registered_identifiers={"BTC__BINANCE"}
+        positions = _holdings_positions(balances, "spot")
+        self.assertEqual(
+            [position["asset_identifier"] for position in positions],
+            ["BTC__BINANCE", "DOGE__BINANCE"],
         )
-        self.assertEqual(len(positions), 1)
-        self.assertEqual(positions[0]["asset_identifier"], "BTC__BINANCE")
         self.assertEqual(positions[0]["quantity"], 2.0)
         self.assertEqual(positions[0]["direction"], 1)
         self.assertEqual(positions[0]["extra_details"], {"binance_asset": "BTC"})
@@ -725,79 +657,40 @@ class HoldingsAssetMappingTests(unittest.TestCase):
     def test_positions_carry_sign_in_direction_and_positive_quantity(self) -> None:
         from src.account.services import _holdings_positions
 
-        positions = _holdings_positions(
-            [{"asset": "USDT", "quantity": -3.0}],
-            "usdm_futures",
-            registered_identifiers={"USDT__BINANCE_FUTURES"},
-        )
+        positions = _holdings_positions([{"asset": "USDT", "quantity": -3.0}], "usdm_futures")
         self.assertEqual(len(positions), 1)
         self.assertEqual(positions[0]["asset_identifier"], "USDT__BINANCE_FUTURES")
         self.assertEqual(positions[0]["quantity"], 3.0)
         self.assertEqual(positions[0]["direction"], -1)
 
-    def test_no_registered_assets_yields_no_positions(self) -> None:
+    def test_a_zero_balance_is_no_position(self) -> None:
         from src.account.services import _holdings_positions
 
-        positions = _holdings_positions(
-            [{"asset": "BTC", "quantity": 2.0}], "spot", registered_identifiers=set()
+        self.assertEqual(_holdings_positions([{"asset": "BTC", "quantity": 0.0}], "spot"), [])
+
+    def test_held_currencies_carry_their_snapshot_for_markets_to_compare(self) -> None:
+        from src.account.services import _currency_assets
+
+        assets = _currency_assets(
+            [{"asset_identifier": "USDT__BINANCE_FUTURES", "extra_details": {"binance_asset": "USDT"}}]
         )
-        self.assertEqual(positions, [])
-
-    def test_account_currency_registration_publishes_asset_snapshots(self) -> None:
-        from unittest.mock import Mock, patch
-
-        from src.account import services
-
-        created: list[str] = []
-
-        def fake_asset_upsert_many(payloads):
-            created.extend(payload["unique_identifier"] for payload in payloads)
-            return [types.SimpleNamespace(**payload) for payload in payloads]
-
-        with (
-            patch(
-                "src.assets.msm_asset_registry.query_msm_assets_by_unique_identifier",
-                return_value={
-                    "BTC__BINANCE": types.SimpleNamespace(
-                        unique_identifier="BTC__BINANCE",
-                        asset_type="currency",
-                    )
-                },
-            ),
-            patch(
-                "src.assets.msm_asset_registry._load_msm_assets_api",
-                return_value=(
-                    types.SimpleNamespace(upsert_many=fake_asset_upsert_many),
-                    types.SimpleNamespace(upsert_many=Mock()),
-                ),
-            ) as api_loader_mock,
-            patch(
-                "src.assets.msm_asset_registry.publish_msm_asset_registration_snapshots"
-            ) as snapshots_mock,
-        ):
-            registered = services._ensure_currency_assets_registered(
-                {"BTC__BINANCE", "DOGE__BINANCE"}
-            )
-
-        self.assertEqual(registered, {"BTC__BINANCE", "DOGE__BINANCE"})
-        self.assertEqual(created, ["DOGE__BINANCE"])
-        _, asset_type_api = api_loader_mock.return_value
-        asset_type_api.upsert_many.assert_called_once_with(
-            [{"asset_type": "currency", "display_name": "Currency", "description": "Currency asset."}]
-        )
-        snapshots_mock.assert_called_once()
-        self.assertEqual(snapshots_mock.call_args.kwargs["time_index"], None)
         self.assertEqual(
+            assets,
             [
                 {
-                    "asset_identifier": definition.unique_identifier,
-                    **definition.snapshot,
+                    "unique_identifier": "USDT__BINANCE_FUTURES",
+                    "asset_type": {
+                        "asset_type": "currency",
+                        "display_name": "Currency",
+                        "description": "Currency asset.",
+                    },
+                    "snapshot": {
+                        "name": "USDT",
+                        "ticker": "USDT",
+                        "exchange_code": "BINANCE_FUTURES",
+                        "asset_ticker_group_id": "USDT",
+                    },
                 }
-                for definition in snapshots_mock.call_args.args[0]
-            ],
-            [
-                {"asset_identifier": "BTC__BINANCE"},
-                {"asset_identifier": "DOGE__BINANCE"},
             ],
         )
 

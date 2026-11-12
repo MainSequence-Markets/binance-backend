@@ -13,7 +13,7 @@ from ..schemas import (
     ResourceCollection,
     ResourceDiscoveryResponse,
 )
-from ..services.accounts import require_path_account_access
+from ..services.accounts import AccountRegistration, require_path_account_access
 from ..services.common import resource_discovery, validate_ordering, validate_page_window
 from ..services.holdings import (
     capture_holdings,
@@ -119,9 +119,14 @@ def holdings_capture_preflight(account_uid: str) -> dict[str, Any]:
 def holdings_capture(
     account_uid: str,
     _request: HoldingsCaptureRequest = Body(default=HoldingsCaptureRequest()),
+    # The router's access check, which FastAPI runs once per request: the registration it read
+    # for an external person's call, else ``None`` and the capture reads it.
+    registration: AccountRegistration | None = Depends(require_path_account_access),
 ) -> HoldingsCaptureResponse:
     try:
-        return HoldingsCaptureResponse.model_validate(capture_holdings(account_uid))
+        return HoldingsCaptureResponse.model_validate(
+            capture_holdings(account_uid, registration=registration)
+        )
     except Exception as exc:
         raise api_http_error(exc) from exc
 

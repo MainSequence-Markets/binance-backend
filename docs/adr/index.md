@@ -22,3 +22,4 @@
 - [ADR 0020: Declare Workload Access And Give The Tables To One Team Per Environment](0020-workload-access-and-table-owning-team.md)
 - [ADR 0021: Store Binance Account Credentials In Application-Encrypted Columns](0021-application-encrypted-account-credentials.md)
 - [ADR 0022: Account Owners Vouched For By Trusted Applications](0022-account-owners-vouched-for-by-trusted-applications.md)
+- [ADR 0023: One Markets Call Per Account Registration And Holdings Sync](0023-one-markets-call-per-registration-and-sync.md)

@@ -1,8 +1,9 @@
 """Account sync: the venue-neutral holdings capture, answered as an ms-markets observable operation.
 
 ``POST /v1/accounts/{account_uid}/actions/sync`` runs the same capture as
-``.../holdings/actions/capture`` inside the request: it reads the Binance account with its stored
-keys and publishes one ``AccountHoldingsSet`` into ms-markets. It answers 200 with a terminal
+``.../holdings/actions/capture`` inside the request: it reads the registration once, reads the
+Binance account with its stored keys and publishes one ``AccountHoldingsSet`` into ms-markets in one
+Markets call (``registerAccount``, ms-markets ADR 0051). It answers 200 with a terminal
 ``ObservableOperation[AccountSyncRequest, AccountSyncResult]`` (``action: "account_sync"``), which
 ``GET /v1/operations/{operation_uid}`` returns to the acting owner that started it (ADR 0022).
 
@@ -25,7 +26,7 @@ from msm.api.http import (
 )
 
 from src.account.ownership import AccountOwner
-from src.account.services import account_family_from_row, detail_row_has_credentials
+from src.account.services import detail_row_has_credentials
 
 from ..errors import api_http_error
 from ..schemas import AccountSyncOperationResponse, AccountSyncRequest, AccountSyncResult
@@ -55,12 +56,16 @@ def _operation_model(
     return AccountSyncOperationResponse.model_validate(operation.model_dump(mode="python"))
 
 
-def _require_syncable(account_uid: str) -> None:
-    row = accounts._get_account_row(account_uid)
-    if row is None:
+def _require_syncable(
+    account_uid: str, registration: accounts.AccountRegistration | None
+) -> accounts.AccountRegistration:
+    """The account's registration, read now unless the caller has; refused when it cannot sync."""
+
+    if registration is None:
+        registration = accounts.read_registration(account_uid)
+    if registration is None:
         raise LookupError(f"Binance account registration {account_uid} does not exist.")
-    detail = accounts._detail_row(account_uid, account_family_from_row(row))
-    if not detail_row_has_credentials(detail):
+    if not detail_row_has_credentials(registration.detail):
         raise api_error(
             status_code=409,
             code="account_credentials_missing",
@@ -70,6 +75,7 @@ def _require_syncable(account_uid: str) -> None:
                 "account again."
             ),
         )
+    return registration
 
 
 def _failure(exc: Exception) -> OperationError:
@@ -96,10 +102,19 @@ def _result(capture: dict[str, Any]) -> AccountSyncResult:
     )
 
 
-def sync_account(account_uid: str, *, owner_uid: str) -> AccountSyncOperationResponse:
-    """Capture the account's holdings now and return the terminal operation."""
+def sync_account(
+    account_uid: str,
+    *,
+    owner_uid: str,
+    registration: accounts.AccountRegistration | None = None,
+) -> AccountSyncOperationResponse:
+    """Capture the account's holdings now and return the terminal operation.
 
-    _require_syncable(account_uid)
+    ``registration`` is the one the route's access check read; without it the account is read
+    here, once, and the capture reuses that read.
+    """
+
+    registration = _require_syncable(account_uid, registration)
     operation = _OPERATIONS.create(
         action=ACCOUNT_SYNC_ACTION,
         request=AccountSyncRequest(account_uid=account_uid),
@@ -109,7 +124,7 @@ def sync_account(account_uid: str, *, owner_uid: str) -> AccountSyncOperationRes
     operation_uid = operation.operation_uid
     _OPERATIONS.start(operation_uid, step_key=_CAPTURE_STEP[0])
     try:
-        result = _result(accounts.capture_holdings(account_uid))
+        result = _result(accounts.capture_holdings(account_uid, registration=registration))
     except Exception as exc:
         return _operation_model(_OPERATIONS.fail(operation_uid, error=_failure(exc)))
     return _operation_model(_OPERATIONS.succeed(operation_uid, result=result))

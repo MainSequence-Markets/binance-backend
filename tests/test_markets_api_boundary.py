@@ -208,7 +208,7 @@ def test_api_accounts_page_own_detail_rows_and_hydrate_accounts_in_one_call(monk
 
 
 def test_asset_snapshots_are_published_through_the_markets_composite(monkeypatch) -> None:
-    from msm.api.assets import AssetSnapshots
+    from msm.api.assets import AssetSnapshotPublication, AssetSnapshots
 
     from src.assets.asset_snapshots import publish_asset_current_snapshots
 
@@ -216,12 +216,16 @@ def test_asset_snapshots_are_published_through_the_markets_composite(monkeypatch
     monkeypatch.setattr(
         AssetSnapshots,
         "publish",
-        classmethod(lambda cls, rows: published.append(rows) or len(rows)),
+        classmethod(
+            lambda cls, rows: published.append(rows)
+            or AssetSnapshotPublication(written=len(rows), skipped=0)
+        ),
     )
 
+    # ms-markets 3.4.0 answers what it wrote and what it skipped as unchanged, not a count.
     assert publish_asset_current_snapshots(
         [{"asset_identifier": "BTC__BINANCE", "symbol": "BTC"}], time_index=WHEN
-    ) == 1
+    ) == AssetSnapshotPublication(written=1, skipped=0)
     assert [row["asset_identifier"] for row in published[0]] == ["BTC__BINANCE"]
 
 

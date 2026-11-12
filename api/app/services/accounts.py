@@ -1,15 +1,22 @@
 """Account registrations: this connector's detail rows plus Markets ``Account`` rows.
 
 The detail rows (``binance_connectors__acct_spot`` and ``__acct_usdm``) are this connector's own
-tables, read on its runtime; the credential envelopes never leave this module. The ``Account``
-rows are a Markets registry, read and updated through the Markets API (ms-markets ADR 0047): a
-listing pages on the detail tables and hydrates their accounts with one batch row call.
+tables, read on its runtime; the credential envelopes never leave this module except to
+``src.account.services``, which decrypts them. The ``Account`` rows are a Markets registry, read and
+updated through the Markets API (ms-markets ADR 0047): a listing pages on the detail tables and
+hydrates their accounts with one batch row call.
+
+A holdings capture (the sync, capture and refresh routes) reads the registration once, the
+``Account`` and its detail row, and hands it to ``sync_binance_account``, which makes one Markets
+call. A route that has already read it for the access check (ADR 0022) passes it on.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
+import uuid
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 from msm.api.base import operation_result_rows
@@ -26,6 +33,7 @@ from src.account.ownership import (
     require_owner_may_register,
 )
 from src.account.services import (
+    AccountRegistrationResult,
     BinanceCredentials,
     account_family_from_row,
     delete_account_credentials,
@@ -33,9 +41,9 @@ from src.account.services import (
     detail_row_has_credentials,
     is_binance_account_row,
     plan_binance_account,
-    refresh_binance_account,
     register_binance_account,
     store_account_credentials,
+    sync_binance_account,
 )
 
 from ..identity import acting_owner, acting_user_uid
@@ -43,6 +51,31 @@ from ..schemas import AccountRegistrationRequest, AccountResponse, AccountUpdate
 from .common import collection_response
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class AccountRegistration:
+    """A registered account as read once: its Markets ``Account`` row and its detail row.
+
+    ``stored_detail`` is the detail row as stored, credential envelopes included, for
+    ``sync_binance_account``; no response carries it. ``detail`` is the same row with each
+    credential column replaced by whether it is set.
+    """
+
+    account: dict[str, Any]
+    stored_detail: dict[str, Any] | None = field(repr=False)
+
+    @property
+    def uid(self) -> str:
+        return str(self.account["uid"])
+
+    @property
+    def family(self) -> str:
+        return account_family_from_row(self.account)
+
+    @property
+    def detail(self) -> dict[str, Any]:
+        return _public_detail(self.stored_detail)
 
 
 def _context():
@@ -56,26 +89,42 @@ def _first_row(result: Any) -> dict[str, Any] | None:
     return rows[0] if rows else None
 
 
-def _detail_row(account_uid: str, family: str) -> dict[str, Any]:
-    """The account's detail row without its credential envelopes.
+def _public_detail(row: Mapping[str, Any] | None) -> dict[str, Any]:
+    """A detail row with each credential column replaced by whether it is set."""
 
-    The envelopes are opaque without the keyring Secret, but nothing in this module needs them:
-    reads that need the credentials decrypt them inside ``src.account.services`` and never hand
-    them to a response.
-    """
-
-    row = _first_row(get_model_by_uid(_context(), model=detail_model_for_family(family), uid=account_uid))
-    if row is None:
+    if not row:
         return {}
     return {
         key: (bool(value) if key in CREDENTIAL_COLUMNS else value) for key, value in row.items()
     }
 
 
-def _serialize_account(row: dict[str, Any]) -> AccountResponse:
+def _stored_detail_row(account_uid: str, family: str) -> dict[str, Any] | None:
+    """The account's detail row as stored, credential envelopes included."""
+
+    return _first_row(get_model_by_uid(_context(), model=detail_model_for_family(family), uid=account_uid))
+
+
+def _detail_row(account_uid: str, family: str) -> dict[str, Any]:
+    """The account's detail row without its credential envelopes.
+
+    The envelopes are opaque without the keyring Secret, but nothing that answers a request needs
+    them: reads that need the credentials decrypt them inside ``src.account.services`` and never
+    hand them to a response.
+    """
+
+    return _public_detail(_stored_detail_row(account_uid, family))
+
+
+def _serialize_account(
+    row: Mapping[str, Any], detail: Mapping[str, Any] | None = None
+) -> AccountResponse:
+    """The account response; ``detail`` is its public detail row when the caller already has it."""
+
     account_uid = str(row["uid"])
     family = account_family_from_row(row)
-    detail = _detail_row(account_uid, family)
+    if detail is None:
+        detail = _detail_row(account_uid, family)
     owner = registered_owner(detail)
     return AccountResponse(
         uid=account_uid,
@@ -107,6 +156,85 @@ def _get_account_row(account_uid: str) -> dict[str, Any] | None:
     account = Account.get_by_uid(account_uid)
     row = _account_dict(account) if account is not None else None
     return row if row is not None and is_binance_account_row(row) else None
+
+
+def _canonical_uid(value: Any) -> str | None:
+    try:
+        return str(uuid.UUID(str(value)))
+    except ValueError:
+        return None
+
+
+def _requested_uids(account_uids: Iterable[str]) -> dict[str, str]:
+    """Each requested value and its canonical uid; a value that is not a UUID names no account."""
+
+    return {value: uid for value in account_uids if (uid := _canonical_uid(value)) is not None}
+
+
+def _get_account_rows(account_uids: Iterable[str]) -> dict[str, dict[str, Any]]:
+    """The Binance ``Account`` rows among ``account_uids``, keyed as given, in one Markets row call."""
+
+    from msm.api.accounts import Account
+
+    requested = _requested_uids(account_uids)
+    uids = sorted(set(requested.values()))
+    if not uids:
+        return {}
+    rows = (_account_dict(account) for account in Account.filter(uid__in=uids, limit=len(uids)))
+    by_uid = {str(row["uid"]): row for row in rows if is_binance_account_row(row)}
+    return {value: by_uid[uid] for value, uid in requested.items() if uid in by_uid}
+
+
+def _stored_detail_rows(family: str, account_uids: Iterable[str]) -> dict[str, dict[str, Any]]:
+    """The stored detail rows of one family's accounts, keyed as given, in one select."""
+
+    from msm.repositories.base import compile_markets_statement, execute_markets_operation
+    from sqlalchemy import select
+
+    requested = _requested_uids(account_uids)
+    uids = sorted(set(requested.values()))
+    if not uids:
+        return {}
+    detail_model = detail_model_for_family(family)
+    statement = select(detail_model).where(
+        detail_model.account_uid.in_([uuid.UUID(uid) for uid in uids])
+    )
+    context = _context()
+    operation = compile_markets_statement(statement, context=context, operation="select")
+    rows = operation_result_rows(execute_markets_operation(operation, context=context))
+    by_uid = {str(row["account_uid"]): dict(row) for row in rows}
+    return {value: by_uid[uid] for value, uid in requested.items() if uid in by_uid}
+
+
+def read_registration(account_uid: str) -> AccountRegistration | None:
+    """The account's registration: one Markets row call and one read of its detail table."""
+
+    row = _get_account_row(account_uid)
+    if row is None:
+        return None
+    return AccountRegistration(
+        account=row, stored_detail=_stored_detail_row(account_uid, account_family_from_row(row))
+    )
+
+
+def read_registrations(account_uids: Iterable[str]) -> dict[str, AccountRegistration]:
+    """Every registered account among ``account_uids``, keyed as given, in one batch.
+
+    One Markets row call reads the accounts and one select per detail table reads their detail
+    rows, however many accounts are named. An unknown account is absent from the answer.
+    """
+
+    rows = _get_account_rows(account_uids)
+    uids_by_family: dict[str, list[str]] = {}
+    for uid, row in rows.items():
+        uids_by_family.setdefault(account_family_from_row(row), []).append(uid)
+    details: dict[str, dict[str, Any]] = {}
+    for family, uids in uids_by_family.items():
+        details.update(_stored_detail_rows(family, uids))
+    return {
+        uid: AccountRegistration(account=row, stored_detail=details.get(uid))
+        for uid, row in rows.items()
+    }
 
 
 def _registered_account_uids(owner: AccountOwner | None = None) -> list[str]:
@@ -233,6 +361,8 @@ def preflight_account_registration(
 def create_account_registration(
     request: AccountRegistrationRequest, *, owner: AccountOwner | None = None
 ) -> AccountResponse:
+    """Register the account and answer from Markets' account row and the detail values written."""
+
     result = register_binance_account(
         account_family=request.account_family,
         credentials=_request_credentials(request.api_key, request.api_secret),
@@ -241,36 +371,63 @@ def create_account_registration(
         acting_user_uid=acting_user_uid(),
         owner=owner,
     )
-    account = get_account(result.account_uid)
-    if account is None:
-        raise RuntimeError("Registered account could not be read back.")
-    return account
+    return _serialize_account(result.account, result.detail)
 
 
-def require_account_access(account_uid: str, owner: AccountOwner) -> None:
+def require_registration_access(
+    registration: AccountRegistration | None, owner: AccountOwner
+) -> None:
     """Answer 404 unless an external person's call names that person's own account (ADR 0022).
 
-    Calls for a Main Sequence user are unchanged and read nothing here. An account the external
-    person does not own gets the same answer as a missing one, before Binance is called.
+    Calls for a Main Sequence user are unchanged. An account the external person does not own
+    gets the same answer as a missing one, before Binance is called.
     """
 
-    if not owner.is_external:
-        return
-    row = _get_account_row(account_uid)
-    detail = _detail_row(account_uid, account_family_from_row(row)) if row is not None else None
-    if registered_owner(detail) != owner:
+    if owner.is_external and (
+        registration is None or registered_owner(registration.detail) != owner
+    ):
         raise not_found("Account registration not found.")
 
 
-def require_accounts_access(account_uids: Iterable[str], owner: AccountOwner) -> None:
+def require_account_access(account_uid: str, owner: AccountOwner) -> AccountRegistration | None:
+    """Check one account's access (ADR 0022) and return the registration the check read.
+
+    A call for a Main Sequence user reads nothing and returns ``None``; an external person's call
+    reads the registration once, so the route can reuse it.
+    """
+
+    if not owner.is_external:
+        return None
+    registration = read_registration(account_uid)
+    require_registration_access(registration, owner)
+    return registration
+
+
+def require_accounts_access(
+    account_uids: Iterable[str],
+    owner: AccountOwner,
+    *,
+    registrations: Mapping[str, AccountRegistration] | None = None,
+) -> None:
+    """Check every account's access; ``registrations`` is the batch read when the caller has it."""
+
+    if not owner.is_external:
+        return
+    account_uids = list(account_uids)
+    if registrations is None:
+        registrations = read_registrations(account_uids)
     for account_uid in account_uids:
-        require_account_access(account_uid, owner)
+        require_registration_access(registrations.get(account_uid), owner)
 
 
-def require_path_account_access(account_uid: str) -> None:
-    """Route dependency for the routes under ``/v1/accounts/{account_uid}/``."""
+def require_path_account_access(account_uid: str) -> AccountRegistration | None:
+    """Route dependency for the routes under ``/v1/accounts/{account_uid}/``.
 
-    require_account_access(account_uid, acting_owner())
+    FastAPI runs it once per request, so a route that also declares it receives the registration
+    the check read.
+    """
+
+    return require_account_access(account_uid, acting_owner())
 
 
 def log_account_action(action: str, *, owner: AccountOwner, account_uid: str | None) -> None:
@@ -326,27 +483,41 @@ def update_account_registration(
     return _serialize_account(row)
 
 
-def refresh_account_registration(account_uid: str) -> tuple[AccountResponse, dict[str, Any]]:
-    row = _get_account_row(account_uid)
-    if row is None:
+def _sync(
+    account_uid: str, registration: AccountRegistration | None
+) -> tuple[AccountRegistration, AccountRegistrationResult]:
+    """Capture the account's holdings, reading its registration only when the caller has not."""
+
+    if registration is None:
+        registration = read_registration(account_uid)
+    if registration is None:
         raise LookupError(f"Binance account registration {account_uid} does not exist.")
-    result = refresh_binance_account(
-        account_uid=account_uid,
-        account_family=account_family_from_row(row),
-        account_name=str(row["account_name"]),
-        is_paper=bool(row.get("is_paper", False)),
+    result = sync_binance_account(
+        account=registration.account,
+        detail_row=registration.stored_detail,
         context=_context(),
     )
-    account = get_account(account_uid)
-    if account is None:
-        raise RuntimeError("Refreshed account could not be read back.")
-    return account, {
+    return registration, result
+
+
+def _capture_result(result: AccountRegistrationResult) -> dict[str, Any]:
+    return {
         "account_uid": result.account_uid,
         "holdings_set_uid": result.holdings_set_uid,
         "time_index": result.snapshot_time,
         "holdings_rows": result.holdings_rows,
         "unresolved_symbols": [],
     }
+
+
+def refresh_account_registration(
+    account_uid: str, *, registration: AccountRegistration | None = None
+) -> tuple[AccountResponse, dict[str, Any]]:
+    """Capture the holdings and answer the account as now stored, without reading it back."""
+
+    registration, result = _sync(account_uid, registration)
+    account = _serialize_account(result.account, {**registration.detail, **result.detail})
+    return account, _capture_result(result)
 
 
 def remove_account_registration(account_uid: str) -> dict[str, Any]:
@@ -376,12 +547,13 @@ def remove_account_registration(account_uid: str) -> dict[str, Any]:
     }
 
 
-def preflight_holdings(account_uid: str) -> dict[str, Any]:
-    row = _get_account_row(account_uid)
+def holdings_preflight(account_uid: str, registration: AccountRegistration | None) -> dict[str, Any]:
+    """Whether the account, as already read (``None`` when unregistered), can capture holdings."""
+
     blockers: list[str] = []
-    if row is None:
+    if registration is None:
         blockers.append(f"Binance account registration {account_uid} does not exist.")
-    elif not detail_row_has_credentials(_detail_row(account_uid, account_family_from_row(row))):
+    elif not detail_row_has_credentials(registration.detail):
         blockers.append(
             f"Binance account {account_uid} has no stored credentials. Store its api_key and "
             "api_secret (PATCH /v1/accounts/{uid}) before capturing holdings."
@@ -393,12 +565,20 @@ def preflight_holdings(account_uid: str) -> dict[str, Any]:
             if not blockers
             else "The account is not ready for holdings capture."
         ),
-        "matched_count": 0 if row is None else 1,
+        "matched_count": 0 if registration is None else 1,
         "blockers": blockers,
         "warnings": [],
     }
 
 
-def capture_holdings(account_uid: str) -> dict[str, Any]:
-    _, result = refresh_account_registration(account_uid)
-    return result
+def preflight_holdings(account_uid: str) -> dict[str, Any]:
+    return holdings_preflight(account_uid, read_registration(account_uid))
+
+
+def capture_holdings(
+    account_uid: str, *, registration: AccountRegistration | None = None
+) -> dict[str, Any]:
+    """Capture the account's holdings; ``registration`` is the one the caller already read."""
+
+    _, result = _sync(account_uid, registration)
+    return _capture_result(result)

@@ -138,7 +138,7 @@ def _stub_sync(monkeypatch, *, family: str, has_keys: bool = True, capture=None)
     monkeypatch.setattr(accounts, "_get_account_row", lambda uid: _account_row(uid, family))
     monkeypatch.setattr(
         accounts,
-        "_detail_row",
+        "_stored_detail_row",
         lambda uid, fam: {"api_key": has_keys, "api_secret": has_keys, "api_key_fingerprint": "fp"},
     )
     monkeypatch.setattr(
@@ -146,7 +146,7 @@ def _stub_sync(monkeypatch, *, family: str, has_keys: bool = True, capture=None)
         "capture_holdings",
         capture
         or (
-            lambda uid: {
+            lambda uid, **kwargs: {
                 "account_uid": uid,
                 "holdings_set_uid": f"set-{uid}",
                 "time_index": WHEN,
@@ -199,7 +199,12 @@ def test_sync_refuses_an_unknown_account(monkeypatch, local_caller) -> None:
 
 def test_sync_refuses_an_account_without_keys_such_as_a_removed_one(monkeypatch, local_caller) -> None:
     captured: list[str] = []
-    _stub_sync(monkeypatch, family="spot", has_keys=False, capture=lambda uid: captured.append(uid))
+    _stub_sync(
+        monkeypatch,
+        family="spot",
+        has_keys=False,
+        capture=lambda uid, **kwargs: captured.append(uid),
+    )
 
     with TestClient(create_app(attach_runtime=False)) as client:
         response = client.post("/v1/accounts/account-1/actions/sync", headers=local_caller.headers)
@@ -212,7 +217,7 @@ def test_sync_refuses_an_account_without_keys_such_as_a_removed_one(monkeypatch,
 def test_a_failed_capture_is_a_failed_operation_without_any_key(monkeypatch, local_caller) -> None:
     from src.account.services import CredentialsUnavailableError
 
-    def capture(uid):
+    def capture(uid, **kwargs):
         raise CredentialsUnavailableError(f"Cannot decrypt api_key {KEY} {SECRET}: BINANCE_CONNECTORS_DATA_KEY")
 
     _stub_sync(monkeypatch, family="usdm_futures", capture=capture)
@@ -253,7 +258,7 @@ def test_the_capture_route_stays_until_hunch_moves_to_the_sync(monkeypatch, loca
     monkeypatch.setattr(
         router,
         "capture_holdings",
-        lambda uid: {
+        lambda uid, **kwargs: {
             "account_uid": uid,
             "holdings_set_uid": "set-1",
             "time_index": WHEN,

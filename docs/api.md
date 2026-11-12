@@ -64,14 +64,22 @@ starts the daily scheduled runs
 ## Account Sync And Removal
 
 `POST /v1/accounts/{account_uid}/actions/sync` takes no body and works for spot and USDⓈ-M futures
-accounts alike. It runs the holdings capture in the request: it reads the Binance account with its
-stored keys and publishes one `AccountHoldingsSet` into ms-markets. It answers 200 with a terminal
+accounts alike. It runs the holdings capture in the request: it reads the account's registration
+once, reads the Binance account with its stored keys and publishes one `AccountHoldingsSet` into
+ms-markets in one Markets call (`registerAccount`,
+[ADR 0023](adr/0023-one-markets-call-per-registration-and-sync.md)). The account's name and flags
+are sent as they are, so a sync never reactivates a deactivated account, and the detail row is
+written only when a column Binance reports changed. The holdings capture, the refresh and the bulk
+capture make the same call; the bulk capture reads every selected account in one batch, and a
+vouched call's access check passes its read on. It answers 200 with a terminal
 `ObservableOperation[AccountSyncRequest, AccountSyncResult]`, `action: "account_sync"`:
 
 - `succeeded`: `result` carries `account_uid`, `holdings_set_uid`, `time_index`, `holdings_rows`
   and `extra.unresolved_symbols`.
 - `failed`: the capture ran and failed; `error` carries the sanitized `code`, `message` and
-  `retryable`.
+  `retryable`. Markets refusing the registration as a conflict (an asset this account holds is
+  registered with another type) is `account_registration_conflict`, not retryable, with a fixed
+  message; the holdings capture and the refresh answer it as `409`.
 
 A refused request is an HTTP error and starts no operation: 404 for an unknown account or, on a
 vouched call, another person's account; 409 `account_credentials_missing` for an account with no
@@ -107,7 +115,8 @@ rotations never change it; removal clears it.
   equal values or an invalid value is `400 caller_context_invalid`. A malformed allow-list stops the
   API from starting.
 - **Registration.** Registering a key another owner holds is `409 account_owned_by_another`, before
-  any write; the preflight reports it as a blocker.
+  any write; the preflight reports it as a blocker. A registration is one Markets call plus the
+  detail-row write and answers from what it wrote, without reading the account back.
 - **Scope.** A vouched call reaches only the person's accounts: every route that names an account
   (the account, its refresh and sync, its holdings, the bulk remove and capture) answers 404 for
   anyone else's. `GET /v1/accounts` lists only the person's accounts.

@@ -263,7 +263,6 @@ def test_a_requester_bound_call_acts_for_its_requester(vouching, monkeypatch) ->
 
 
 def _stub_registration(monkeypatch, *, existing: dict[str, Any] | None) -> dict[str, Any]:
-    from msm.api.accounts import Account
     from msm.repositories import crud
 
     import src.assets.msm_runtime as msm_runtime
@@ -281,28 +280,20 @@ def _stub_registration(monkeypatch, *, existing: dict[str, Any] | None) -> dict[
     )
     monkeypatch.setattr(services, "_existing_detail_row", lambda context, model, identifier: existing)
 
-    def account_upsert(**kwargs):
-        calls["writes"].append("account")
-        return SimpleNamespace(uid="account-1")
+    def register_with_markets(**kwargs):
+        # The one Markets call: the account, its currencies and its holdings.
+        calls["writes"].append("markets")
+        return services._MarketsRegistration(
+            account=account_row(), holdings_set_uid="set-1", holdings_rows=0
+        )
 
     def upsert_model(context, *, model, values, conflict_columns):
         calls["writes"].append("detail")
         calls["detail_values"] = values
         return {"rows": []}
 
-    monkeypatch.setattr(Account, "upsert", staticmethod(account_upsert))
+    monkeypatch.setattr(services, "_register_with_markets", register_with_markets)
     monkeypatch.setattr(crud, "upsert_model", upsert_model)
-
-    def ensure_assets(identifiers):
-        calls["writes"].append("assets")
-        return set()
-
-    monkeypatch.setattr(services, "_ensure_currency_assets_registered", ensure_assets)
-    monkeypatch.setattr(
-        services,
-        "publish_account_holdings",
-        lambda **kwargs: calls["writes"].append("holdings") or "set-1",
-    )
     return calls
 
 
@@ -331,11 +322,18 @@ def test_a_registration_records_the_owner_and_keeps_the_caller_as_author(
     monkeypatch, existing
 ) -> None:
     calls = _stub_registration(monkeypatch, existing=existing)
-    _register(PERSON)
+    result = _register(PERSON)
+    assert calls["writes"] == ["markets", "detail"]
     values = calls["detail_values"]
     assert (values["owner_gateway_uid"], values["owner_user_uid"]) == (GATEWAY_UID, PERSON_ID)
     # The vouching caller stays the key author; the person has no Main Sequence user.
     assert values["credentials_updated_by_user_uid"] == CALLER_UID
+    # The answer carries the owner written, and only whether the key is set.
+    assert (result.detail["owner_gateway_uid"], result.detail["owner_user_uid"]) == (
+        GATEWAY_UID,
+        PERSON_ID,
+    )
+    assert (result.detail["api_key"], result.detail["api_secret"]) == (True, True)
 
 
 def test_a_registration_without_an_owner_leaves_it_alone(monkeypatch) -> None:
@@ -375,10 +373,9 @@ def test_registration_records_the_acting_owner(vouching, monkeypatch, context, e
 
     def register(**kwargs):
         captured.update(kwargs)
-        return SimpleNamespace(account_uid="account-1")
+        return SimpleNamespace(account=account_row(), detail=detail_row(kwargs["owner"]))
 
     monkeypatch.setattr(accounts, "register_binance_account", register)
-    monkeypatch.setattr(accounts, "get_account", lambda uid: _response(captured["owner"]))
     response = vouching.client.post(
         "/v1/accounts",
         json={"account_name": "Treasury", "api_key": "KEY", "api_secret": "SECRET"},
@@ -567,7 +564,7 @@ def _forbid_services(monkeypatch) -> list[str]:
                 "remove_account_registration",
                 "refresh_account_registration",
                 "capture_holdings",
-                "preflight_holdings",
+                "holdings_preflight",
             ),
         ),
         (
@@ -586,12 +583,9 @@ def _forbid_services(monkeypatch) -> list[str]:
 
 @pytest.mark.parametrize(("method", "path", "body"), ACCOUNT_ROUTES)
 def test_a_vouched_call_never_reaches_another_persons_account(
-    vouching, monkeypatch, method, path, body
+    vouching, monkeypatch, registration_reads, method, path, body
 ) -> None:
-    from api.app.services import accounts
-
-    monkeypatch.setattr(accounts, "_get_account_row", lambda uid: account_row(uid))
-    monkeypatch.setattr(accounts, "_detail_row", lambda uid, family: detail_row(OTHER_PERSON))
+    registration_reads(account_row, lambda uid, family: detail_row(OTHER_PERSON))
     called = _forbid_services(monkeypatch)
 
     response = vouching.client.request(
@@ -604,12 +598,12 @@ def test_a_vouched_call_never_reaches_another_persons_account(
     assert OTHER_PERSON_ID not in response.text
 
 
-def test_a_vouched_call_reaches_the_persons_own_account(vouching, monkeypatch) -> None:
+def test_a_vouched_call_reaches_the_persons_own_account(
+    vouching, monkeypatch, registration_reads
+) -> None:
     from api.app.routers import accounts as router
-    from api.app.services import accounts
 
-    monkeypatch.setattr(accounts, "_get_account_row", lambda uid: account_row(uid))
-    monkeypatch.setattr(accounts, "_detail_row", lambda uid, family: detail_row(PERSON))
+    registration_reads(account_row, lambda uid, family: detail_row(PERSON))
     monkeypatch.setattr(router, "get_account", lambda uid: _response(PERSON))
 
     response = vouching.client.get("/v1/accounts/account-1", headers=vouching.headers(**baggage()))
@@ -631,16 +625,15 @@ def test_a_main_sequence_callers_call_reads_no_owner(vouching, monkeypatch) -> N
 
 
 def test_a_sync_operation_belongs_to_the_person_not_the_vouching_caller(
-    vouching, monkeypatch
+    vouching, monkeypatch, registration_reads
 ) -> None:
     from api.app.services import accounts
 
-    monkeypatch.setattr(accounts, "_get_account_row", lambda uid: account_row(uid))
-    monkeypatch.setattr(accounts, "_detail_row", lambda uid, family: detail_row(PERSON))
+    registration_reads(account_row, lambda uid, family: detail_row(PERSON))
     monkeypatch.setattr(
         accounts,
         "capture_holdings",
-        lambda uid: {
+        lambda uid, **kwargs: {
             "account_uid": uid,
             "holdings_set_uid": "set-1",
             "time_index": "2026-11-09T12:00:00Z",

@@ -3,7 +3,9 @@
 Status: Accepted (implemented offline; live apply pending); migrations now follow
 [ADR 0016](0016-deployment-migration-job.md): local development applies them with
 `metatables --local migrations upgrade --provider src.migrations:migration`, and hosted runtimes are
-migrated only by the deployment workflow's migration Job
+migrated only by the deployment workflow's migration Job. The registration contract is amended by
+[ADR 0023](0023-one-markets-call-per-registration-and-sync.md): a registration and a holdings sync
+are one Markets call (`registerAccount`, ms-markets ADR 0051) plus the detail-row write
 
 Date: 2026-06-02
 

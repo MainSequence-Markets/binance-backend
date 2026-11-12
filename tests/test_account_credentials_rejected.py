@@ -264,15 +264,17 @@ def test_rotating_to_a_refused_key_is_400_and_stores_nothing(
 
 
 def test_syncing_with_a_stored_key_binance_now_refuses_is_a_failed_operation(
-    binance_answers, local_caller, caplog, monkeypatch
+    binance_answers, local_caller, caplog, monkeypatch, registration_reads
 ) -> None:
     from api.app.services import accounts
 
-    monkeypatch.setattr(accounts, "_get_account_row", lambda uid: _account_row(uid, "usdm_futures"))
-    monkeypatch.setattr(
-        accounts,
-        "_detail_row",
-        lambda uid, family: {"api_key": True, "api_secret": True, "api_key_fingerprint": "fp"},
+    from src.account import build_account_unique_identifier
+
+    # The stored key is this account's own: a sync checks that before it calls Binance.
+    identifier = build_account_unique_identifier(account_family="usdm_futures", api_key=KEY)
+    registration_reads(
+        lambda uid: {**_account_row(uid, "usdm_futures"), "unique_identifier": identifier},
+        lambda uid, family: {"api_key": "sealed", "api_secret": "sealed", "api_key_fingerprint": "fp"},
     )
     monkeypatch.setattr(accounts, "_context", lambda: "ctx")
     monkeypatch.setattr(

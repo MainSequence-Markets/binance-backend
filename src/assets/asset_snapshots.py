@@ -119,7 +119,9 @@ def publish_asset_current_snapshots(
 ) -> Any:
     """Publish the rows into Markets' asset snapshots through the Markets API (ADR 0047).
 
-    Returns the number of rows Markets wrote, or ``None`` when there is nothing to publish.
+    Markets writes only the rows that differ from each asset's latest snapshot. Returns its
+    ``AssetSnapshotPublication`` (``written`` and ``skipped`` counts), or ``None`` when there is
+    nothing to publish.
     """
 
     rows = build_asset_snapshot_rows(snapshots, time_index=time_index)
