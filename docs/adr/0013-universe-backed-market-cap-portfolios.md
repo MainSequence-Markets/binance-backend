@@ -112,7 +112,7 @@ and `ms-markets` 1.0.14.
 ## Verified Alpaca reference
 
 This decision was checked against the clean `main` checkout of
-[`mainsequence-projects/alpaca-connectors`](https://github.com/mainsequence-projects/alpaca-connectors)
+[`MainSequence-Markets/alpaca-connectors`](https://github.com/MainSequence-Markets/alpaca-connectors)
 at commit `d0ff1a42aabc621c61fd009ceffd517d829ceca8` and against the installed
 `ms-markets` 1.0.14 portfolio implementation.
 

@@ -45,7 +45,7 @@ eligible position quantity and contract terms. Actual funding posted to a
 Binance account is also a different fact from a modeled portfolio payment.
 
 [ms-markets ADR
-0042](https://github.com/mainsequence-projects/MainSequenceMarkets/blob/main/docs/ADR/0042-position-cash-flow-portfolio-accounting.md)
+0042](https://github.com/MainSequence-Markets/MainSequenceMarkets/blob/main/docs/ADR/0042-position-cash-flow-portfolio-accounting.md)
 defines the provider-neutral position-accounting, authoritative event ledger,
 restart, lifecycle-model, and read-projection contracts. The accounting contracts
 were introduced in `ms-markets` 1.0.15; version 1.0.16 adds the coordinated
@@ -609,7 +609,7 @@ The implementation is intentionally phased at the upstream ownership boundary:
    internal canonical funding-source resolution.
 6. [x] Consume the released upstream coordinated rebalance simulation that emits
    execution events from targets without reconstructing fills from weights
-   ([MainSequenceMarkets issue #11](https://github.com/mainsequence-projects/MainSequenceMarkets/issues/11)).
+   ([MainSequenceMarkets issue #11](https://github.com/MainSequence-Markets/MainSequenceMarkets/issues/11)).
 7. [x] Add compatibility `exposure_type` and `initial_nav` storage through
    connector migration `0012`.
 8. [x] Supersede portfolio-owned mapping with first-class `DerivedUniverse` and
@@ -650,4 +650,4 @@ migration (upstream revision `0017`) before starting the API or Portfolio Job.
 This local session could generate and validate the repository revision but
 could not authenticate to verify or apply the live backend migration. The
 shared rollout is tracked in
-[MainSequenceMarkets issue #12](https://github.com/mainsequence-projects/MainSequenceMarkets/issues/12).
+[MainSequenceMarkets issue #12](https://github.com/MainSequence-Markets/MainSequenceMarkets/issues/12).

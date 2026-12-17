@@ -86,7 +86,7 @@ vouched call, another person's account; 409 `account_credentials_missing` for an
 stored keys (a removed one included). `GET /v1/operations/{operation_uid}` returns the operation to
 the acting owner that started it and 404 to anyone else. Operations live in the API process (`msm.api.http.InMemoryOperationStore`), so a
 restart forgets them. The request and result types are defined in `api/app/schemas.py` until
-ms-markets ships them in `msm.api.http` (mainsequence-projects/MainSequenceMarkets#44).
+ms-markets ships them in `msm.api.http` (MainSequence-Markets/MainSequenceMarkets#44).
 `.../holdings/actions/capture` stays until HunchAPI has moved to the sync.
 
 Removing an account (`DELETE /v1/accounts/{account_uid}` or the bulk `POST

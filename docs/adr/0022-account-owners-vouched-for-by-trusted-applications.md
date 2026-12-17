@@ -3,8 +3,8 @@
 ## Status
 
 Accepted on 2026-11-09 at the owner's request to implement
-[binance-connectors#10](https://github.com/mainsequence-projects/binance-connectors/issues/10),
-which also covers [#7](https://github.com/mainsequence-projects/binance-connectors/issues/7). It
+[binance-connectors#10](https://github.com/MainSequence-Markets/binance-connectors/issues/10),
+which also covers [#7](https://github.com/MainSequence-Markets/binance-connectors/issues/7). It
 adopts alpaca-connectors ADR 0019, *Account owners vouched for by trusted applications* (accepted
 2026-11-07, alpaca-connectors PR #10), for Binance spot and USDⓈ-M futures accounts. The decisions
 the Alpaca owner took on 2026-11-07 apply here unchanged: a vouched call reaches only its person's

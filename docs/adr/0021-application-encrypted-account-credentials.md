@@ -44,7 +44,7 @@ model and records `credentials_updated_at` and `credentials_updated_by_user_uid`
 the `Account`. The detail row, its `api_key_fingerprint` and the holdings history stay; the
 response adds `credentials_deleted: true`. A later refresh, capture or sync of the removed account
 answers that it has no keys; registering the same key again stores new envelopes on the same row.
-No schema change: both columns were already nullable (mainsequence-projects/binance-connectors#11).
+No schema change: both columns were already nullable (MainSequence-Markets/binance-connectors#11).
 
 ## 2026-10-27 Amendment: The Push Needs The Secret
 

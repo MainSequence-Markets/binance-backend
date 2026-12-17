@@ -3,7 +3,7 @@
 ## Status
 
 Accepted on 2026-11-12 to fix
-[binance-connectors#16](https://github.com/mainsequence-projects/binance-connectors/issues/16). It
+[binance-connectors#16](https://github.com/MainSequence-Markets/binance-connectors/issues/16). It
 adopts ms-markets 3.4.0's account registration call, `POST /api/v1/account/registration/`
 (`registerAccount`, ms-markets ADR 0051), and amends the registration contract of
 [ADR 0007](0007-binance-account-registration-and-holdings.md).

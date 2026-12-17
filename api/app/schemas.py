@@ -227,7 +227,7 @@ class HoldingsCaptureResponse(BaseModel):
     unresolved_symbols: list[str]
 
 
-# The account sync types belong in ``msm.api.http`` (mainsequence-projects/MainSequenceMarkets#44).
+# The account sync types belong in ``msm.api.http`` (MainSequence-Markets/MainSequenceMarkets#44).
 # Until ms-markets ships them they are defined here with the same fields; import them from there
 # once it does.
 

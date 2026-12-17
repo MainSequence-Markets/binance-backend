@@ -41,7 +41,7 @@ Relevant source material inspected:
 - Main Sequence documentation root:
   `https://mainsequence-sdk.github.io/mainsequence-sdk/`
 - ms-markets package metadata documentation root:
-  `https://mainsequence-projects.github.io/MainSequenceMarkets/`
+  `https://mainsequence-markets.github.io/MainSequenceMarkets/`
 - copied ms-markets asset skill:
   `.agents/skills/ms_markets/assets/SKILL.md`
 - installed ms-markets API:
