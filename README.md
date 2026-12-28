@@ -118,3 +118,8 @@ separately in ADR 0003.
 The bar DataNodes are implemented but were not run in this change set. They use environment-driven cache and mirror settings so large Binance raw zip files can be served from a local or remote raw-file endpoint instead of being re-downloaded from Binance Vision every time. The raw-file sync path now also exists as a separate script, so bulk Binance downloads can be handled outside the DataNode run and DataNode failures stay focused on parsing or bar construction. When `scripts/sync_binance_raw_files.py` is run without `--symbols`, it resolves the current top-N market-cap spot and USD-M perpetual universes and syncs those raw files from `2018-01-01` through yesterday UTC by default into the canonical nested mirror layout.
 
 If the raw-file mirror is MinIO or S3-backed, enable the optional extra with `uv sync --extra s3`. The project keeps `boto3` optional so the base install does not require an S3 client when Binance Vision or plain HTTP/file mirrors are enough.
+
+## License
+
+binance-connectors is licensed under the PolyForm Shield License 1.0.0. See
+[LICENSE](LICENSE) for the complete terms.
