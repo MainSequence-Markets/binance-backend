@@ -3,9 +3,9 @@
 ## Project-Specific Instructions
 
 The capability API authenticates callers only through the Main Sequence SDK request identity:
-`create_app()` in `api/app/main.py` calls `mainsequence.server.fastapi.install_request_identity`
+`create_app()` in `src/binance_connectors/api/app/main.py` (re-exported by `api/app/main.py`) calls `mainsequence.server.fastapi.install_request_identity`
 once, after every router is mounted, and the platform's FastAPI launcher refuses to serve an app
-without it. Routes get the caller only from `request_user_uid()` in `api/app/identity.py`, which
+without it. Routes get the caller only from `request_user_uid()` in `src/binance_connectors/api/app/identity.py`, which
 calls `mainsequence.client.User.get_logged_user()`. Never read the caller from identity headers,
 `request.state` or the process's own SDK user, and never add a local, synthetic or header fallback.
 Only `acting_owner()` in the same module reads the request's caller context (W3C Baggage, through
@@ -28,34 +28,34 @@ See ADR 0020 and `docs/operations/index.md#workload-access-and-the-owning-team`.
 
 Markets registries (assets, asset types, currency spots, futures, indexes, asset categories and
 memberships, calendars, accounts, holdings, portfolios, signal metadata) are reached only through
-the Markets API (ms-markets ADR 0047): every entrypoint calls a `src/assets/msm_runtime.py` helper,
+the Markets API (ms-markets ADR 0047): every entrypoint calls a `src/binance_connectors/runtime.py` helper,
 which selects ms-markets' remote row backend and attaches only this repository's tables. Use the
-`msm.api` row calls and the set-based helpers in `src/markets_api.py` (one call per set, never one
+`msm.api` row calls and the set-based helpers in `src/binance_connectors/markets_api.py` (one call per set, never one
 per row); never import a Markets table class to build a statement or attach one, and keep every own
 row class's `__required_tables__` to this repository's tables.
 
-Signals and portfolios (ADR 0024): a portfolio's weights and values are published to Markets by its
-run and have no table here. The signal weights, rebalance state, calendar events, event ledger and
-interpolated prices are this repository's own tables, declared with class statements in
-`src/portfolios/series_instances.py`. Bind every updater that writes one to them (`output_table=`,
-`rebalance_output_table=`, `event_ledger_output_table=`); never name a Markets series storage.
-`tests/test_markets_api_boundary.py` enforces both. Only a signal's own Job computes it: a
-portfolio's run reads the stored weights. Never empty a time-index table to compute it again,
-because MetaTables keeps its progress: create another table. Declare every table on
-`src.base.ProjectBase`.
+Signals and portfolios (ADRs 0024 and 0025) belong to registered accounts. Applications publish
+complete dated weights through Markets. A run reads those weights and publishes portfolio weights
+and values through Markets. Neither published series has a local table. Declare private rebalance
+state, calendar events, event ledger, execution and interpolated prices in
+`src/binance_connectors/instances.py`. Bind every updater that writes one to its instance
+(`output_table=`, `rebalance_output_table=`, `event_ledger_output_table=`). Never name a Markets
+series storage. `tests/test_markets_api_boundary.py` enforces the boundary. Never empty a time-index
+table to recompute it because MetaTables retains progress. Create a new table. Declare every
+connector table on `binance_connectors.base.ProjectBase`. No strategy producer or adoption Job runs.
 
 Binance account credentials are the `api_key` and `api_secret` columns of
-`binance_connectors__acct_spot` and `__acct_usdm`, declared
+`binance_v2__acct_spot` and `__acct_usdm`, declared
 `metatables.EncryptedString(secret="BINANCE_CONNECTORS_DATA_KEY")`. Write them only through the
-model (`src/account/services.py`), read them only with `load_account_credentials`, and never add a
+model (`src/binance_connectors/account/services.py`), read them only with `load_account_credentials`, and never add a
 plaintext, environment-variable or shared-Secret fallback, a Secret-name request field, or a log or
 response that carries a value. The keyring Secret is created by a person with `metatables encryption
 new-keyring` and granted with `access.secrets` in the workflow file; never store a credential in a
 platform Secret or in `Account.metadata_json`. See ADR 0021.
 
-Every launcher under `src/jobs/` and `src/cli/run_bars_datanode_entry.py`, except the schema
+Every launcher under `src/jobs/`, except the schema
 migration Job `src/jobs/migrate_binance_connectors.py`, starts with
-`src.migrations.schema_gate.skip_if_schema_behind` before it attaches a runtime or touches a
+`binance_connectors.migrations.schema_gate.skip_if_schema_behind` before it attaches a runtime or touches a
 table, and returns 0 when it reports the schema behind. Keep it first in any new launcher.
 
 Main Sequence SDK guidance: `.agents/skills/mainsequence/`.

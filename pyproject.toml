@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "binance-connectors"
-version = "0.1.37"
+version = "0.1.38"
 readme = "README.md"
 license = "LicenseRef-PolyForm-Shield-1.0.0"
 license-files = ["LICENSE"]
@@ -12,33 +12,30 @@ requires-python = ">=3.13,<3.14"
 dependencies = [
     "boto3>=1.42.78",
     "fastapi>=0.135.3",
-    "mainsequence>=9.0.54,<10",
+    "mainsequence[mcp]>=9.0.54,<10",
     # An older client cannot read the namespaces a current MetaTables API answers.
     "mainsequence-metatable>=0.1.96,<0.2",
     # uv.lock and requirements.txt select the release the Environment's Markets API runs: the Jobs'
     # schema gate skips a run while that API is older than this image.
-    "ms-markets[portfolios]>=6.6.1",
+    "ms-markets[portfolios]>=6.6.3",
+    "ms-tau-sdk>=3.0.8,<4",
+    "httpx>=0.28.1",
+    "empyrical-reloaded>=0.5.12",
     "pip>=26.2.2",
+    "requests>=2.32",
     "setuptools>=82.0.1",
     "uvicorn==0.52.4",
 ]
 
-[project.optional-dependencies]
-# Backward-compatible no-op: S3 support is part of the core package now.
-s3 = []
-
 [project.scripts]
-binance-connectors = "src.cli.main:main"
-account = "src.cli.account_entry:main"
-portfolio = "src.cli.portfolio_entry:main"
-create-asset-category = "src.cli.create_asset_category_entry:main"
-register-asset = "src.cli.register_asset_entry:main"
-register-top-market-cap-assets = "src.cli.register_top_market_cap_assets_entry:main"
-run-bars-datanode = "src.cli.run_bars_datanode_entry:main"
+binance-connectors = "binance_connectors.cli:main"
 
 [tool.setuptools.packages.find]
-where = ["."]
-include = ["src*", "api*", "agents*"]
+where = ["src"]
+include = ["binance_connectors*"]
+
+[tool.setuptools.package-data]
+binance_connectors = ["migrations/script.py.mako"]
 
 [tool.ruff]
 line-length = 100                 # Max line length for Ruff/Black.
@@ -82,7 +79,7 @@ fix = true                        # Apply fixes on `ruff check` without --fix.
 #     move ABCs to `collections.abc`, drop `u`-prefix on strings, remove obsolete compatibility code.
 #
 # If you already enable other rules elsewhere, use `extend-select = [...]` instead of replacing them.
-select = ["I"]
+select = ["I", "F821"]
 
 # Let Black handle these (they conflict or are redundant):
 # - E203: whitespace before ':' in slices (Black intentionally violates this).
@@ -91,7 +88,7 @@ ignore = ["E203", "E501"]
 
 [tool.ruff.lint.isort]
 # Treat these as your own packages so they sort as "first-party".
-known-first-party = ["mainsequence","metatables","src","agents"]
+known-first-party = ["mainsequence","metatables","binance_connectors"]
 
 [dependency-groups]
 dev = [
@@ -101,4 +98,4 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = [".", "src"]

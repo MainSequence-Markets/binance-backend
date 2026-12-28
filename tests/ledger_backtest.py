@@ -43,19 +43,22 @@ def always_open_sessions(first: Any, last: Any) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=[*index, "local_date"]).set_index(index)
 
 
-def futures_strategy(
-    asset_identifier: str, *, quote_asset_identifier: str, terms_version: str
-) -> ImmediateSignal:
-    """Trade one linear Future in whole contracts at its next observed price."""
-
-    calendar_events = TimeIndexTableRef(
+def calendar_events_ref() -> TimeIndexTableRef:
+    return TimeIndexTableRef(
         output_table=TimeIndexMetaTable.model_construct(
             uid="00000000-0000-4000-8000-0000000000c1",
             data_source_uid="00000000-0000-4000-8000-0000000000d1",
         )
     )
+
+
+def futures_strategy(
+    asset_identifier: str, *, quote_asset_identifier: str, terms_version: str
+) -> ImmediateSignal:
+    """Trade one linear Future in whole contracts at its next observed price."""
+
     return ImmediateSignal(
-        calendar_events_instance=calendar_events,
+        calendar_events_instance=calendar_events_ref(),
         calendar_identifier=CALENDAR_IDENTIFIER,
         execution_model_instance=TargetWeightExecutionModel(
             instrument_specs=(

@@ -82,7 +82,7 @@ Three major ms-markets releases lie between 3.4.0 and 6.6. What they change here
   it already holds for a portfolio stay, and only later ones are added.
 - A signal's run publishes the observations it computes from now on. The earlier ones stay in this
   connector's table, where portfolios read them, until a person publishes them
-  ([Operations](../operations/index.md#ms-markets-6-upgrade)).
+  ([Operations](../operations/index.md#fresh-installation)).
 - A variation-margined Future has no value of its own, since its gains are settled in cash, so its
   published weight is 0. Exposure is in the event ledger.
 - Portfolio values start at 1.0, whatever the initial NAV.

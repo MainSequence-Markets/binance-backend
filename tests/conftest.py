@@ -1,24 +1,28 @@
 """Callers for the Binance Connectors API's request identity.
 
-`local_caller` is the local launch: a direct Bearer token that the SDK checks against
+`local_caller` is a local launch: a direct Bearer token that the SDK checks against
 `MAINSEQUENCE_ENDPOINT/api/v1/users/me/`, served here by a loopback stand-in for the backend.
-`hosted_caller` is a hosted deployment: the environment the platform gives a FastAPI release of
+`hosted_caller` is a hosted deployment: the environment the platform gives the FastAPI release of
 this API, and caller assertions signed by a test Ed25519 key. Only key discovery is replaced; the
 SDK verifier still reads its issuer, key URL, release and Environment from the environment.
+`api_client` calls the deployed application as the local caller.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from collections.abc import Callable
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ed25519
+from fastapi.testclient import TestClient
 
 from mainsequence.server.caller_assertions import (
     ASSERTION_HEADER,
@@ -27,7 +31,9 @@ from mainsequence.server.caller_assertions import (
 )
 
 CALLER_UID = "33333333-3333-4333-8333-333333333333"
+OTHER_CALLER_UID = "66666666-6666-4666-8666-666666666666"
 LOCAL_TOKEN = "local-session-token"
+OTHER_LOCAL_TOKEN = "other-local-session-token"
 RELEASE_UID = "44444444-4444-4444-8444-444444444444"
 ENVIRONMENT_UID = "55555555-5555-4555-8555-555555555555"
 ISSUER = "https://backend.example.test"
@@ -45,9 +51,8 @@ IDENTITY_ENVIRONMENT = (
     "MAINSEQUENCE_CALLER_AUTH_MODE",
     "MAINSEQUENCE_ORGANIZATION_ENVIRONMENT_UID",
     "FASTAPI_PUBLIC_INGRESS",
-    "MAINSEQUENCE_ENDPOINT",
 )
-# What the backend sets on a FastAPI deployment of this API, whose workflow declaration has no
+# What the backend sets on the FastAPI deployment of this API, whose workflow declaration has no
 # public_ingress (tdag-django run_knative_fastapi and caller_runtime_environment).
 HOSTED_ENVIRONMENT = {
     "FASTAPI_PUBLIC_BASE_URL": "https://binance-connectors-api.example.test",
@@ -59,29 +64,18 @@ HOSTED_ENVIRONMENT = {
     "MAINSEQUENCE_ORGANIZATION_ENVIRONMENT_UID": ENVIRONMENT_UID,
 }
 
-
-@pytest.fixture(autouse=True)
-def runtime_row_backend(monkeypatch: pytest.MonkeyPatch):
-    """Every test starts and ends on ms-markets' runtime row backend.
-
-    The connector's composition root selects the remote (Markets API) backend process-wide
-    (ms-markets ADR 0047); a test that runs it must not leave the next test calling the Markets
-    API. Tests that exercise the remote backend select it themselves.
-    """
-
-    from msm.api.remote import MSM_API_BACKEND_ENV, use_runtime_backend
-
-    monkeypatch.delenv(MSM_API_BACKEND_ENV, raising=False)
-    use_runtime_backend()
-    yield
-    use_runtime_backend()
+# The SDK reads these when an application is built. Clear them before any test module imports the
+# API, so the module's application is built in local mode whatever the shell exports. A test that
+# simulates a deployment sets them itself and builds its own application.
+for _name in IDENTITY_ENVIRONMENT:
+    os.environ.pop(_name, None)
 
 
 @pytest.fixture
 def clean_identity_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """Start from a local process: no deployment markers, no backend, no public routes."""
 
-    for name in IDENTITY_ENVIRONMENT:
+    for name in (*IDENTITY_ENVIRONMENT, "MAINSEQUENCE_ENDPOINT", "BINANCE_CONNECTORS_CORS_ORIGINS"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -89,17 +83,12 @@ def clean_identity_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 class LocalCaller:
     uid: str
     headers: dict[str, str]
-    # Access token -> UID of the user the stand-in backend answers for it.
-    users: dict[str, str] = field(default_factory=dict)
+    other_uid: str = OTHER_CALLER_UID
+    other_headers: dict[str, str] = field(
+        default_factory=lambda: {"Authorization": f"Bearer {OTHER_LOCAL_TOKEN}"}
+    )
     backend_status: int = 200
     authorizations: list[str | None] = field(default_factory=list)
-
-    def headers_for(self, uid: str) -> dict[str, str]:
-        """Headers of another user of the same backend."""
-
-        token = f"session-of-{uid}"
-        self.users[token] = uid
-        return {"Authorization": f"Bearer {token}"}
 
 
 class _UsersMe(BaseHTTPRequestHandler):
@@ -107,15 +96,18 @@ class _UsersMe(BaseHTTPRequestHandler):
         caller: LocalCaller = self.server.caller  # type: ignore[attr-defined]
         authorization = self.headers.get("Authorization")
         caller.authorizations.append(authorization)
-        scheme, _, token = (authorization or "").partition(" ")
+        users = {
+            f"Bearer {LOCAL_TOKEN}": caller.uid,
+            f"Bearer {OTHER_LOCAL_TOKEN}": caller.other_uid,
+        }
         if self.path != "/api/v1/users/me/":
             status, body = 404, {"detail": "Not found."}
         elif caller.backend_status != 200:
             status, body = caller.backend_status, {"detail": "Backend status for the test."}
-        elif scheme != "Bearer" or token not in caller.users:
+        elif authorization not in users:
             status, body = 401, {"detail": "Given token not valid for any token type"}
         else:
-            status, body = 200, {"uid": caller.users[token], "username": "operator"}
+            status, body = 200, {"uid": users[authorization], "username": "operator"}
         payload = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -129,11 +121,13 @@ class _UsersMe(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def local_caller(monkeypatch: pytest.MonkeyPatch, clean_identity_environment: None):
-    caller = LocalCaller(
-        uid=CALLER_UID,
-        headers={"Authorization": f"Bearer {LOCAL_TOKEN}"},
-        users={LOCAL_TOKEN: CALLER_UID},
-    )
+    """Serve `/api/v1/users/me/` for the SDK's local request identity.
+
+    Without deployment markers the SDK checks the caller's direct Bearer token against
+    `MAINSEQUENCE_ENDPOINT/api/v1/users/me/`. This backend knows two tokens and two users.
+    """
+
+    caller = LocalCaller(uid=CALLER_UID, headers={"Authorization": f"Bearer {LOCAL_TOKEN}"})
     server = ThreadingHTTPServer(("127.0.0.1", 0), _UsersMe)
     server.caller = caller  # type: ignore[attr-defined]
     thread = threading.Thread(
@@ -151,6 +145,15 @@ def local_caller(monkeypatch: pytest.MonkeyPatch, clean_identity_environment: No
         thread.join()
 
 
+@pytest.fixture
+def api_client(local_caller: LocalCaller) -> TestClient:
+    """Call the deployed application as the caller the SDK's local request identity accepts."""
+
+    from binance_connectors.api.app.main import app
+
+    return TestClient(app, headers=local_caller.headers)
+
+
 @dataclass
 class HostedCaller:
     uid: str
@@ -161,19 +164,8 @@ class HostedCaller:
     def headers(self, **claims: object) -> dict[str, str]:
         return {ASSERTION_HEADER: self.sign(**claims)}
 
-    def headers_for(self, uid: str) -> dict[str, str]:
-        """Headers of another user calling through the platform."""
 
-        return {ASSERTION_HEADER: self.sign(uid)}
-
-
-def _assertion(
-    key: ed25519.Ed25519PrivateKey,
-    user: str,
-    *,
-    omit: tuple[str, ...] = (),
-    **changes: object,
-) -> str:
+def _assertion(key: ed25519.Ed25519PrivateKey, user: str, **changes: object) -> str:
     now = int(time.time())
     claims: dict[str, object] = {
         "iss": ISSUER,
@@ -184,14 +176,11 @@ def _assertion(
         "iat": now,
         "nbf": now,
         "exp": now + 120,
-        # Since mainsequence 9.0.18 every assertion carries the platform's fact about the
-        # caller: whether it is an Organization admin. Since 9.0.32 it names no teams (membership
-        # is checked on demand) and the verifier refuses any claim outside the exact set.
+        # The platform's statement about the caller is identity-only (ADR-0052): `sub` and
+        # `is_organization_admin`. An assertion that lists `team_uids` is refused.
         "is_organization_admin": False,
     }
     claims.update(changes)
-    for name in omit:
-        claims.pop(name)
     return jwt.encode(
         claims,
         key,
@@ -237,47 +226,137 @@ def hosted_caller(monkeypatch: pytest.MonkeyPatch, clean_identity_environment: N
     return caller
 
 
-@pytest.fixture(autouse=True)
-def schema_is_current(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Launcher tests run as if the deployment's migration Job had finished (schema gate).
+@pytest.fixture
+def keyring():
+    """Inject a keyring for the ``BINANCE_CONNECTORS_DATA_KEY`` Secret without the platform.
 
-    The gate's readers are resolved when called, so replacing them here keeps every launcher test
-    offline; `tests/test_schema_gate.py` passes its own readers where it tests the comparison.
+    Account keys are sealed by ``metatables.EncryptedString`` (ADR 0017); tests that write or read
+    them use this ring and never reach a Main Sequence Secret.
     """
 
-    from src.migrations import schema_gate
+    from metatables.models.encryption import Keyring, set_keyring_source
 
-    monkeypatch.setattr(
-        schema_gate,
-        "applied_revisions",
-        lambda migration: (
-            schema_gate.code_head_revision(schema_gate.script_directory(migration)),
-        ),
-    )
-    monkeypatch.setattr(schema_gate, "markets_api_version", schema_gate.required_markets_version)
+    ring = Keyring.new("test")
+    set_keyring_source(lambda name: ring.render())
+    try:
+        yield ring
+    finally:
+        set_keyring_source(None)
+
+
+@contextmanager
+def bound_tables(*storages: type):
+    """Bind fake backend metadata to storage classes, as the engine does, and restore them.
+
+    A ``TimeIndexTableUpdater`` looks up its output table's catalog row when it is built unless
+    the table is already bound; a bound table makes no lookup.
+    """
+    from metatables import TimeIndexMetaTable
+
+    with ExitStack() as stack:
+        for position, storage in enumerate(storages, start=1):
+            before = dict(vars(storage))
+            storage._bind_meta_table(
+                TimeIndexMetaTable.model_construct(
+                    uid=f"a0000000-0000-4000-8000-{position:012d}",
+                    data_source_uid="d0000000-0000-4000-8000-000000000001",
+                    identifier=storage.__metatable_identifier__,
+                    physical_table_name=storage.__table__.name,
+                    cadence="1d",
+                )
+            )
+
+            def restore(storage=storage, before=before) -> None:
+                for name in set(vars(storage)) - set(before):
+                    delattr(storage, name)
+                for name, value in before.items():
+                    if vars(storage).get(name) is not value:
+                        setattr(storage, name, value)
+
+            stack.callback(restore)
+        yield
 
 
 @pytest.fixture
-def registration_reads(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
-    """Serve the API's registration reads from two functions instead of Markets and MetaTables.
+def bound_bars_tables():
+    """Every bars profile's table bound, so an ``AccountInstrumentBars`` builds without the backend."""
+    from binance_connectors.market_data.storage import project_storage_models
 
-    ``install(account_row, detail_row)`` takes ``account_row(uid)`` (the Markets ``Account`` row,
-    or ``None``) and ``detail_row(uid, family)`` (the stored detail row, or ``None``). The single
-    and the batch reads both use them, so a route sees the same accounts whichever read it makes.
+    with bound_tables(*project_storage_models()):
+        yield
+
+
+@pytest.fixture(autouse=True)
+def _forget_stored_calendars():
+    """A process remembers the calendars it has seen stored; each test starts without them."""
+    from binance_connectors.assets import calendars
+
+    calendars._STORED_CALENDARS.clear()
+    yield
+    calendars._STORED_CALENDARS.clear()
+
+
+@pytest.fixture(autouse=True)
+def _restore_runtime_row_backend():
+    """Entry points select the remote Markets row backend process-wide; keep tests isolated."""
+    yield
+    from msm.api.remote import use_runtime_backend
+
+    use_runtime_backend()
+
+
+class FakeRecipes:
+    """``msm_portfolios.recipes`` (ms-markets 4.2.0, ADR 0060) faked at the ``markets_api`` boundary.
+
+    Each recipe of the real module is replaced by a fake with the real signature: a call the real
+    recipe would refuse for its arguments fails here too. Set an answer per recipe with
+    ``answer(name, value_or_callable)``, built with the real answer classes; every call is recorded
+    in ``calls`` as ``(name, arguments)``, its arguments bound by name. A recipe with no answer
+    refuses to run, so a test never reaches Markets by accident.
     """
 
-    from api.app.services import accounts
+    NAMES = (
+        "publish_signal_weights",
+        "signal_history",
+        "portfolio_history",
+        "weights_as_of",
+        "portfolio_preflight",
+        "run_portfolio",
+        "end_signal",
+        "end_signals",
+        "delete_private_series",
+    )
 
-    def install(account_row: Callable[..., object], detail_row: Callable[..., object]) -> None:
-        def account_rows(uids):
-            return {uid: row for uid in uids if (row := account_row(uid)) is not None}
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import msm_portfolios.recipes as module
 
-        def detail_rows(family, uids):
-            return {uid: row for uid in uids if (row := detail_row(uid, family)) is not None}
+        self.calls: list[tuple[str, dict]] = []
+        self._answers: dict[str, object] = {}
+        for name in self.NAMES:
+            monkeypatch.setattr(module, name, self._recipe(name, getattr(module, name)))
 
-        monkeypatch.setattr(accounts, "_get_account_row", account_row)
-        monkeypatch.setattr(accounts, "_get_account_rows", account_rows)
-        monkeypatch.setattr(accounts, "_stored_detail_row", detail_row)
-        monkeypatch.setattr(accounts, "_stored_detail_rows", detail_rows)
+    def _recipe(self, name: str, real: Callable[..., object]) -> Callable[..., object]:
+        import inspect
 
-    return install
+        signature = inspect.signature(real)
+
+        def call(*args: object, **kwargs: object) -> object:
+            bound = signature.bind(*args, **kwargs)
+            self.calls.append((name, dict(bound.arguments)))
+            if name not in self._answers:
+                raise AssertionError(f"recipe {name} has no answer in this test")
+            answer = self._answers[name]
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer(*args, **kwargs) if callable(answer) else answer
+
+        return call
+
+    def answer(self, name: str, value: object) -> None:
+        assert name in self.NAMES, name
+        self._answers[name] = value
+
+
+@pytest.fixture
+def recipes(monkeypatch: pytest.MonkeyPatch) -> FakeRecipes:
+    return FakeRecipes(monkeypatch)

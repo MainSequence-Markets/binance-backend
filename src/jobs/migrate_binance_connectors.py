@@ -1,38 +1,36 @@
-"""Main Sequence Job: apply the binance-connectors migrations before the API rolls out.
+"""Apply the MetaTable schema revisions this application reads before it rolls out.
 
-The deployment workflow (``.mainsequence/workflows/binance-connectors-api.yaml``) runs this from the
-candidate image, so the revisions it applies are the ones that image ships. A failure stops the
-rollout and the previous release keeps serving.
-
-``src.migrations:migration`` owns every table of this application, the interpolated prices among
-them, so one provider applies the whole history (``src/migrations/versions/``) and registers every
-table.
-
-Not applied here:
-
-- ``src.migrations.scopes:active_scoped_provider`` exists only while
-  ``binance-connectors migrations revision`` authors a scoped revision; it is ``None`` in any other
-  process. Its revisions belong to the shared history this Job applies.
-- ``msm_migrations:migration``: the ms-markets schema is owned and migrated only by the ms-markets
-  deployment. This Job runs against the schema that deployment has applied.
+The deployment workflow runs this Job from the candidate image on every push (ADR 0012). It applies
+schema revisions only; one-off data repairs belong to the release that needs them. It applies only
+this application's providers: the ms-markets schema is migrated by the ms-markets deployment's own
+`migrate-markets` Job (ms-markets 2.1.1). An exception fails the Job, which blocks the rollout while
+the previous release keeps serving. Markets reads no table of this application (ADR 0031), so there
+is no access of Markets to report.
 """
 
 from __future__ import annotations
 
-from typing import Any
-
-from metatables import upgrade_application
-
-PROJECT_PROVIDER = "src.migrations:migration"
-
-
-def _report(provider: str, result: dict[str, Any]) -> None:
-    state = "migrated" if result["migrated"] else "already current"
-    print(f"{provider}: {result['revision']} ({state}) on {result['data_source_uid']}", flush=True)
+import json
 
 
 def main() -> int:
-    _report(PROJECT_PROVIDER, upgrade_application(PROJECT_PROVIDER))
+    from binance_connectors.migrations.schema_gate import MIGRATION_PROVIDERS
+    from metatables import upgrade_application
+
+    for provider in MIGRATION_PROVIDERS:
+        result = upgrade_application(provider)
+        print(
+            json.dumps(
+                {
+                    "provider": provider,
+                    "revision": result.get("revision"),
+                    "state": "migrated" if result.get("migrated") else "already current",
+                    "data_source_uid": result.get("data_source_uid"),
+                },
+                sort_keys=True,
+            ),
+            flush=True,
+        )
     return 0
 
 

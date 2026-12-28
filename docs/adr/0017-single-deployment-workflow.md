@@ -69,7 +69,7 @@ is scaffold code. Signal and Portfolio Jobs are created at runtime, one per conf
   commit. As before, later pushes do not promote its image.
 - The old Job, bound to (`binance-bars-update.yaml`, `binance-bars-update`), has to go. A backend
   with ADR-077 deletes it during that push; otherwise someone deletes it by hand.
-  [Operations](../operations/index.md#cleanup-after-the-single-workflow-push) lists the steps.
+  [Operations](../operations/index.md#fresh-installation) lists the steps.
   Deleting it deletes its JobRuns, and a schedule or scheduled arguments added to it on the platform
   do not carry over.
 - Until then, each deployed branch has two Jobs named `Binance Bars Update`.

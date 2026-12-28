@@ -4,20 +4,30 @@ from __future__ import annotations
 
 import json
 import os
+import runpy
 import time
-from collections.abc import Callable
-from dataclasses import dataclass
-from hashlib import sha256
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
-from api.app.identity import request_user_uid
-from api.app.main import create_app
+import yaml
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
+from binance_connectors.api.app import main as api_main
+from binance_connectors.api.app.identity import bound_caller_uid, caller_uid
+from binance_connectors.api.app.main import create_app
+from binance_connectors.api.app.schemas import ProjectConfigurationResponse
+from binance_connectors.operations.asset_registration import registration_steps
 from mainsequence.server.caller_assertions import ASSERTION_HEADER, CallerAssertionUnavailable
 from mainsequence.server.fastapi import install_request_identity
 
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".mainsequence/workflows/binance-connectors-api.yaml"
 # The platform launcher and the SDK treat a process with any of these set as hosted.
 HOSTED_MARKERS = (
     "APP_NAME",
@@ -25,16 +35,22 @@ HOSTED_MARKERS = (
     "MAINSEQUENCE_CALLER_ASSERTION_ISSUER",
     "MAINSEQUENCE_CALLER_ASSERTION_JWKS_URL",
 )
-# The default caller of the local_caller and hosted_caller fixtures (tests/conftest.py).
 CALLER_UID = "33333333-3333-4333-8333-333333333333"
 OTHER_UID = "66666666-6666-4666-8666-666666666666"
-LOCAL_SITE_ORIGIN = "http://127.0.0.1:5174"
-UNAUTHENTICATED = {
-    "detail": {
-        "code": "unauthenticated",
-        "message": "The request has no authenticated caller.",
-        "retryable": False,
-    }
+SITE_ORIGIN = "https://binance.site-dev.main-sequence.app"
+REGISTRATION = {
+    "uid": "account-uid",
+    "account_uid": "account-uid",
+    "unique_identifier": "123__BINANCE_PAPER",
+    "account_name": "Paper",
+    "is_paper": True,
+    "account_is_active": True,
+    "credential_source": "imported",
+}
+MANAGED_CREDENTIALS = {
+    "source": "managed",
+    "api_key": "BINANCE_API_KEY",
+    "secret_key": "BINANCE_SECRET_KEY",
 }
 
 
@@ -64,38 +80,63 @@ def launcher_check(app: FastAPI, *, public_ingress: tuple[tuple[str, str], ...])
 
 
 def caller_probe(app: FastAPI) -> list[str]:
-    """Mount a route that reports the caller the application resolves."""
+    """Mount a route that reports the caller the API's identity module resolves."""
 
     resolved: list[str] = []
 
     @app.get("/test/caller")
     def caller(request: Request) -> dict[str, str | None]:
-        uid = request_user_uid()
+        uid = caller_uid()
         resolved.append(uid)
         return {"uid": uid, "authorization": request.headers.get("authorization")}
 
     return resolved
 
 
-@dataclass
-class Callers:
-    """Credentials of the default caller and of any other user, in one mode."""
+def anonymous_requests(app: FastAPI) -> list[tuple[str, str]]:
+    """One request per method of every route, with placeholder path parameters."""
 
-    headers: dict[str, str]
-    headers_for: Callable[[str], dict[str, str]]
+    return [
+        (
+            method,
+            route.path_format.format(
+                **{name: str(uuid.uuid4()) for name in route.param_convertors}
+            ),
+        )
+        for route in app.routes
+        if isinstance(route, APIRoute)
+        for method in sorted(route.methods or ())
+    ]
 
 
 @pytest.fixture(params=["local", "hosted"])
-def callers(request: pytest.FixtureRequest) -> Callers:
+def callers(request: pytest.FixtureRequest) -> SimpleNamespace:
+    """Two distinct verified callers in the requested mode."""
+
     if request.param == "local":
         local = request.getfixturevalue("local_caller")
-        return Callers(headers=local.headers, headers_for=local.headers_for)
+        return SimpleNamespace(
+            mode="local",
+            uid=local.uid,
+            headers=lambda: local.headers,
+            other_uid=local.other_uid,
+            other_headers=lambda: local.other_headers,
+        )
     hosted = request.getfixturevalue("hosted_caller")
-    return Callers(headers=hosted.headers(), headers_for=hosted.headers_for)
+    return SimpleNamespace(
+        mode="hosted",
+        uid=hosted.uid,
+        headers=hosted.headers,
+        other_uid=OTHER_UID,
+        other_headers=lambda: hosted.headers(user=OTHER_UID),
+    )
+
+
+# Declaration -----------------------------------------------------------------------------------
 
 
 def test_local_launch_declares_local_request_identity(clean_identity_environment) -> None:
-    app = create_app(attach_runtime=False)
+    app = create_app()
 
     assert app.state.mainsequence_request_identity == {
         "installed": True,
@@ -106,7 +147,7 @@ def test_local_launch_declares_local_request_identity(clean_identity_environment
 
 
 def test_hosted_deployment_declares_assertion_request_identity(hosted_caller) -> None:
-    app = create_app(attach_runtime=False)
+    app = create_app()
 
     assert app.state.mainsequence_request_identity == {
         "installed": True,
@@ -121,7 +162,7 @@ def test_deployment_markers_select_assertion_mode_without_the_mode_variable(
 ) -> None:
     monkeypatch.delenv("MAINSEQUENCE_CALLER_AUTH_MODE")
 
-    app = create_app(attach_runtime=False)
+    app = create_app()
 
     assert app.state.mainsequence_request_identity["mode"] == "assertion"
     launcher_check(app, public_ingress=())
@@ -135,14 +176,14 @@ def test_a_deployment_marker_without_trust_configuration_fails_creation(
     monkeypatch.setenv(marker, value)
 
     with pytest.raises(CallerAssertionUnavailable):
-        create_app(attach_runtime=False)
+        create_app()
 
 
 def test_a_hosted_deployment_cannot_select_local_mode(hosted_caller, monkeypatch) -> None:
     monkeypatch.setenv("MAINSEQUENCE_CALLER_AUTH_MODE", "local")
 
     with pytest.raises(RuntimeError, match="caller authentication mode"):
-        create_app(attach_runtime=False)
+        create_app()
 
 
 @pytest.mark.parametrize(
@@ -157,47 +198,31 @@ def test_public_ingress_is_exactly_what_the_deployment_declares(
 ) -> None:
     monkeypatch.setenv("FASTAPI_PUBLIC_INGRESS", declared)
 
-    app = create_app(attach_runtime=False)
+    app = create_app()
 
     assert app.state.mainsequence_request_identity["public_ingress"] == expected
     launcher_check(app, public_ingress=expected)
-    with TestClient(app) as client:
-        anonymous_health = client.get("/health", headers={"X-Public-Ingress": "1"})
-        anonymous_capabilities = client.get(
-            "/v1/project-state/capabilities", headers={"X-Public-Ingress": "1"}
-        )
+    client = TestClient(app)
+    anonymous_health = client.get("/health", headers={"X-Public-Ingress": "1"})
+    anonymous_capabilities = client.get(
+        "/v1/project-state/capabilities", headers={"X-Public-Ingress": "1"}
+    )
     assert anonymous_health.status_code == (200 if expected else 401)
     assert anonymous_capabilities.status_code == 401
 
 
-def test_a_public_route_that_needs_a_caller_refuses_an_anonymous_request(
-    hosted_caller, monkeypatch
-) -> None:
-    from api.app.routers import project_state
+def test_the_workflow_declares_no_public_ingress() -> None:
+    resources = yaml.safe_load(WORKFLOW.read_text())["resources"]
+    api = next(resource for resource in resources if resource["kind"] == "fastapi")
 
-    monkeypatch.setenv(
-        "FASTAPI_PUBLIC_INGRESS",
-        json.dumps([{"method": "GET", "path": "/v1/project-state/configuration"}]),
-    )
-    monkeypatch.setattr(
-        project_state,
-        "get_project_configuration",
-        lambda **_kwargs: pytest.fail("an anonymous request must not read the configuration"),
-    )
-
-    with TestClient(create_app(attach_runtime=False)) as client:
-        response = client.get(
-            "/v1/project-state/configuration", headers={"X-Public-Ingress": "1"}
-        )
-
-    assert response.status_code == 401
-    assert response.json() == UNAUTHENTICATED
+    assert api["spec"]["source_path"] == "api/app/main.py"
+    assert not api["spec"].get("public_ingress")
 
 
 def test_each_created_application_installs_request_identity_exactly_once(
     clean_identity_environment,
 ) -> None:
-    first, second = create_app(attach_runtime=False), create_app(attach_runtime=False)
+    first, second = create_app(), create_app()
 
     assert first is not second
     for app in (first, second):
@@ -206,29 +231,41 @@ def test_each_created_application_installs_request_identity_exactly_once(
             install_request_identity(app)
 
 
-def test_the_deployed_application_verifies_callers_inside_cors() -> None:
-    from api.app.main import app as deployed
+def test_the_deployed_entry_point_serves_the_application_with_request_identity() -> None:
+    deployed = runpy.run_path(str(ROOT / "api/app/main.py"))["app"]
 
+    assert deployed is api_main.app
     assert deployed.state.mainsequence_request_identity["installed"] is True
-    assert [
-        f"{middleware.cls.__module__}.{middleware.cls.__name__}"
-        for middleware in deployed.user_middleware
-    ] == [
-        "starlette.middleware.cors.CORSMiddleware",
-        "mainsequence.server.fastapi._RequestIdentityMiddleware",
-        "starlette.middleware.base.BaseHTTPMiddleware",
+    modules = [middleware.cls.__module__ for middleware in deployed.user_middleware]
+    assert modules.count("mainsequence.server.fastapi") == 1
+
+
+def test_cors_wraps_the_request_identity_which_wraps_the_application_middleware(
+    clean_identity_environment, monkeypatch
+) -> None:
+    monkeypatch.setenv("BINANCE_CONNECTORS_CORS_ORIGINS", "https://*.site-dev.main-sequence.app")
+
+    app = create_app()
+
+    # Starlette runs user_middleware in list order, outermost first.
+    assert [middleware.cls.__name__ for middleware in app.user_middleware] == [
+        "CORSMiddleware",
+        "_RequestIdentityMiddleware",
+        "BaseHTTPMiddleware",
     ]
 
 
+# Caller resolution -----------------------------------------------------------------------------
+
+
 def test_hosted_caller_is_the_subject_of_the_signed_assertion(hosted_caller) -> None:
-    app = create_app(attach_runtime=False)
+    app = create_app()
     resolved = caller_probe(app)
 
-    with TestClient(app) as client:
-        response = client.get(
-            "/test/caller",
-            headers={**hosted_caller.headers(), "X-User-UID": OTHER_UID},
-        )
+    response = TestClient(app).get(
+        "/test/caller",
+        headers={**hosted_caller.headers(), "X-User-UID": OTHER_UID},
+    )
 
     assert response.status_code == 200
     assert response.json()["uid"] == hosted_caller.uid
@@ -236,16 +273,28 @@ def test_hosted_caller_is_the_subject_of_the_signed_assertion(hosted_caller) -> 
 
 
 def test_local_caller_is_the_user_of_the_bearer_token(local_caller) -> None:
-    app = create_app(attach_runtime=False)
+    app = create_app()
     resolved = caller_probe(app)
 
-    with TestClient(app) as client:
-        response = client.get("/test/caller", headers=local_caller.headers)
+    response = TestClient(app).get("/test/caller", headers=local_caller.headers)
 
     assert response.status_code == 200
+    # The SDK removes the token before the application sees the request.
     assert response.json() == {"uid": local_caller.uid, "authorization": None}
     assert resolved == [local_caller.uid]
     assert local_caller.authorizations == [local_caller.headers["Authorization"]]
+
+
+def test_no_caller_is_bound_outside_a_request() -> None:
+    assert bound_caller_uid() is None
+    with pytest.raises(HTTPException) as error:
+        caller_uid()
+
+    assert error.value.status_code == 401
+    assert error.value.detail["code"] == "unauthenticated"
+
+
+# Rejection -------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -259,9 +308,9 @@ def test_local_caller_is_the_user_of_the_bearer_token(local_caller) -> None:
         "other_environment",
         "expired",
         "numeric_user_id",
-        "bearer_token_only",
-        "without_caller_facts",
-        "lists_teams",
+        "local_bearer_token",
+        "team_uids_claim",
+        "empty_team_uids_claim",
     ],
 )
 def test_hosted_requests_without_a_valid_assertion_never_reach_a_handler(
@@ -284,22 +333,21 @@ def test_hosted_requests_without_a_valid_assertion_never_reach_a_handler(
         headers = hosted_caller.headers(iat=now - 600, nbf=now - 600, exp=now - 480)
     elif case == "numeric_user_id":
         headers = {**hosted_caller.headers(), "X-User-ID": "7"}
-    elif case == "without_caller_facts":
-        # The assertion shape before mainsequence 9.0.18: no admin flag.
-        headers = hosted_caller.headers(omit=("is_organization_admin",))
-    elif case == "lists_teams":
-        # The 9.0.18-9.0.31 shape: since 9.0.32 an assertion that lists teams is refused.
-        headers = hosted_caller.headers(team_uids=[CALLER_UID])
+    elif case == "team_uids_claim":
+        # Assertions are identity-only since the platform's ADR-0052: a Team list is refused.
+        headers = hosted_caller.headers(team_uids=[OTHER_UID])
+    elif case == "empty_team_uids_claim":
+        headers = hosted_caller.headers(team_uids=[])
     else:
         headers = {"Authorization": "Bearer local-session-token"}
-    app = create_app(attach_runtime=False)
+    app = create_app()
     resolved = caller_probe(app)
 
-    with TestClient(app) as client:
-        statuses = [
-            client.get("/test/caller", headers=headers).status_code,
-            client.get("/health", headers=headers).status_code,
-        ]
+    client = TestClient(app)
+    statuses = [
+        client.get("/test/caller", headers=headers).status_code,
+        client.get("/health", headers=headers).status_code,
+    ]
 
     assert statuses == [401, 401]
     assert resolved == []
@@ -307,11 +355,10 @@ def test_hosted_requests_without_a_valid_assertion_never_reach_a_handler(
 
 def test_hosted_requests_get_503_while_caller_keys_are_unavailable(hosted_caller) -> None:
     hosted_caller.keys_available = False
-    app = create_app(attach_runtime=False)
+    app = create_app()
     resolved = caller_probe(app)
 
-    with TestClient(app) as client:
-        response = client.get("/test/caller", headers=hosted_caller.headers())
+    response = TestClient(app).get("/test/caller", headers=hosted_caller.headers())
 
     assert response.status_code == 503
     assert resolved == []
@@ -323,10 +370,9 @@ def test_hosted_requests_get_503_while_caller_keys_are_unavailable(hosted_caller
         "missing",
         "uid_header_only",
         "basic_scheme",
-        "token_the_backend_rejects",
+        "rejected_token",
         "conflicting_uid_header",
         "numeric_user_id",
-        "caller_assertion_only",
     ],
 )
 def test_local_requests_without_a_valid_bearer_token_never_reach_a_handler(
@@ -336,20 +382,18 @@ def test_local_requests_without_a_valid_bearer_token_never_reach_a_handler(
         "missing": {},
         "uid_header_only": {"X-User-UID": local_caller.uid},
         "basic_scheme": {"Authorization": "Basic dGVzdDp0ZXN0"},
-        # Forged, expired or issued by another backend: users/me answers 401 for all of them.
-        "token_the_backend_rejects": {"Authorization": "Bearer expired-session-token"},
+        "rejected_token": {"Authorization": "Bearer expired-session-token"},
         "conflicting_uid_header": {**local_caller.headers, "X-User-UID": OTHER_UID},
         "numeric_user_id": {**local_caller.headers, "X-User-ID": "7"},
-        "caller_assertion_only": {ASSERTION_HEADER: "a-platform-caller-assertion"},
     }[case]
-    app = create_app(attach_runtime=False)
+    app = create_app()
     resolved = caller_probe(app)
 
-    with TestClient(app) as client:
-        statuses = [
-            client.get("/test/caller", headers=headers).status_code,
-            client.get("/health", headers=headers).status_code,
-        ]
+    client = TestClient(app)
+    statuses = [
+        client.get("/test/caller", headers=headers).status_code,
+        client.get("/health", headers=headers).status_code,
+    ]
 
     assert statuses == [401, 401]
     assert resolved == []
@@ -358,160 +402,176 @@ def test_local_requests_without_a_valid_bearer_token_never_reach_a_handler(
 def test_local_requests_get_503_while_the_backend_cannot_authenticate(
     local_caller, monkeypatch
 ) -> None:
-    app = create_app(attach_runtime=False)
+    app = create_app()
     resolved = caller_probe(app)
 
-    with TestClient(app) as client:
-        local_caller.backend_status = 502
-        backend_failing = client.get("/test/caller", headers=local_caller.headers)
-        monkeypatch.delenv("MAINSEQUENCE_ENDPOINT")
-        backend_unset = client.get("/test/caller", headers=local_caller.headers)
+    client = TestClient(app)
+    local_caller.backend_status = 502
+    backend_failing = client.get("/test/caller", headers=local_caller.headers)
+    monkeypatch.delenv("MAINSEQUENCE_ENDPOINT")
+    backend_unset = client.get("/test/caller", headers=local_caller.headers)
 
     assert (backend_failing.status_code, backend_unset.status_code) == (503, 503)
     assert resolved == []
 
 
-def test_every_route_refuses_a_request_without_a_caller(callers) -> None:
-    app = create_app(attach_runtime=False)
-    operations = sorted(
-        (method, route.path.replace("{", "").replace("}", ""))
-        for route in app.routes
-        for method in (getattr(route, "methods", None) or ())
-    )
+@pytest.mark.parametrize("mode", ["local", "hosted"])
+def test_no_route_admits_an_anonymous_request(request, mode) -> None:
+    request.getfixturevalue("local_caller" if mode == "local" else "hosted_caller")
+    app = create_app()
+    calls = [*anonymous_requests(app), ("GET", "/openapi.json"), ("GET", "/docs")]
 
-    with TestClient(app) as client:
-        refused = {
-            (method, path): client.request(method, path).status_code
-            for method, path in operations
-        }
+    client = TestClient(app)
+    admitted = [
+        (method, path)
+        for method, path in calls
+        if client.request(method, path, headers={"X-Public-Ingress": "1"}).status_code != 401
+    ]
 
-    assert len(refused) > 90
-    assert ("GET", "/health") in refused
-    assert ("GET", "/openapi.json") in refused
-    assert set(refused.values()) == {401}
+    assert len(calls) > 60
+    assert admitted == []
 
 
-def test_project_configuration_reports_the_verified_caller(callers, monkeypatch) -> None:
-    from api.app.services import project_state
-    from api.app.services.common import collection_response
+# What the caller decides -----------------------------------------------------------------------
 
-    monkeypatch.setattr(
-        project_state,
-        "list_accounts",
-        lambda **_kwargs: collection_response(items=[], total=2, limit=1, offset=0),
-    )
-    monkeypatch.setattr(
-        project_state,
-        "list_assets",
-        lambda **_kwargs: collection_response(items=[], total=3, limit=1, offset=0),
-    )
 
-    with TestClient(create_app(attach_runtime=False)) as client:
-        caller = client.get("/v1/project-state/configuration", headers=callers.headers)
-        other = client.get(
-            "/v1/project-state/configuration", headers=callers.headers_for(OTHER_UID)
+def test_account_writes_record_the_verified_caller_as_credential_author(callers) -> None:
+    with (
+        patch(
+            "binance_connectors.api.app.routers.accounts.create_account_registration",
+            return_value=REGISTRATION,
+        ) as create,
+        patch(
+            "binance_connectors.api.app.routers.accounts.update_account",
+            return_value=REGISTRATION,
+        ) as update,
+    ):
+        client = TestClient(create_app())
+        created = client.post(
+            "/v1/accounts",
+            json={"environment": "paper", "credentials": MANAGED_CREDENTIALS},
+            headers=callers.headers(),
+        )
+        updated = client.patch(
+            "/v1/accounts/account-uid",
+            json={"credentials": MANAGED_CREDENTIALS},
+            headers=callers.other_headers(),
+        )
+        anonymous = client.post(
+            "/v1/accounts", json={"environment": "paper", "credentials": MANAGED_CREDENTIALS}
         )
 
-    assert caller.status_code == 200
-    assert caller.json()["request_user_uid"] == CALLER_UID
-    assert caller.json()["registered_account_count"] == 2
-    assert other.status_code == 200
-    assert other.json()["request_user_uid"] == OTHER_UID
+    assert (created.status_code, updated.status_code, anonymous.status_code) == (201, 200, 401)
+    assert create.call_count == 1
+    assert create.call_args.kwargs["actor_user_uid"] == callers.uid
+    assert update.call_args.kwargs["actor_user_uid"] == callers.other_uid
 
 
-def test_discovery_etag_is_scoped_to_the_verified_caller(callers) -> None:
-    app = create_app(attach_runtime=False)
-    path = "/v1/assets/discovery"
+def test_registration_operations_belong_to_the_verified_caller(callers) -> None:
+    operations: dict[str, SimpleNamespace] = {}
 
-    with TestClient(app) as client:
-        first = client.get(path, headers=callers.headers)
-        again = client.get(path, headers=callers.headers)
-        other = client.get(path, headers=callers.headers_for(OTHER_UID))
+    def create_operation(*, action, request, owner_uid):
+        now = datetime.now(UTC)
+        operation = SimpleNamespace(
+            uid=str(uuid.uuid4()),
+            owner_uid=owner_uid,
+            action=action,
+            status="queued",
+            current_step=None,
+            steps=registration_steps(action),
+            request=request,
+            result=None,
+            error=None,
+            created_at=now,
+            started_at=None,
+            updated_at=now,
+            completed_at=None,
+        )
+        operations[operation.uid] = operation
+        return operation
 
-    caller_digest = sha256(f"{app.version}:{path}:{CALLER_UID}".encode()).hexdigest()
-    other_digest = sha256(f"{app.version}:{path}:{OTHER_UID}".encode()).hexdigest()
-    assert [first.status_code, again.status_code, other.status_code] == [200, 200, 200]
-    assert first.headers["etag"] == again.headers["etag"] == f'"{caller_digest}"'
-    assert other.headers["etag"] == f'"{other_digest}"'
-    assert first.headers["cache-control"] == "private, max-age=0, must-revalidate"
-    assert first.headers["vary"] == "Authorization, X-Resource-Release-UID"
-
-
-def test_an_options_request_reaches_discovery_without_a_caller(callers) -> None:
-    app = create_app(attach_runtime=False)
-    path = "/v1/assets/discovery"
-
-    with TestClient(app) as client:
-        response = client.options(path)
-
-    anonymous_digest = sha256(f"{app.version}:{path}:anonymous".encode()).hexdigest()
-    assert response.status_code == 405
-    assert response.headers["etag"] == f'"{anonymous_digest}"'
-
-
-def test_asset_registration_operations_belong_to_their_verified_caller(
-    callers, monkeypatch
-) -> None:
-    from api.app.schemas import AssetRegistrationPlanResponse
-    from api.app.services import assets
-
-    monkeypatch.setattr(
-        assets,
-        "plan_assets",
-        lambda request: AssetRegistrationPlanResponse(
-            request=request, can_register=True, results=[], blockers=[]
+    with (
+        patch(
+            "binance_connectors.api.app.services.assets.create_asset_registration_operation",
+            side_effect=create_operation,
         ),
-    )
-    body = {"action": "plan", "request": {"asset_class": "spot", "symbols": ["BTCUSDT"]}}
-
-    with TestClient(create_app(attach_runtime=False)) as client:
-        anonymous_start = client.post("/v1/assets/registration/operations", json=body)
+        patch(
+            "binance_connectors.api.app.services.assets.get_asset_registration_operation",
+            side_effect=operations.get,
+        ),
+        patch("binance_connectors.api.app.routers.assets.run_asset_registration_operation"),
+    ):
+        client = TestClient(create_app())
         started = client.post(
-            "/v1/assets/registration/operations", json=body, headers=callers.headers
+            "/v1/assets/registration/operations",
+            json={"action": "plan", "request": {"account_uid": "account-uid", "symbols": ["AAPL"]}},
+            headers=callers.headers(),
         )
         path = f"/v1/assets/registration/operations/{started.json()['operation_uid']}"
-        owner = client.get(path, headers=callers.headers)
-        other = client.get(path, headers=callers.headers_for(OTHER_UID))
-        anonymous = client.get(path)
+        owner_poll = client.get(path, headers=callers.headers())
+        other_poll = client.get(path, headers=callers.other_headers())
 
-    assert anonymous_start.status_code == 401
     assert started.status_code == 202
-    assert owner.status_code == 200
-    assert owner.json()["status"] == "succeeded"
-    assert other.status_code == 404
-    assert anonymous.status_code == 401
+    assert [operation.owner_uid for operation in operations.values()] == [callers.uid]
+    assert owner_poll.status_code == 200
+    assert other_poll.status_code == 404
 
 
-def test_an_allowed_browser_origin_can_read_a_rejection(local_caller) -> None:
-    with TestClient(create_app(attach_runtime=False)) as client:
-        rejected = client.get("/health", headers={"Origin": LOCAL_SITE_ORIGIN})
-        preflight = client.options(
-            "/v1/assets/discovery",
-            headers={
-                "Origin": LOCAL_SITE_ORIGIN,
-                "Access-Control-Request-Method": "GET",
-                "Access-Control-Request-Headers": "authorization",
-            },
+def test_project_configuration_reports_the_verified_caller(callers) -> None:
+    with patch(
+        "binance_connectors.api.app.routers.project_state.get_project_configuration",
+        side_effect=lambda *, request_user_uid: ProjectConfigurationResponse(
+            supported_component_providers=[],
+            migrated_market_data_profiles=[],
+            request_user_uid=request_user_uid,
+        ),
+    ):
+        response = TestClient(create_app()).get(
+            "/v1/project-state/configuration", headers=callers.headers()
         )
-        accepted = client.get(
-            "/health", headers={**local_caller.headers, "Origin": LOCAL_SITE_ORIGIN}
-        )
-        elsewhere = client.get("/health", headers={"Origin": "https://elsewhere.example.test"})
 
-    assert rejected.status_code == 401
-    assert rejected.headers["access-control-allow-origin"] == LOCAL_SITE_ORIGIN
+    assert response.status_code == 200
+    assert response.json()["request_user_uid"] == callers.uid
+
+
+def test_discovery_cache_validators_are_scoped_to_the_verified_caller(callers) -> None:
+    client = TestClient(create_app())
+
+    first = client.get("/v1/assets/discovery", headers=callers.headers())
+    again = client.get("/v1/assets/discovery", headers=callers.headers())
+    other = client.get("/v1/assets/discovery", headers=callers.other_headers())
+
+    assert {first.status_code, again.status_code, other.status_code} == {200}
+    assert first.headers["etag"] == again.headers["etag"]
+    assert first.headers["etag"] != other.headers["etag"]
+    assert first.headers["cache-control"] == "private, max-age=0, must-revalidate"
+
+
+def test_allowed_origins_can_read_identity_rejections_and_preflights_need_no_caller(
+    local_caller, monkeypatch
+) -> None:
+    monkeypatch.setenv("BINANCE_CONNECTORS_CORS_ORIGINS", "https://*.site-dev.main-sequence.app")
+    client = TestClient(create_app())
+
+    preflight = client.options(
+        "/v1/accounts",
+        headers={
+            "Origin": SITE_ORIGIN,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+    anonymous = client.get("/v1/accounts/discovery", headers={"Origin": SITE_ORIGIN})
+    authenticated = client.get(
+        "/v1/accounts/discovery", headers={"Origin": SITE_ORIGIN, **local_caller.headers}
+    )
+    foreign = client.get("/v1/accounts/discovery", headers={"Origin": "https://example.test"})
+
     assert preflight.status_code == 200
-    assert preflight.headers["access-control-allow-origin"] == LOCAL_SITE_ORIGIN
-    assert "authorization" in preflight.headers["access-control-allow-headers"].lower()
-    assert accepted.status_code == 200
-    assert accepted.headers["access-control-allow-origin"] == LOCAL_SITE_ORIGIN
-    assert elsewhere.status_code == 401
-    assert "access-control-allow-origin" not in elsewhere.headers
-
-
-def test_a_route_without_a_bound_caller_is_unauthenticated() -> None:
-    with pytest.raises(HTTPException) as error:
-        request_user_uid()
-
-    assert error.value.status_code == 401
-    assert {"detail": error.value.detail} == UNAUTHENTICATED
+    assert preflight.headers["access-control-allow-origin"] == SITE_ORIGIN
+    assert anonymous.status_code == 401
+    assert anonymous.headers["access-control-allow-origin"] == SITE_ORIGIN
+    assert authenticated.status_code == 200
+    assert authenticated.headers["access-control-allow-origin"] == SITE_ORIGIN
+    assert foreign.status_code == 401
+    assert "access-control-allow-origin" not in foreign.headers

@@ -13,17 +13,19 @@
 - DataNodes
   - [Overview](data_nodes/index.md)
   - [USD-M Perpetual Funding](data_nodes/perpetual-funding.md)
-- [Market-Cap Universes](universes/index.md)
+- [Retired Universes](universes/index.md)
 - Portfolios
   - [Overview](portfolios/index.md)
-  - [Account Valuation Resolver](portfolios/binance_account_valuation_resolver.md)
-  - [Market-Cap Interpolated Prices Graph](portfolios/market_cap_interpolated_prices_graph.md)
+  - [Former Account Valuation Resolver](portfolios/binance_account_valuation_resolver.md)
+  - [Former Market-Cap Price Graph](portfolios/market_cap_interpolated_prices_graph.md)
 - Operations
   - [Operations](operations/index.md)
   - [CLI Reference](operations/cli.md)
 - Implementation Tasks
   - [Overview](implementation_tasks/index.md)
   - [ADR 0009: Portfolio Quote Valuation Asset Configuration](implementation_tasks/adr-0009-portfolio-quote-valuation-asset-configuration.md)
+  - [ADR 0025 — Binance backend implementation plan](implementation_tasks/adr-0025-binance-connector-backend.md)
+  - [ADR 0025 — Alpaca and Binance HTTP contract comparison](implementation_tasks/adr-0025-contract-comparison.md)
 - [Architecture Decisions](adr/index.md)
   - [ADR 0001: Binance Asset Characteristics SimpleTable](adr/0001-binance-asset-characteristics-simple-table.md)
   - [ADR 0002: Binance Spot Registration To ms-markets CurrencySpot](adr/0002-migrate-binance-spot-registration-to-ms-markets-currencyspot.md)
@@ -49,3 +51,4 @@
   - [ADR 0022: Account Owners Vouched For By Trusted Applications](adr/0022-account-owners-vouched-for-by-trusted-applications.md)
   - [ADR 0023: One Markets Call Per Registration And Sync](adr/0023-one-markets-call-per-registration-and-sync.md)
   - [ADR 0024: Publish Portfolio Series And Keep The Engine's Tables](adr/0024-publish-portfolio-series-and-keep-the-engine-tables.md)
+  - [ADR 0025 — Binance connector backend](adr/0025-binance-connector-backend.md)

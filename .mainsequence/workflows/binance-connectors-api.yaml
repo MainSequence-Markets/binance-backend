@@ -1,247 +1,200 @@
-api_version: "3.0.0"
+api_version: 3.0.0
 name: binance-connectors-api
-# Every workload discovers the Environment's MetaTables API, so each declares `reader` on the
-# MetaTables branch. Table access comes from the Environment's Team that owns this application's
-# tables, not from this file (ADR 0020). The workloads that reach Markets registries (assets,
-# categories, calendars, accounts, holdings, portfolios, signal metadata) call the Markets API
-# instead of holding grants on mainsequence.markets (ms-markets ADR 0047): each declares `reader`
-# on the ms-markets-backend branch, which lets it find the Markets API release. Binance
-# account credentials are application-encrypted columns sealed under the BINANCE_CONNECTORS_DATA_KEY
-# Secret; the workloads that write or read them declare value_reader on it here, and no workload
-# reads per-account Secrets any more (ADR 0021).
 resources:
-  - key: binance-connectors-api
-    kind: fastapi
-    spec:
-      source_path: api/app/main.py
-      automatic_deployment: true
-      automatic_redeployment:
-        enabled: true
-        tag_regex: null
-      revision_retention_count: 3
-      cors_allowed_origins:
-        - https://*.site-dev.main-sequence.app
-      env_vars:
-        # The callers trusted to name an external person in the caller context, and the gateways
-        # each may vouch for (ADR 0022): a JSON list of {caller_uid, segment, gateway_uids}. An
-        # entry is added only once that caller meets ADR 0022 section 9; a malformed value stops
-        # the API from starting, and the previous revision keeps serving.
-        - name: BINANCE_CONNECTORS_VOUCHING_CALLERS
-          value: "[]"
-    access:
-      branches:
-        - repository: MetaTables
-          policy: reader
-        - repository: ms-markets-backend
-          policy: reader
-      # The API stores and reads account credentials in encrypted columns (ADR 0021).
-      secrets:
-        - name: BINANCE_CONNECTORS_DATA_KEY
-          policy: value_reader
-      # The API starts per-configuration runs (`--configuration-uid <uid>`) of these Jobs and reads
-      # their runs (ADR 0018). Starting a run needs `runner` on the Job; the API never changes them.
-      # Configuration responses report the schedule of each kind's dispatcher, which `viewer` sees.
-      resources:
-        - key: binance-market-cap-signal
-          policy: runner
-        - key: binance-market-cap-portfolio
-          policy: runner
-        - key: binance-market-cap-signal-dispatcher
-          policy: viewer
-        - key: binance-market-cap-portfolio-dispatcher
-          policy: viewer
-
-  - key: migrate-binance-connectors
-    kind: job
-    spec:
-      name: binance-connectors migrations
-      description: Apply the binance-connectors MetaTables migrations before the API rolls out.
-      execution_path: src/jobs/migrate_binance_connectors.py
-      cpu_request: "1"
-      memory_request: "1"
-      max_runtime_seconds: 1800
-      spot: false
-      automatic_redeployment:
-        enabled: true
-        tag_regex: null
-    access:
-      branches:
-        - repository: MetaTables
-          policy: reader
-
-  # One-off credential migration (ADR 0021): copies each account's credentials from its referenced
-  # Secrets into the encrypted columns, idempotently. Manual runs only; no step references it. Its
-  # workload User also needs read access to each per-account Secret, granted by hand before the
-  # run. Remove this declaration, the Job script and the per-account Secrets once it reports every
-  # account migrated.
-  - key: migrate-binance-credentials
-    kind: job
-    spec:
-      name: binance-connectors credential migration
-      description: Move Binance account credentials from per-account Secrets into the encrypted detail-row columns (ADR 0021).
-      execution_path: src/jobs/migrate_binance_credentials.py
-      cpu_request: "0.25"
-      memory_request: "0.5"
-      max_runtime_seconds: 1800
-      spot: false
-      automatic_redeployment:
-        enabled: true
-        tag_regex: null
-    access:
-      branches:
-        - repository: MetaTables
-          policy: reader
-        - repository: ms-markets-backend
-          policy: reader
-      secrets:
-        - name: BINANCE_CONNECTORS_DATA_KEY
-          policy: value_reader
-
-  # Manual bars Job (per-run CLI arguments, no schedule). Its promotion stays disabled, so no step
-  # may reference it: every target of a connected group must admit the push. It keeps the image it
-  # was created with until someone promotes it deliberately.
-  - key: binance-bars-update
-    kind: job
-    spec:
-      name: Binance Bars Update
-      description: Execute a Binance OHLCV bar update selected by per-run CLI arguments.
-      execution_path: src/cli/run_bars_datanode_entry.py
-      cpu_request: "1"
-      memory_request: "4"
-      max_runtime_seconds: 7200
-      spot: false
-      automatic_redeployment:
-        enabled: false
-        tag_regex: null
-    access:
-      branches:
-        - repository: MetaTables
-          policy: reader
-        - repository: ms-markets-backend
-          policy: reader
-
-  # One shared Job per configuration kind (ADR 0018). The API, the CLI and the kind's dispatcher
-  # below start a run with `--configuration-uid <uid>`. These Jobs have no schedule: the scheduled
-  # run starts runs of the kind's Job, and a Job cannot declare access to itself. A push changes
-  # only the fields a declaration states, so `task_schedule: null` and the empty
-  # `scheduled_command_args` remove any schedule earlier pushes set. No step references the four
-  # Jobs: a push promotes their image independently of the migration, so revisions must stay
-  # backward compatible (ADR 0020).
-  - key: binance-market-cap-signal
-    kind: job
-    spec:
-      name: Binance Market Cap Signal
-      description: Run one signal configuration (--configuration-uid).
-      execution_path: src/jobs/run_binance_market_cap_signal.py
-      cpu_request: "0.25"
-      memory_request: "0.5"
-      max_runtime_seconds: 3600
-      spot: false
-      task_schedule: null
-      scheduled_command_args: []
-      automatic_redeployment:
-        enabled: true
-        tag_regex: null
-    access:
-      branches:
-        - repository: MetaTables
-          policy: reader
-        - repository: ms-markets-backend
-          policy: reader
-
-  - key: binance-market-cap-portfolio
-    kind: job
-    spec:
-      name: Binance Market Cap Portfolio
-      description: Run one portfolio configuration (--configuration-uid).
-      execution_path: src/jobs/run_binance_market_cap_portfolio.py
-      cpu_request: "0.25"
-      memory_request: "0.5"
-      max_runtime_seconds: 3600
-      spot: false
-      task_schedule: null
-      scheduled_command_args: []
-      automatic_redeployment:
-        enabled: true
-        tag_regex: null
-    access:
-      branches:
-        - repository: MetaTables
-          policy: reader
-        - repository: ms-markets-backend
-          policy: reader
-
-  # The kinds' daily scheduled runs (ADR 0018). Each dispatcher's scheduled run (`--scheduled`)
-  # reads the scheduled configurations and starts one run of its kind's Job per configuration,
-  # through `runner` on that Job (src/operations/portfolio_jobs.py). A push re-applies the declared
-  # schedule. The signal dispatcher reads only this repository's configuration table, so it needs
-  # no Markets API; the portfolio dispatcher's preflight reads Markets registries (assets,
-  # calendars) through it.
-  - key: binance-market-cap-signal-dispatcher
-    kind: job
-    spec:
-      name: Binance Market Cap Signal Dispatcher
-      description: Start one Binance Market Cap Signal run per scheduled signal configuration (--scheduled).
-      execution_path: src/jobs/dispatch_binance_market_cap_signal.py
-      cpu_request: "0.25"
-      memory_request: "0.5"
-      max_runtime_seconds: 3600
-      spot: false
-      task_schedule:
-        schedule:
-          type: crontab
-          expression: "30 0 * * *"
-          timezone: UTC
-      scheduled_command_args: ["--scheduled"]
-      automatic_redeployment:
-        enabled: true
-        tag_regex: null
-    access:
-      branches:
-        - repository: MetaTables
-          policy: reader
-      resources:
-        - key: binance-market-cap-signal
-          policy: runner
-
-  - key: binance-market-cap-portfolio-dispatcher
-    kind: job
-    spec:
-      name: Binance Market Cap Portfolio Dispatcher
-      description: Start one Binance Market Cap Portfolio run per scheduled portfolio configuration (--scheduled).
-      execution_path: src/jobs/dispatch_binance_market_cap_portfolio.py
-      cpu_request: "0.25"
-      memory_request: "0.5"
-      max_runtime_seconds: 3600
-      spot: false
-      task_schedule:
-        schedule:
-          type: crontab
-          expression: "0 2 * * *"
-          timezone: UTC
-      scheduled_command_args: ["--scheduled"]
-      automatic_redeployment:
-        enabled: true
-        tag_regex: null
-    access:
-      branches:
-        - repository: MetaTables
-          policy: reader
-        - repository: ms-markets-backend
-          policy: reader
-      resources:
-        - key: binance-market-cap-portfolio
-          policy: runner
-
+- key: binance
+  kind: fastapi
+  access:
+    branches:
+    - repository: MetaTables
+      policy: reader
+    - repository: ms-markets-backend
+      policy: reader
+    resources:
+    - key: binance-portfolio
+      policy: runner
+    - key: binance-portfolio-dispatcher
+      policy: viewer
+    - key: binance-bars-update
+      policy: runner
+    - key: binance-bars-update-dispatcher
+      policy: viewer
+    secrets:
+    - name: BINANCE_CONNECTORS_DATA_KEY
+      policy: value_reader
+  spec:
+    source_path: api/app/main.py
+    automatic_deployment: true
+    automatic_redeployment:
+      enabled: true
+      tag_regex: null
+    revision_retention_count: 3
+    mcp_enabled: true
+    cors_allowed_origins:
+    - https://*.site-dev.main-sequence.app
+    env_vars:
+    - name: BINANCE_CONNECTORS_ACCOUNT_FAMILY
+      value: spot
+    - name: BINANCE_CONNECTORS_QUOTE
+      value: USDT
+    - name: BINANCE_CONNECTORS_CORS_ORIGINS
+      value: https://*.site-dev.main-sequence.app
+    - name: BINANCE_CONNECTORS_VOUCHING_CALLERS
+      value: '[]'
+- key: binance-connectors-migrate
+  kind: job
+  access:
+    branches:
+    - repository: MetaTables
+      policy: reader
+  spec:
+    name: Binance Connectors Migrations
+    description: Apply the binance_connectors MetaTable schema revisions before the
+      API rolls out (ADR 0012).
+    env_vars:
+    - name: BINANCE_CONNECTORS_ACCOUNT_FAMILY
+      value: spot
+    - name: BINANCE_CONNECTORS_QUOTE
+      value: USDT
+    execution_path: src/jobs/migrate_binance_connectors.py
+    cpu_request: '0.25'
+    memory_request: '0.5'
+    max_runtime_seconds: 1800
+    spot: false
+    automatic_redeployment:
+      enabled: true
+      tag_regex: null
+- key: binance-portfolio
+  kind: job
+  access:
+    branches:
+    - repository: MetaTables
+      policy: reader
+    - repository: ms-markets-backend
+      policy: reader
+  spec:
+    name: Binance Portfolio
+    description: Run portfolio configurations (--configuration-uid, once each).
+    env_vars:
+    - name: BINANCE_CONNECTORS_ACCOUNT_FAMILY
+      value: spot
+    - name: BINANCE_CONNECTORS_QUOTE
+      value: USDT
+    execution_path: src/jobs/run_binance_portfolio.py
+    cpu_request: '1'
+    memory_request: '1'
+    max_runtime_seconds: 3600
+    spot: false
+    task_schedule: null
+    scheduled_command_args: []
+    automatic_redeployment:
+      enabled: true
+      tag_regex: null
+- key: binance-portfolio-dispatcher
+  kind: job
+  access:
+    branches:
+    - repository: MetaTables
+      policy: reader
+    - repository: ms-markets-backend
+      policy: reader
+    resources:
+    - key: binance-portfolio
+      policy: runner
+  spec:
+    name: Binance Portfolio Dispatcher
+    description: Start one Binance Portfolio run for every scheduled portfolio configuration
+      (--scheduled).
+    env_vars:
+    - name: BINANCE_CONNECTORS_ACCOUNT_FAMILY
+      value: spot
+    - name: BINANCE_CONNECTORS_QUOTE
+      value: USDT
+    execution_path: src/jobs/dispatch_binance_portfolio.py
+    cpu_request: '1'
+    memory_request: '1'
+    max_runtime_seconds: 3600
+    spot: false
+    task_schedule:
+      schedule:
+        type: crontab
+        expression: 0 2 * * *
+        timezone: UTC
+    scheduled_command_args:
+    - --scheduled
+    automatic_redeployment:
+      enabled: true
+      tag_regex: null
+- key: binance-bars-update
+  kind: job
+  access:
+    branches:
+    - repository: MetaTables
+      policy: reader
+    - repository: ms-markets-backend
+      policy: reader
+  spec:
+    name: Binance Bars Update
+    description: Execute one enabled stored Binance bar configuration selected by
+      a per-run configuration_uid argument.
+    env_vars:
+    - name: BINANCE_CONNECTORS_ACCOUNT_FAMILY
+      value: spot
+    - name: BINANCE_CONNECTORS_QUOTE
+      value: USDT
+    execution_path: src/jobs/run_binance_bars_update.py
+    cpu_request: '0.25'
+    memory_request: '0.5'
+    max_runtime_seconds: 3600
+    spot: false
+    automatic_redeployment:
+      enabled: true
+      tag_regex: null
+- key: binance-bars-update-dispatcher
+  kind: job
+  access:
+    branches:
+    - repository: MetaTables
+      policy: reader
+    - repository: ms-markets-backend
+      policy: reader
+    resources:
+    - key: binance-bars-update
+      policy: runner
+  spec:
+    name: Binance Bars Update Dispatcher
+    description: Start one Binance Bars Update run per enabled, scheduled stored bar
+      configuration (--scheduled).
+    env_vars:
+    - name: BINANCE_CONNECTORS_ACCOUNT_FAMILY
+      value: spot
+    - name: BINANCE_CONNECTORS_QUOTE
+      value: USDT
+    execution_path: src/jobs/dispatch_binance_bars_update.py
+    cpu_request: '0.25'
+    memory_request: '0.5'
+    max_runtime_seconds: 3600
+    spot: false
+    task_schedule:
+      schedule:
+        type: crontab
+        expression: 0 0 * * *
+        timezone: UTC
+    scheduled_command_args:
+    - --scheduled
+    automatic_redeployment:
+      enabled: true
+      tag_regex: null
 execution:
   steps:
     image:
-      prepare_image: binance-connectors-api
+      prepare_image: binance
     migrate:
-      run_job: migrate-binance-connectors
+      run_job: binance-connectors-migrate
       image_from: image
-      needs: [image]
+      needs:
+      - image
     deploy_api:
-      deploy: binance-connectors-api
+      deploy: binance
       image_from: image
-      needs: [migrate]
+      needs:
+      - migrate

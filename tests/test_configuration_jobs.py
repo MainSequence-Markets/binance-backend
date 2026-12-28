@@ -1,46 +1,49 @@
-"""ADR 0018: signal and portfolio configurations run on two workflow-declared Jobs, whose
-scheduled runs two dispatcher Jobs start."""
+"""ADR 0013: portfolio configurations run on a workflow-declared Job, whose scheduled run a
+dispatcher Job starts; portfolios are the one configuration kind (ADR 0027)."""
 
 from __future__ import annotations
 
+import ast
+import datetime as dt
 import json
+import runpy
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
+import yaml
 
-from src.operations import portfolio_jobs
-from src.operations.portfolio_jobs import (
-    PORTFOLIO_DISPATCHER_EXECUTION_PATH,
+from binance_connectors.operations import configuration_jobs
+from binance_connectors.operations.configuration_jobs import (
+    BINANCE_PORTFOLIO_DISPATCHER_EXECUTION_PATH,
+    BINANCE_PORTFOLIO_EXECUTION_PATH,
+    JOB_SPECS,
     PORTFOLIO_DISPATCHER_JOB_NAME,
-    PORTFOLIO_EXECUTION_PATH,
     PORTFOLIO_JOB_NAME,
-    SIGNAL_DISPATCHER_EXECUTION_PATH,
-    SIGNAL_DISPATCHER_JOB_NAME,
-    SIGNAL_EXECUTION_PATH,
-    SIGNAL_JOB_NAME,
     WORKFLOW_PATH,
     ConfigurationJobState,
+    ConfigurationJobSubmission,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-SIGNAL_JOB_UID = "99999999-9999-9999-9999-999999999999"
-PORTFOLIO_JOB_UID = "88888888-8888-8888-8888-888888888888"
-SIGNAL_DISPATCHER_UID = "77777777-7777-7777-7777-777777777771"
-PORTFOLIO_DISPATCHER_UID = "77777777-7777-7777-7777-777777777772"
-A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
-B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
-C = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+JOBS = PROJECT_ROOT / "src" / "jobs"
+PORTFOLIO_JOB_UID = "88888888-8888-4888-8888-888888888888"
+PORTFOLIO_DISPATCHER_UID = "77777777-7777-4777-8777-777777777772"
+A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+C = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+NOW = dt.datetime(2026, 10, 5, 9, tzinfo=dt.UTC)
 
 
 class FakeJob:
     def __init__(
         self,
         *,
-        uid: str = SIGNAL_JOB_UID,
-        name: str = SIGNAL_JOB_NAME,
-        execution_path: str = SIGNAL_EXECUTION_PATH,
+        uid: str = PORTFOLIO_JOB_UID,
+        name: str = PORTFOLIO_JOB_NAME,
+        execution_path: str = BINANCE_PORTFOLIO_EXECUTION_PATH,
         image_status: str = "ready",
         task_schedule: object | None = None,
         failing: set[str] | None = None,
@@ -59,22 +62,18 @@ class FakeJob:
         self.calls: list[list[str]] = []
 
     def run_job(self, *, timeout=None, command_args=None):
-        if command_args[1] in self.failing:
+        if set(command_args[1::2]) & self.failing:
             raise RuntimeError("Job 'x' did not start.")
         self.calls.append(list(command_args))
         return {"message": "accepted", "job_run_uid": f"run-{len(self.calls)}"}
 
 
-def _dispatcher(kind: str = "signal", **overrides) -> FakeJob:
-    """The kind's dispatcher Job, which holds the schedule of the kind's Job."""
+def _dispatcher(**overrides) -> FakeJob:
+    """The portfolio dispatcher Job, which holds the schedule of the portfolio Job."""
     values = {
-        "uid": SIGNAL_DISPATCHER_UID if kind == "signal" else PORTFOLIO_DISPATCHER_UID,
-        "name": SIGNAL_DISPATCHER_JOB_NAME if kind == "signal" else PORTFOLIO_DISPATCHER_JOB_NAME,
-        "execution_path": (
-            SIGNAL_DISPATCHER_EXECUTION_PATH
-            if kind == "signal"
-            else PORTFOLIO_DISPATCHER_EXECUTION_PATH
-        ),
+        "uid": PORTFOLIO_DISPATCHER_UID,
+        "name": PORTFOLIO_DISPATCHER_JOB_NAME,
+        "execution_path": BINANCE_PORTFOLIO_DISPATCHER_EXECUTION_PATH,
         **overrides,
     }
     return FakeJob(**values)
@@ -85,8 +84,8 @@ def _run(
     configuration_uid=None,
     *,
     status="SUCCEEDED",
-    job_uid=SIGNAL_JOB_UID,
-    job_name=SIGNAL_JOB_NAME,
+    job_uid=PORTFOLIO_JOB_UID,
+    job_name=PORTFOLIO_JOB_NAME,
     command_args=None,
 ):
     if command_args is None:
@@ -110,11 +109,11 @@ def _run(
 
 @pytest.fixture
 def platform(monkeypatch):
-    """Fake `Job` and `JobRun` clients: `jobs` by name, `runs` newest first."""
+    """Fake `PlatformJob` and `JobRun` clients: `jobs` by name, `runs` newest first."""
 
     state = SimpleNamespace(jobs=[], runs=[], job_queries=[], scanned=0)
 
-    class Job:
+    class PlatformJob:
         @classmethod
         def filter(cls, **kwargs):
             state.job_queries.append(kwargs)
@@ -123,7 +122,7 @@ def platform(monkeypatch):
     class JobRun:
         @classmethod
         def iter_filter(cls, *, job__uid, max_items, timeout):
-            assert max_items == portfolio_jobs.RUN_SCAN_LIMIT
+            assert max_items == configuration_jobs.RUN_SCAN_LIMIT
             for run in state.runs:
                 if run.job_uid == job__uid:
                     state.scanned += 1
@@ -133,43 +132,78 @@ def platform(monkeypatch):
         def filter(cls, *, uid, timeout):
             return [run for run in state.runs if run.uid == uid]
 
-    monkeypatch.setattr("mainsequence.client.Job", Job)
+    monkeypatch.setattr("binance_connectors.operations.platform_jobs.PlatformJob", PlatformJob)
     monkeypatch.setattr("mainsequence.client.JobRun", JobRun)
     return state
 
 
-def _configuration(monkeypatch, *, kind="signal", uid=A):
+def _configuration(monkeypatch, *, uid=A):
     configuration = SimpleNamespace(uid=uuid.UUID(uid))
-    getter = "get_signal_configuration" if kind == "signal" else "get_portfolio_configuration"
-    monkeypatch.setattr(portfolio_jobs, getter, lambda value: configuration)
+    monkeypatch.setattr(
+        configuration_jobs, "get_portfolio_configuration", lambda value: configuration
+    )
     return configuration
 
 
 def _preflight(monkeypatch, blocked: dict[str, list[str]] | None = None):
+    """Replace both preflights; return the configurations each batch preflight was given."""
     blocked = blocked or {}
+    batches: list[list[str]] = []
 
-    def preflight(configuration_uid):
-        blockers = blocked.get(str(configuration_uid), [])
+    def answer(configuration_uid):
+        blockers = tuple(blocked.get(str(configuration_uid), []))
         return SimpleNamespace(allowed=not blockers, blockers=blockers)
 
-    monkeypatch.setattr("src.portfolios.execution.preflight_portfolio_configuration", preflight)
+    def preflight(configuration_uid, *, configuration=None, held=None):
+        return answer(configuration_uid)
+
+    def preflights(configurations, *, held=None):
+        batches.append([str(configuration.uid) for configuration in configurations])
+        return {
+            str(configuration.uid): answer(configuration.uid) for configuration in configurations
+        }
+
+    monkeypatch.setattr(
+        "binance_connectors.portfolios.execution.preflight_portfolio_configuration", preflight
+    )
+    monkeypatch.setattr(
+        "binance_connectors.portfolios.execution.preflight_portfolio_configurations", preflights
+    )
+    return batches
 
 
 def test_the_declared_job_is_found_by_name_and_reviewed_launcher(platform) -> None:
-    assert portfolio_jobs.resolve_configuration_job("signal") is None
-    assert platform.job_queries == [{"name": SIGNAL_JOB_NAME, "timeout": 60}]
+    assert configuration_jobs.resolve_configuration_job("portfolio") is None
+    assert platform.job_queries == [{"name": PORTFOLIO_JOB_NAME, "timeout": 60}]
 
     job = FakeJob()
     platform.jobs = [job]
-    assert portfolio_jobs.resolve_configuration_job("signal") is job
+    assert configuration_jobs.resolve_configuration_job("portfolio") is job
 
     platform.jobs = [FakeJob(execution_path="src/jobs/other.py")]
     with pytest.raises(RuntimeError, match="does not run"):
-        portfolio_jobs.resolve_configuration_job("signal")
+        configuration_jobs.resolve_configuration_job("portfolio")
 
     platform.jobs = [FakeJob(), FakeJob()]
     with pytest.raises(RuntimeError, match="More than one branch Job"):
-        portfolio_jobs.resolve_configuration_job("signal")
+        configuration_jobs.resolve_configuration_job("portfolio")
+
+
+def test_portfolios_are_the_one_configuration_kind() -> None:
+    assert set(JOB_SPECS) == {"portfolio"}
+    spec = JOB_SPECS["portfolio"]
+    assert (spec.workflow_key, spec.dispatcher_workflow_key) == (
+        "binance-portfolio",
+        "binance-portfolio-dispatcher",
+    )
+    assert (spec.name, spec.dispatcher_name) == (
+        "Binance Portfolio",
+        "Binance Portfolio Dispatcher",
+    )
+    assert (spec.execution_path, spec.dispatcher_execution_path) == (
+        "src/jobs/run_binance_portfolio.py",
+        "src/jobs/dispatch_binance_portfolio.py",
+    )
 
 
 def test_launch_starts_one_run_that_carries_the_configuration_uid(platform, monkeypatch) -> None:
@@ -177,43 +211,54 @@ def test_launch_starts_one_run_that_carries_the_configuration_uid(platform, monk
     platform.jobs = [job]
     platform.runs = [_run("other", B, status="RUNNING")]
     _configuration(monkeypatch)
+    _preflight(monkeypatch)
 
-    submission = portfolio_jobs.launch_signal_job(A)
+    submission = configuration_jobs.launch_portfolio_job(A)
 
     assert job.calls == [["--configuration-uid", A]]
-    assert submission == portfolio_jobs.JobSubmission(A, SIGNAL_JOB_UID, "run-1", "QUEUED")
+    assert submission == ConfigurationJobSubmission(A, PORTFOLIO_JOB_UID, "run-1", "QUEUED")
 
 
 def test_launch_refuses_without_a_ready_job_or_while_a_run_is_active(platform, monkeypatch) -> None:
     _configuration(monkeypatch)
+    _preflight(monkeypatch)
     with pytest.raises(ValueError, match=WORKFLOW_PATH):
-        portfolio_jobs.launch_signal_job(A)
+        configuration_jobs.launch_portfolio_job(A)
 
     platform.jobs = [FakeJob(image_status="building")]
     with pytest.raises(ValueError, match="image is not ready"):
-        portfolio_jobs.launch_signal_job(A)
+        configuration_jobs.launch_portfolio_job(A)
 
     job = FakeJob()
     platform.jobs = [job]
     platform.runs = [_run("newest", A, status="RUNNING"), _run("older", A)]
     with pytest.raises(ValueError, match="pending or running"):
-        portfolio_jobs.launch_signal_job(A)
+        configuration_jobs.launch_portfolio_job(A)
     assert job.calls == []
+
+
+def test_launch_of_a_missing_configuration_is_not_found(platform, monkeypatch) -> None:
+    monkeypatch.setattr(configuration_jobs, "get_portfolio_configuration", lambda value: None)
+
+    with pytest.raises(LookupError, match="Portfolio configuration"):
+        configuration_jobs.launch_portfolio_job(A)
+    assert platform.job_queries == []
 
 
 def test_portfolio_launch_requires_an_allowed_preflight(platform, monkeypatch) -> None:
-    job = FakeJob(
-        uid=PORTFOLIO_JOB_UID, name=PORTFOLIO_JOB_NAME, execution_path=PORTFOLIO_EXECUTION_PATH
-    )
+    job = FakeJob()
     platform.jobs = [job]
-    _configuration(monkeypatch, kind="portfolio")
-    _preflight(monkeypatch, {A: ["bars are missing"]})
-    with pytest.raises(ValueError, match="Portfolio preflight is blocked: bars are missing"):
-        portfolio_jobs.launch_portfolio_job(A)
+    _configuration(monkeypatch)
+    _preflight(monkeypatch, {A: ["Signal x has no published observations."]})
+    with pytest.raises(
+        ValueError,
+        match="Portfolio preflight is blocked: Signal x has no published observations.",
+    ):
+        configuration_jobs.launch_portfolio_job(A)
     assert job.calls == []
 
     _preflight(monkeypatch)
-    assert portfolio_jobs.launch_portfolio_job(A).job_uid == PORTFOLIO_JOB_UID
+    assert configuration_jobs.launch_portfolio_job(A).job_uid == PORTFOLIO_JOB_UID
     assert job.calls == [["--configuration-uid", A]]
 
 
@@ -227,17 +272,19 @@ def test_runs_map_back_to_configurations_through_their_arguments(platform) -> No
         _run("bars", A, job_uid="other-job", job_name="Binance Bars Update"),
     ]
 
-    runs = portfolio_jobs.list_configuration_runs(SimpleNamespace(uid=A), kind="signal")
+    runs = configuration_jobs.list_configuration_runs(SimpleNamespace(uid=A), kind="portfolio")
     assert [run.uid for run in runs] == ["a-new", "a-old"]
     assert runs[0].configuration_uid == A
     assert runs[0].command_args == ["--configuration-uid", A]
     assert runs[1].status == "FAILED"
-    assert runs[1].failure_message == "The failed JobRun did not complete."
-    limited = portfolio_jobs.list_configuration_runs(SimpleNamespace(uid=A), kind="signal", limit=1)
+    assert runs[1].failure_message == "The portfolio update failed."
+    limited = configuration_jobs.list_configuration_runs(
+        SimpleNamespace(uid=A), kind="portfolio", limit=1
+    )
     assert [run.uid for run in limited] == ["a-new"]
 
     platform.scanned = 0
-    state = portfolio_jobs.configuration_job_state("signal", [A, uuid.UUID(B)])
+    state = configuration_jobs.configuration_job_state("portfolio", [A, uuid.UUID(B)])
     assert state.job is platform.jobs[0]
     assert {key: run.uid for key, run in state.latest_runs.items()} == {A: "a-new", B: "b"}
     assert state.latest_runs[B].status == "SUCCEEDED"
@@ -245,97 +292,181 @@ def test_runs_map_back_to_configurations_through_their_arguments(platform) -> No
 
 
 def test_configuration_state_before_the_push_has_no_job_and_no_runs(platform) -> None:
-    state = portfolio_jobs.configuration_job_state("portfolio", [A])
+    state = configuration_jobs.configuration_job_state("portfolio", [A])
     assert state == ConfigurationJobState(job=None, latest_runs={}, dispatcher=None)
-    assert portfolio_jobs.list_configuration_runs(SimpleNamespace(uid=A), kind="portfolio") == []
+    assert (
+        configuration_jobs.list_configuration_runs(SimpleNamespace(uid=A), kind="portfolio") == []
+    )
 
 
 def test_configuration_state_names_the_dispatcher_that_schedules_the_job(platform) -> None:
-    job = FakeJob(
-        uid=PORTFOLIO_JOB_UID, name=PORTFOLIO_JOB_NAME, execution_path=PORTFOLIO_EXECUTION_PATH
-    )
-    dispatcher = _dispatcher("portfolio")
-    platform.jobs = [job, dispatcher, _dispatcher("signal")]
+    job, dispatcher = FakeJob(), _dispatcher()
+    platform.jobs = [job, dispatcher]
 
-    state = portfolio_jobs.configuration_job_state("portfolio", [A])
+    state = configuration_jobs.configuration_job_state("portfolio", [A])
 
     assert (state.job, state.dispatcher) == (job, dispatcher)
-    assert portfolio_jobs.resolve_dispatcher_job("portfolio") is dispatcher
+    assert configuration_jobs.resolve_dispatcher_job("portfolio") is dispatcher
     assert {"name": PORTFOLIO_DISPATCHER_JOB_NAME, "timeout": 60} in platform.job_queries
 
-    platform.jobs = [job, _dispatcher("portfolio", execution_path="src/jobs/other.py")]
+    platform.jobs = [job, _dispatcher(execution_path="src/jobs/other.py")]
     with pytest.raises(RuntimeError, match="does not run"):
-        portfolio_jobs.resolve_dispatcher_job("portfolio")
+        configuration_jobs.resolve_dispatcher_job("portfolio")
 
 
 def test_job_run_lookup_owns_only_runs_of_this_branch_jobs(platform) -> None:
     mine, dispatch, bars, other_branch, missing = (
-        f"{index}{index}{index}{index}0000-0000-0000-0000-000000000000" for index in range(1, 6)
+        f"{index}{index}{index}{index}0000-0000-4000-8000-000000000000" for index in range(1, 6)
     )
-    dispatcher_run = "66660000-0000-0000-0000-000000000000"
-    platform.jobs = [FakeJob(), _dispatcher()]
+    platform.jobs = [FakeJob()]
     platform.runs = [
         _run(mine, A),
-        _run(dispatch),
+        _run(dispatch, status="FAILED"),
         _run(bars, job_uid="bars-job", job_name="Binance Bars Update"),
-        _run(other_branch, A, job_uid="77777777-7777-7777-7777-777777777777"),
-        _run(
-            dispatcher_run,
-            job_uid=SIGNAL_DISPATCHER_UID,
-            job_name=SIGNAL_DISPATCHER_JOB_NAME,
-        ),
+        _run(other_branch, A, job_uid="77777777-7777-4777-8777-777777777777"),
     ]
 
-    run = portfolio_jobs.get_configuration_job_run(mine)
-    assert (run.configuration_uid, run.job_uid) == (A, SIGNAL_JOB_UID)
+    run = configuration_jobs.get_configuration_job_run(mine)
+    assert (run.configuration_uid, run.job_uid) == (A, PORTFOLIO_JOB_UID)
     assert run.command_args == ["--configuration-uid", A]
-    assert portfolio_jobs.get_configuration_job_run(dispatch).configuration_uid is None
-    assert portfolio_jobs.get_configuration_job_run(bars) is None
-    assert portfolio_jobs.get_configuration_job_run(other_branch) is None
-    assert portfolio_jobs.get_configuration_job_run(missing) is None
-    # A dispatcher's scheduled run belongs to no configuration and is not a configuration run.
-    assert portfolio_jobs.get_configuration_job_run(dispatcher_run) is None
+    scheduled_run = configuration_jobs.get_configuration_job_run(dispatch)
+    assert scheduled_run.configuration_uid is None
+    assert scheduled_run.failure_message == "The scheduled portfolio run failed."
+    assert configuration_jobs.get_configuration_job_run(bars) is None
+    assert configuration_jobs.get_configuration_job_run(other_branch) is None
+    assert configuration_jobs.get_configuration_job_run(missing) is None
 
 
-def test_scheduled_run_starts_one_run_per_scheduled_configuration(platform, monkeypatch) -> None:
-    job = FakeJob(failing={C})
+def test_scheduled_run_starts_one_run_for_the_whole_tick(platform, monkeypatch) -> None:
+    job = FakeJob()
     platform.jobs = [job]
-    platform.runs = [_run("b-running", B, status="QUEUED"), _run("a-done", A)]
+    platform.runs = [_run("b-running", B, status="PENDING"), _run("a-done", A)]
     monkeypatch.setattr(
-        portfolio_jobs,
-        "scheduled_signal_configurations",
+        configuration_jobs,
+        "scheduled_portfolio_configurations",
         lambda: [SimpleNamespace(uid=uuid.UUID(value)) for value in (A, B, C)],
     )
+    batches = _preflight(monkeypatch)
+    monkeypatch.setattr(
+        configuration_jobs,
+        "get_portfolio_configuration",
+        lambda value: pytest.fail("the scheduled rows are read once"),
+    )
 
-    summary = portfolio_jobs.dispatch_scheduled_configurations("signal")
+    summary = configuration_jobs.dispatch_scheduled_configurations("portfolio")
 
-    assert job.calls == [["--configuration-uid", A]]
-    assert summary["job_uid"] == SIGNAL_JOB_UID
+    # One preflight for every configuration without an active run, from the rows already read
+    # (issue #46); one JobRun for all of them, which runs them in one run_portfolios call.
+    assert batches == [[A, C]]
+    assert job.calls == [["--configuration-uid", A, "--configuration-uid", C]]
+    assert summary["job_uid"] == PORTFOLIO_JOB_UID
     assert summary["scheduled_configurations"] == 3
-    assert summary["launched"] == [{"configuration_uid": A, "job_run_uid": "run-1"}]
+    assert summary["launched"] == [
+        {"configuration_uid": A, "job_run_uid": "run-1"},
+        {"configuration_uid": C, "job_run_uid": "run-1"},
+    ]
     assert summary["skipped"] == [{"configuration_uid": B, "reason": "pending or running JobRun"}]
-    assert [item["configuration_uid"] for item in summary["failed"]] == [C]
+    assert summary["failed"] == []
+
+
+def test_a_tick_whose_run_does_not_start_fails_each_of_its_configurations(
+    platform, monkeypatch
+) -> None:
+    job = FakeJob(failing={C})
+    platform.jobs = [job]
+    monkeypatch.setattr(
+        configuration_jobs,
+        "scheduled_portfolio_configurations",
+        lambda: [SimpleNamespace(uid=uuid.UUID(value)) for value in (A, C)],
+    )
+    _preflight(monkeypatch)
+
+    summary = configuration_jobs.dispatch_scheduled_configurations("portfolio")
+
+    assert job.calls == [] and summary["launched"] == []
+    assert [item["configuration_uid"] for item in summary["failed"]] == [A, C]
+
+
+def test_a_ticks_run_is_every_one_of_its_configurations_run(platform) -> None:
+    platform.jobs = [FakeJob()]
+    tick = ["--configuration-uid", A, "--configuration-uid", B]
+    platform.runs = [
+        _run("tick", command_args=tick, status="RUNNING"),
+        _run("a-old", A),
+    ]
+
+    state = configuration_jobs.configuration_job_state("portfolio", [A, B])
+    assert {key: run.uid for key, run in state.latest_runs.items()} == {A: "tick", B: "tick"}
+    # Read for one configuration, the run names it.
+    assert state.latest_runs[B].configuration_uid == B
+    assert state.latest_runs[B].configuration_uids == (A, B)
+    assert [
+        run.uid
+        for run in configuration_jobs.list_configuration_runs(
+            SimpleNamespace(uid=A), kind="portfolio"
+        )
+    ] == ["tick", "a-old"]
+    # An active tick holds back a new run of each of its configurations.
+    assert configuration_jobs._active_configuration_uids(platform.jobs[0]) == {A, B}
+    with pytest.raises(ValueError, match="pending or running"):
+        configuration_jobs.launch_configuration_job(SimpleNamespace(uid=B), kind="portfolio")
+
+    tick_uid = "99999999-9999-4999-8999-999999999999"
+    platform.runs = [_run(tick_uid, command_args=tick, status="FAILED")]
+    run = configuration_jobs.get_configuration_job_run(tick_uid)
+    assert (run.configuration_uid, run.configuration_uids) == (None, (A, B))
+    assert run.failure_message == "The scheduled portfolio run failed for at least one portfolio."
 
 
 def test_scheduled_portfolio_run_skips_a_blocked_preflight(platform, monkeypatch) -> None:
-    job = FakeJob(
-        uid=PORTFOLIO_JOB_UID, name=PORTFOLIO_JOB_NAME, execution_path=PORTFOLIO_EXECUTION_PATH
-    )
+    job = FakeJob()
     platform.jobs = [job]
     monkeypatch.setattr(
-        portfolio_jobs,
+        configuration_jobs,
         "scheduled_portfolio_configurations",
         lambda: [SimpleNamespace(uid=uuid.UUID(value)) for value in (A, B)],
     )
-    _preflight(monkeypatch, {B: ["signal is stale"]})
+    _preflight(monkeypatch, {B: ["Bars configuration x is disabled."]})
 
-    summary = portfolio_jobs.dispatch_scheduled_configurations("portfolio")
+    summary = configuration_jobs.dispatch_scheduled_configurations("portfolio")
 
     assert job.calls == [["--configuration-uid", A]]
     assert summary["skipped"] == [
-        {"configuration_uid": B, "reason": "Portfolio preflight is blocked: signal is stale"}
+        {
+            "configuration_uid": B,
+            "reason": "Portfolio preflight is blocked: Bars configuration x is disabled.",
+        }
     ]
     assert summary["failed"] == []
+
+
+def test_a_failed_preflight_read_fails_each_configuration_unraised(platform, monkeypatch) -> None:
+    job = FakeJob()
+    platform.jobs = [job]
+    monkeypatch.setattr(
+        configuration_jobs,
+        "scheduled_portfolio_configurations",
+        lambda: [SimpleNamespace(uid=uuid.UUID(value)) for value in (A, B)],
+    )
+
+    def unavailable(configurations, *, held=None):
+        raise ConnectionError("MetaTables is unavailable")
+
+    monkeypatch.setattr(
+        "binance_connectors.portfolios.execution.preflight_portfolio_configurations", unavailable
+    )
+
+    summary = configuration_jobs.dispatch_scheduled_configurations("portfolio")
+
+    assert job.calls == []
+    assert [item["configuration_uid"] for item in summary["failed"]] == [A, B]
+
+
+def test_scheduled_run_needs_the_declared_job(platform, monkeypatch) -> None:
+    monkeypatch.setattr(configuration_jobs, "scheduled_portfolio_configurations", lambda: [])
+
+    with pytest.raises(ValueError, match=WORKFLOW_PATH):
+        configuration_jobs.dispatch_scheduled_configurations("portfolio")
 
 
 @pytest.mark.parametrize(
@@ -348,15 +479,16 @@ def test_scheduled_portfolio_run_skips_a_blocked_preflight(platform, monkeypatch
         ["--universe-uid", A],
     ],
 )
-def test_job_entry_points_run_exactly_one_configuration(argv) -> None:
+def test_job_entry_points_run_the_configurations_they_name(argv) -> None:
     # The scheduled run belongs to the dispatcher: a Job cannot declare `runner` on itself.
-    for kind in ("signal", "portfolio"):
-        with pytest.raises(SystemExit):
-            portfolio_jobs.build_job_argument_parser(kind).parse_args(argv)
-        parsed = portfolio_jobs.build_job_argument_parser(kind).parse_args(
-            ["--configuration-uid", A.upper()]
-        )
-        assert parsed.configuration_uid == A
+    with pytest.raises(SystemExit):
+        configuration_jobs.build_job_argument_parser("portfolio").parse_args(argv)
+    parser = configuration_jobs.build_job_argument_parser("portfolio")
+    assert parser.parse_args(["--configuration-uid", A.upper()]).configuration_uids == [A]
+    # The dispatcher's tick names several.
+    assert parser.parse_args(
+        ["--configuration-uid", A, "--configuration-uid", B]
+    ).configuration_uids == [A, B]
 
 
 @pytest.mark.parametrize(
@@ -364,228 +496,248 @@ def test_job_entry_points_run_exactly_one_configuration(argv) -> None:
     [[], ["--configuration-uid", A], ["--scheduled", "--configuration-uid", A]],
 )
 def test_dispatcher_entry_points_take_only_the_scheduled_argument(argv) -> None:
-    for kind in ("signal", "portfolio"):
-        with pytest.raises(SystemExit):
-            portfolio_jobs.build_dispatcher_argument_parser(kind).parse_args(argv)
-        assert (
-            portfolio_jobs.build_dispatcher_argument_parser(kind)
-            .parse_args(["--scheduled"])
-            .scheduled
-        )
+    with pytest.raises(SystemExit):
+        configuration_jobs.build_dispatcher_argument_parser("portfolio").parse_args(argv)
+    assert (
+        configuration_jobs.build_dispatcher_argument_parser("portfolio")
+        .parse_args(["--scheduled"])
+        .scheduled
+    )
 
 
 def test_dispatcher_job_starts_the_scheduled_runs_of_its_kind(monkeypatch) -> None:
     dispatched = []
     monkeypatch.setattr(
-        portfolio_jobs,
+        configuration_jobs,
         "dispatch_scheduled_configurations",
         lambda kind: dispatched.append(kind) or {"kind": kind, "failed": []},
     )
 
-    assert portfolio_jobs.run_dispatcher_job("portfolio", ["--scheduled"])["kind"] == "portfolio"
+    assert configuration_jobs.run_dispatcher_job("portfolio", ["--scheduled"])["kind"] == (
+        "portfolio"
+    )
     assert dispatched == ["portfolio"]
     with pytest.raises(SystemExit):
-        portfolio_jobs.run_configuration_job("signal", ["--scheduled"])
+        configuration_jobs.run_configuration_job("portfolio", ["--scheduled"])
     assert dispatched == ["portfolio"]
 
 
-def test_signal_entry_point_executes_the_selected_configuration(monkeypatch, capsys) -> None:
-    from src.jobs.run_binance_market_cap_signal import main
+def _launcher(name: str):
+    return runpy.run_path(str(JOBS / name))["main"]
 
+
+def test_portfolio_entry_point_executes_the_selected_configuration(monkeypatch, capsys) -> None:
+    main = _launcher("run_binance_portfolio.py")
     executed = []
-    monkeypatch.setenv("JOB_RUN_UID", "run-uid")
+    monkeypatch.delenv("JOB_RUN_UID", raising=False)
     monkeypatch.setattr(
-        "src.portfolios.signal_execution.execute_signal_configuration",
-        lambda uid: executed.append(uid) or SimpleNamespace(summary=lambda: {"rows": 3}),
+        "binance_connectors.migrations.schema_gate.skip_if_schema_behind", lambda label: False
+    )
+    monkeypatch.setattr(
+        "binance_connectors.portfolios.execution.execute_portfolio_configuration",
+        lambda uid: executed.append(uid) or SimpleNamespace(summary=lambda: {"asset_count": 2}),
     )
 
-    assert main(["--configuration-uid", A.upper()]) == 0
+    assert main(["--configuration-uid", A]) == 0
     assert executed == [A]
-    assert json.loads(capsys.readouterr().out) == {
-        "configuration_uid": A,
-        "job_run_uid": "run-uid",
-        "rows": 3,
-    }
+    timing_line, summary_line = capsys.readouterr().out.splitlines()
+    # A plain line the platform's log keeps, then the summary.
+    assert timing_line.startswith("start timings: imports_seconds ")
+    assert "schema_gate_seconds " in timing_line and "run_seconds " in timing_line
+    printed = json.loads(summary_line)
+    timings = printed.pop("start_timings")
+    assert printed == {"asset_count": 2, "configuration_uid": A, "job_run_uid": None}
+    # The run reports where its time went, so a change of the Job's compute can be measured.
+    assert set(timings) == {"imports_seconds", "schema_gate_seconds", "run_seconds"}
+    assert all(value >= 0 for value in timings.values())
+
+
+def test_a_ticks_run_executes_its_configurations_together(monkeypatch, capsys) -> None:
+    main = _launcher("run_binance_portfolio.py")
+    executed = []
+    monkeypatch.setenv("JOB_RUN_UID", "tick")
+    monkeypatch.setattr(
+        "binance_connectors.migrations.schema_gate.skip_if_schema_behind", lambda label: False
+    )
+    monkeypatch.setattr(
+        "binance_connectors.portfolios.execution.execute_portfolio_configuration",
+        lambda uid: pytest.fail("a tick runs its portfolios together"),
+    )
+    monkeypatch.setattr(
+        "binance_connectors.portfolios.execution.execute_portfolio_configurations",
+        lambda uids: (
+            executed.append(uids)
+            or SimpleNamespace(
+                summary=lambda: {"configuration_uids": uids, "ran": [], "failed": [{"x": B}]}
+            )
+        ),
+    )
+
+    # A portfolio that did not run fails the run, so the platform reports it.
+    assert main(["--configuration-uid", A, "--configuration-uid", B]) == 1
+    assert executed == [[A, B]]
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["job_run_uid"] == "tick"
+
+
+def test_dispatcher_entry_point_fails_when_a_start_fails(monkeypatch, capsys) -> None:
+    main = _launcher("dispatch_binance_portfolio.py")
+    monkeypatch.setattr(
+        "binance_connectors.migrations.schema_gate.skip_if_schema_behind", lambda label: False
+    )
+    monkeypatch.setattr(
+        configuration_jobs,
+        "dispatch_scheduled_configurations",
+        lambda value: {"kind": value, "launched": [], "skipped": [], "failed": [{"x": 1}]},
+    )
+
+    assert main(["--scheduled"]) == 1
+    assert json.loads(capsys.readouterr().out.splitlines()[-1])["kind"] == "portfolio"
 
 
 @pytest.mark.parametrize(
-    ("launcher", "kind"),
+    ("launcher", "argv"),
     [
-        ("dispatch_binance_market_cap_signal", "signal"),
-        ("dispatch_binance_market_cap_portfolio", "portfolio"),
+        ("run_binance_portfolio.py", ["--configuration-uid", A]),
+        ("dispatch_binance_portfolio.py", ["--scheduled"]),
     ],
 )
-def test_dispatcher_entry_point_fails_only_when_a_start_fails(
-    monkeypatch, capsys, launcher, kind
-) -> None:
-    import importlib
-
-    main = importlib.import_module(f"src.jobs.{launcher}").main
-    failed: list[dict[str, int]] = []
+def test_entry_points_check_the_schema_before_any_work(monkeypatch, launcher, argv) -> None:
+    main = _launcher(launcher)
+    calls = []
     monkeypatch.setattr(
-        portfolio_jobs,
-        "dispatch_scheduled_configurations",
-        lambda kind: {"kind": kind, "launched": [], "skipped": [], "failed": list(failed)},
+        "binance_connectors.migrations.schema_gate.skip_if_schema_behind",
+        lambda label: calls.append(label) or True,
     )
+    for work in ("run_configuration_job", "run_dispatcher_job"):
+        monkeypatch.setattr(
+            configuration_jobs,
+            work,
+            lambda *args: pytest.fail("ran work while the schema was behind"),
+        )
 
-    assert main(["--scheduled"]) == 0
-    assert json.loads(capsys.readouterr().out)["kind"] == kind
-
-    failed.append({"x": 1})
-    assert main(["--scheduled"]) == 1
-    assert json.loads(capsys.readouterr().out)["kind"] == kind
-
-    with pytest.raises(SystemExit):
-        main(["--configuration-uid", A])
-
-
-def test_pause_and_resume_toggle_the_scheduled_flag(monkeypatch) -> None:
-    configuration = _configuration(monkeypatch)
-    updates = []
-    monkeypatch.setattr(
-        portfolio_jobs,
-        "update_signal_configuration",
-        lambda uid, **values: updates.append((uid, values)) or configuration,
-    )
-
-    portfolio_jobs.pause_signal_job(A)
-    portfolio_jobs.resume_signal_job(A)
-
-    assert updates == [
-        (configuration.uid, {"scheduled": False}),
-        (configuration.uid, {"scheduled": True}),
-    ]
+    assert main(argv) == 0
+    assert calls and calls[0].startswith("Binance portfolio")
 
 
-def test_signal_responses_report_the_declared_job_and_lifecycle(monkeypatch) -> None:
-    from api.app.services import portfolio_resources
+def test_portfolio_responses_report_the_declared_job(monkeypatch) -> None:
+    from binance_connectors.api.app.services import portfolio_configurations as service
+    from binance_connectors.portfolios import BinancePortfolioConfiguration
 
-    class Row(SimpleNamespace):
-        def model_dump(self, mode="json"):
-            return {"uid": str(self.uid), "name": self.name, "scheduled": self.scheduled}
-
-    # The Job has no schedule of its own; its dispatcher's schedule is the one reported.
-    job = FakeJob()
-    dispatcher = _dispatcher(
-        task_schedule={
-            "schedule": {"type": "crontab", "expression": "30 0 * * *", "timezone": "UTC"}
+    row = BinancePortfolioConfiguration.model_validate(
+        {
+            "uid": A,
+            "name": "Daily analytical portfolio",
+            "description": None,
+            "owner_gateway_uid": "owner-uid",
+            "owner_user_uid": "owner-uid",
+            "account_uid": B,
+            "signal_definition_uid": C,
+            "rebalance_configuration_uid": C,
+            "portfolio_uid": None,
+            "scheduled": False,
+            "upsample_frequency_id": "1d",
+            "intraday_bar_interpolation_rule": "ffill",
+            "valuation_column": "close",
+            "valuation_maximum_staleness_seconds": 86_400,
+            "fail_on_missing_prices": True,
+            "commission_fee": 0.00018,
+            "created_at": NOW,
+            "updated_at": NOW,
         }
     )
-    run = portfolio_jobs._shape_run(_run("a-run", A, status="RUNNING"))
-    rows = [Row(uid=A, name="a", scheduled=True), Row(uid=B, name="b", scheduled=False)]
-    states = {
-        "signal": ConfigurationJobState(job=job, latest_runs={A: run}, dispatcher=dispatcher)
-    }
-    monkeypatch.setattr(
-        portfolio_resources,
-        "configuration_job_state",
-        lambda kind, uids: states.get(kind, ConfigurationJobState(job=None, latest_runs={})),
-    )
-    monkeypatch.setattr(
-        portfolio_resources,
-        "build_universe_market_cap_signal",
-        lambda row: SimpleNamespace(signal_uid=f"signal-{row.name}"),
-    )
-
-    first, second = portfolio_resources._signal_responses(rows)
-
-    assert (first["job_uid"], second["job_uid"]) == (SIGNAL_JOB_UID, SIGNAL_JOB_UID)
-    assert first["job"]["uid"] == SIGNAL_JOB_UID
-    assert first["job"]["schedule_expression"] == "30 0 * * *"
-    assert first["job"]["schedule_timezone"] == "UTC"
-    assert (first["lifecycle_state"], second["lifecycle_state"]) == ("ready", "paused")
-    assert (first["latest_run_status"], second["latest_run_status"]) == ("RUNNING", None)
-
-    # Without a dispatcher nothing schedules the Job, so a scheduled configuration is paused.
-    states["signal"] = ConfigurationJobState(job=job, latest_runs={})
-    (unscheduled,) = portfolio_resources._signal_responses(rows[:1])
-    assert unscheduled["job_uid"] == SIGNAL_JOB_UID
-    assert unscheduled["job"]["schedule_expression"] is None
-    assert unscheduled["lifecycle_state"] == "paused"
-
-    states.clear()
-    (provisioning,) = portfolio_resources._signal_responses(rows[:1])
-    assert (provisioning["job_uid"], provisioning["job"]) == (None, None)
-    assert provisioning["lifecycle_state"] == "provisioning"
-
-
-def test_portfolio_responses_report_the_job_with_its_dispatchers_schedule(monkeypatch) -> None:
-    from api.app.services import portfolio_resources
-
-    class Row(SimpleNamespace):
-        def model_dump(self, mode="json"):
-            return {"uid": str(self.uid), "scheduled": True}
-
-    job = FakeJob(
-        uid=PORTFOLIO_JOB_UID, name=PORTFOLIO_JOB_NAME, execution_path=PORTFOLIO_EXECUTION_PATH
-    )
+    job = FakeJob()
     dispatcher = _dispatcher(
-        "portfolio", task_schedule={"schedule": {"type": "crontab", "expression": "0 2 * * *"}}
-    )
-    row = Row(
-        uid=A,
-        signal_configuration_uid=B,
-        rebalance_configuration_uid=C,
-        exposure_type="spot_currency",
+        task_schedule={"schedule": {"type": "crontab", "expression": "0 2 * * *"}}
     )
     monkeypatch.setattr(
-        portfolio_resources,
+        service,
         "configuration_job_state",
         lambda kind, uids: ConfigurationJobState(job=job, latest_runs={}, dispatcher=dispatcher),
     )
     monkeypatch.setattr(
-        portfolio_resources,
-        "signal_configurations_by_uids",
-        lambda uids: {B: SimpleNamespace(uid=B, derived_universe_uid=None)},
-    )
-    monkeypatch.setattr(
-        portfolio_resources,
+        service,
         "rebalance_configurations_by_uids",
-        lambda uids: {C: SimpleNamespace(strategy="calendar")},
+        lambda uids: {C: SimpleNamespace(strategy="calendar_event_signal")},
+    )
+    # Resolve the portfolio-owned bars and account-owned definition.
+    monkeypatch.setattr(
+        "binance_connectors.portfolios.signal_definitions.signal_definitions_by_uids",
+        lambda uids: {str(C): SimpleNamespace(key="test", signal_key="test")},
     )
     monkeypatch.setattr(
-        portfolio_resources,
-        "build_universe_market_cap_signal",
-        lambda row: SimpleNamespace(signal_uid="signal-b"),
+        "binance_connectors.market_data.configurations.portfolio_bar_configurations",
+        lambda uids: {str(A): SimpleNamespace(uid=B)},
     )
 
-    (response,) = portfolio_resources._portfolio_responses([row])
+    (response,) = service._responses([row])
 
-    assert response["job_uid"] == PORTFOLIO_JOB_UID
-    assert response["job"]["uid"] == PORTFOLIO_JOB_UID
-    assert response["job"]["schedule_expression"] == "0 2 * * *"
+    assert response.scheduled is False
+    assert response.job_uid == PORTFOLIO_JOB_UID
+    assert response.job.schedule_expression == "0 2 * * *"
+    assert response.latest_run_status is None
 
 
-def test_signal_create_stores_only_the_configuration(monkeypatch) -> None:
-    from api.app.portfolio_schemas import SignalJobCreateRequest
-    from api.app.services import portfolio_resources
+PROVIDED_WEIGHTS_BODY = {
+    "name": "x",
+    "bars_configuration_uid": B,
+    "rebalance_configuration_uid": C,
+    "observations": [{"observed_at": "2026-11-16T14:00:00+00:00", "weights": {"BINANCE::x": 1}}],
+}
 
-    created = []
-    monkeypatch.setattr(
-        portfolio_resources,
-        "create_signal_configuration",
-        lambda **values: created.append(values) or "row",
-    )
-    monkeypatch.setattr(portfolio_resources, "_signal_responses", lambda rows: rows)
 
-    request = SignalJobCreateRequest(name="Top 10", derived_universe_uid=A, scheduled=False)
-    assert portfolio_resources.create_signal(request) == "row"
-    assert created == [
-        {
-            "name": "Top 10",
-            "description": None,
-            "derived_universe_uid": A,
-            "weighting_method": "market_cap",
-            "maximum_forward_fill_seconds": 172_800,
-            "scheduled": False,
-        }
-    ]
+@pytest.mark.parametrize(
+    ("body", "field"),
+    [
+        ({**PROVIDED_WEIGHTS_BODY, "schedule_type": "interval"}, "schedule_type"),
+        ({**PROVIDED_WEIGHTS_BODY, "spot": False}, "spot"),
+        ({**PROVIDED_WEIGHTS_BODY, "job": {"schedule_type": "interval"}}, "job"),
+    ],
+)
+def test_create_requests_reject_job_settings_naming_the_workflow_file(
+    body, field, api_client
+) -> None:
+    # The only create is a provided-weights portfolio's (ADR 0024, ADR 0027).
+    response = api_client.post("/v1/portfolio-configurations/provided-weights", json=body)
+
+    assert response.status_code == 422
+    (error,) = response.json()["detail"]
+    assert field in error["msg"]
+    assert WORKFLOW_PATH in error["msg"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"cpu_request": "1"}, {"enabled": False}, {"job": {"schedule_type": "interval"}}],
+)
+def test_update_requests_reject_job_settings_naming_the_workflow_file(body, api_client) -> None:
+    response = api_client.patch(f"/v1/portfolio-configurations/{A}", json=body)
+
+    assert response.status_code == 422
+    assert WORKFLOW_PATH in response.json()["detail"][0]["msg"]
+
+
+def test_portfolio_patch_sets_only_the_scheduled_flag(api_client, local_caller) -> None:
+    services = "binance_connectors.api.app.services.portfolio_configurations"
+    owned = SimpleNamespace(owner_gateway_uid=local_caller.uid, owner_user_uid=local_caller.uid)
+    with (
+        # Only the portfolio's owner pauses it (ADR 0024, decision 6).
+        patch(f"{services}.get_portfolio_configuration", return_value=owned),
+        patch(
+            f"{services}.update_portfolio_configuration",
+            side_effect=LookupError("stop"),
+        ) as update,
+    ):
+        response = api_client.patch(f"/v1/portfolio-configurations/{A}", json={"scheduled": False})
+
+    assert response.status_code == 404
+    update.assert_called_once_with(A, scheduled=False)
 
 
 def test_job_run_status_returns_the_run_arguments(monkeypatch) -> None:
-    from api.app.services import operations
+    from binance_connectors.api.app.services import operations
 
-    shaped = portfolio_jobs._shape_run(_run("run-uid", A, status="ERROR"))
+    shaped = configuration_jobs._shape_run(_run("run-uid", A, status="ERROR"), "portfolio")
+    monkeypatch.setattr(operations, "get_binance_bars_update_job_run", lambda uid: None)
     monkeypatch.setattr(operations, "get_configuration_job_run", lambda uid: shaped)
 
     response = operations.get_job_run("run-uid")
@@ -593,42 +745,125 @@ def test_job_run_status_returns_the_run_arguments(monkeypatch) -> None:
     assert response.configuration_uid == A
     assert response.command_args == ["--configuration-uid", A]
     assert response.error.code == "job_run_failed"
+    assert response.error.message == "The portfolio update failed."
 
 
 def test_configurations_store_the_scheduled_flag_but_no_job_link() -> None:
-    from src.portfolios.configurations import (
-        BinanceMarketCapPortfolioConfiguration,
-        BinanceMarketCapPortfolioConfigurationTable,
-        BinanceMarketCapSignalConfiguration,
-        BinanceMarketCapSignalConfigurationTable,
+    from binance_connectors.portfolios.configurations import (
+        BinancePortfolioConfiguration,
+        BinancePortfolioConfigurationTable,
     )
 
-    for table in (
-        BinanceMarketCapSignalConfigurationTable,
-        BinanceMarketCapPortfolioConfigurationTable,
-    ):
-        column = table.__table__.columns["scheduled"]
-        assert column.nullable is False
-        assert column.default.arg is True
-    for row_type in (BinanceMarketCapSignalConfiguration, BinanceMarketCapPortfolioConfiguration):
-        assert "scheduled" in row_type.model_fields
-        assert "job_uid" not in row_type.model_fields
-
-    revision = PROJECT_ROOT.joinpath(
-        "src/migrations/versions/binance_connectors/0017_adr_0018_scheduled_configurations.py"
-    ).read_text()
-    assert 'down_revision: Union[str, Sequence[str], None] = "0016"' in revision
-    assert '"binance_connectors__market_cap_signal_configuration"' in revision
-    assert '"binance_connectors__market_cap_portfolio_configuration"' in revision
-    assert "server_default=sa.true()" in revision
+    columns = BinancePortfolioConfigurationTable.__table__.columns
+    scheduled = columns["scheduled"]
+    assert scheduled.nullable is False
+    assert scheduled.default.arg is True
+    assert str(scheduled.server_default.arg) == "true"
+    # The retired per-configuration Job link did not move to the one table (ADR 0027).
+    assert "job_uid" not in columns
+    assert "job_uid" not in BinancePortfolioConfiguration.model_fields
+    assert "scheduled" in BinancePortfolioConfiguration.model_fields
 
 
-def test_no_code_creates_or_schedules_jobs_through_the_api() -> None:
+def _job_calls(path: Path) -> list[str]:
+    """Calls that create a Job or write its settings: `<...Job>.create(...)`, `<...job>.patch(...)`."""
+    found = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
+            continue
+        receiver = node.func.value
+        name = (
+            receiver.id
+            if isinstance(receiver, ast.Name)
+            else receiver.attr
+            if isinstance(receiver, ast.Attribute)
+            else ""
+        )
+        creates = node.func.attr == "create" and name.endswith("Job")
+        patches = node.func.attr in {"patch", "patch_by_uid"} and name.lower().endswith("job")
+        if creates or patches:
+            found.append(f"{path.relative_to(PROJECT_ROOT)}:{node.lineno}")
+    return found
+
+
+def test_no_code_creates_jobs_or_writes_their_schedules() -> None:
     sources = [
-        path.read_text()
-        for root in ("src", "api")
-        for path in PROJECT_ROOT.joinpath(root).rglob("*.py")
+        path for root in ("src", "api") for path in PROJECT_ROOT.joinpath(root).rglob("*.py")
     ]
-    for source in sources:
-        assert "Job.create(" not in source
-        assert "create_schedule" not in source
+    assert sources
+    assert [call for path in sources for call in _job_calls(path)] == []
+    for path in sources:
+        assert "create_schedule" not in path.read_text(encoding="utf-8"), path
+
+
+def test_workflow_declares_one_job_and_one_dispatcher_per_kind_outside_the_steps() -> None:
+    workflow = yaml.safe_load((PROJECT_ROOT / WORKFLOW_PATH).read_text(encoding="utf-8"))
+    resources = {resource["key"]: resource for resource in workflow["resources"]}
+    referenced = {
+        value
+        for step in workflow["execution"]["steps"].values()
+        for key, value in step.items()
+        if key in {"prepare_image", "run_job", "deploy"}
+    }
+    # Every Job reads MetaTables and reaches Markets through the Markets API (ms-markets ADR 0047).
+    metatables = [
+        {"repository": "MetaTables", "policy": "reader"},
+        {"repository": "ms-markets-backend", "policy": "reader"},
+    ]
+    api_entries = resources["binance"]["access"]["resources"]
+
+    for kind, expression in (("portfolio", "0 2 * * *"),):
+        spec = JOB_SPECS[kind]
+        resource = resources[spec.workflow_key]
+        dispatcher = resources[spec.dispatcher_workflow_key]
+        for key, declared, name, path in (
+            (spec.workflow_key, resource, spec.name, spec.execution_path),
+            (
+                spec.dispatcher_workflow_key,
+                dispatcher,
+                spec.dispatcher_name,
+                spec.dispatcher_execution_path,
+            ),
+        ):
+            assert declared["kind"] == "job"
+            assert key not in referenced
+            assert declared["spec"]["name"] == name
+            assert declared["spec"]["execution_path"] == path
+            assert (PROJECT_ROOT / path).is_file()
+            assert declared["spec"]["automatic_redeployment"] == {
+                "enabled": True,
+                "tag_regex": None,
+            }
+            assert (
+                declared["spec"]["cpu_request"],
+                declared["spec"]["memory_request"],
+                declared["spec"]["max_runtime_seconds"],
+                declared["spec"]["spot"],
+                # 1 CPU and 1 GiB since 2026-11-26 (jobs.md, "Job Resources").
+            ) == ("1", "1", 3600, False)
+        # The Job runs only when started; a push changes only the fields a declaration states,
+        # so the explicit null and empty list remove the schedule earlier pushes set.
+        assert resource["spec"]["task_schedule"] is None
+        assert resource["spec"]["scheduled_command_args"] == []
+        # Both price providers are public.
+        assert resource["access"] == {"branches": metatables}
+        # The dispatcher holds the schedule and may only run (and see) the kind's Job.
+        assert dispatcher["spec"]["task_schedule"] == {
+            "schedule": {"type": "crontab", "expression": expression, "timezone": "UTC"}
+        }
+        assert dispatcher["spec"]["scheduled_command_args"] == ["--scheduled"]
+        assert dispatcher["access"] == {
+            "branches": metatables,
+            "resources": [{"key": spec.workflow_key, "policy": "runner"}],
+        }
+        # The API starts and lists the kind's runs and reports the dispatcher's schedule.
+        assert {"key": spec.workflow_key, "policy": "runner"} in api_entries
+        assert {"key": spec.dispatcher_workflow_key, "policy": "viewer"} in api_entries
+    # No other configuration Job is declared any more (ADR 0027).
+    assert {key for key in resources if key not in {"binance", "binance-connectors-agent"}} == {
+        "binance-connectors-migrate",
+        "binance-portfolio",
+        "binance-portfolio-dispatcher",
+        "binance-bars-update",
+        "binance-bars-update-dispatcher",
+    }

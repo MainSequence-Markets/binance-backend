@@ -1,0 +1,80 @@
+{
+  "name": "Binance Agent",
+  "description": "Operates this repository's supported Binance asset, account, holdings, market-data, rebalance, and analytical portfolio workflows through verified project tools.",
+  "version": "0.1.38",
+  "capabilities": {
+    "extensions": [
+      {
+        "uri": "https://mainsequence.ai/a2a/extensions/response-kind/v1",
+        "description": "Select whether message:send returns a completed message or an asynchronous task.",
+        "required": false,
+        "params": {
+          "supportedResponseKinds": [
+            "message"
+          ],
+          "defaultResponseKind": "message"
+        }
+      }
+    ]
+  },
+  "skills": [
+    {
+      "id": "asset-registration",
+      "name": "Binance Asset Registration",
+      "description": "Inspect canonical Binance-backed Assets and plan or execute exact-symbol registration for a registered account.",
+      "tags": [
+        "binance",
+        "assets",
+        "registration"
+      ],
+      "examples": [
+        "Plan registration for BTCUSDT and ETHUSDT through my registered Binance account."
+      ],
+      "path": ".tau/skills/binance-asset-registration/SKILL.md"
+    },
+    {
+      "id": "account-workflow",
+      "name": "Binance Accounts And Holdings",
+      "description": "Register Binance Accounts from keys the person enters on the Binance site, replace their keys, and inspect or capture their ms-markets holdings snapshots.",
+      "tags": [
+        "binance",
+        "accounts",
+        "holdings",
+        "credentials"
+      ],
+      "examples": [
+        "Register my live Binance account; I have the API key and secret key.",
+        "Start a paper account key request and show the initial holdings once I complete it."
+      ],
+      "path": ".tau/skills/binance-account-workflow/SKILL.md"
+    },
+    {
+      "id": "instrument-bars",
+      "name": "Binance Instrument Bars",
+      "description": "Manage stored Binance bar configurations, resolve their configured Asset scope and migrated dataset, run updates, and query observations.",
+      "tags": [
+        "binance",
+        "market-data",
+        "bars"
+      ],
+      "examples": [
+        "Resolve this daily bars configuration that follows my portfolios and run its update Job."
+      ],
+      "path": ".tau/skills/binance-instrument-bars/SKILL.md"
+    },
+    {
+      "id": "portfolios",
+      "name": "Analytical Portfolios",
+      "description": "Read, run, pause, resume, and delete analytical portfolios built from the weights an application provides, manage calendar-event rebalance rules, and read their history and statistics.",
+      "tags": [
+        "portfolios",
+        "rebalancing",
+        "binance"
+      ],
+      "examples": [
+        "Run this analytical portfolio and show its performance and statistics."
+      ],
+      "path": ".tau/skills/binance-portfolios/SKILL.md"
+    }
+  ]
+}

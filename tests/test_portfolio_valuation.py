@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from types import SimpleNamespace
 
-from src.portfolios.valuation import PortfolioValuationResolver
+from binance_connectors.portfolios.valuation import PortfolioValuationResolver
 
 
 def _resolver() -> PortfolioValuationResolver:

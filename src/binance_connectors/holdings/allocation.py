@@ -1,0 +1,426 @@
+"""Size an account's target and allocate one holdings snapshot to its funds (ADR 0023).
+
+ms-markets states the account target as exposure and reads no price (ms-markets ADR 0054). After
+a holdings snapshot is published at time ``T``, the connector reads the account's target, sizes
+every exposure into units with this sync's prices, and asks Markets to assign the snapshot to
+the account's funds. Markets records each owner's target, what it was assigned and the delta.
+The connector writes no target and stores no line.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import re
+import uuid
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from binance_connectors.holdings.sizing import (
+    AssetTerms,
+    Exposure,
+    FundAllocationError,
+    PortfolioRebalancePending,
+    size_targets,
+)
+
+logger = logging.getLogger(__name__)
+
+PriceReader = Callable[[Sequence[str]], Mapping[str, float]]
+
+# The Markets refusals of the target read, the plan and the allocation, in the connector's own
+# words. Markets' detail can name stored rows, so it is kept only as the cause.
+MARKETS_REFUSALS: dict[str, str] = {
+    "not_found": (
+        "Markets has no target or no holdings snapshot at the sync's time for this account."
+    ),
+    "target_after_snapshot": (
+        "The account target was written after this holdings snapshot; sync again."
+    ),
+    "invalid_sized_targets": "Markets refused the sized targets of this sync.",
+    "plan_changed": "The target or the holdings changed while the sync ran; sync again.",
+    "allocation_exists": "This holdings snapshot already has a different allocation.",
+    "policy_version_mismatch": "The allocation policy changed while the sync ran; sync again.",
+    "portfolio_retired": "The account target names a retired portfolio.",
+}
+RETRYABLE_REFUSALS = frozenset({"target_after_snapshot", "plan_changed", "policy_version_mismatch"})
+_REFUSAL_CODE = re.compile(r"""['"]code['"]\s*:\s*['"]([a-z_]+)['"]""")
+
+
+@dataclass(frozen=True, slots=True)
+class SizedAccountTarget:
+    """The account's target in force and its exposures in units, for one snapshot time."""
+
+    position_set_uid: str
+    valuation_time: dt.datetime
+    sized_targets: list[dict[str, Any]]
+
+
+@dataclass(frozen=True, slots=True)
+class FundAllocationResult:
+    """What a sync's allocation left in Markets, as Markets answered it."""
+
+    position_set_uid: str | None = None
+    allocation_applied: bool = False
+    lines: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _get(row: Any, name: str) -> Any:
+    return row.get(name) if isinstance(row, Mapping) else getattr(row, name, None)
+
+
+def _number(value: Any) -> float | None:
+    if value in (None, ""):
+        return None
+    return float(value)
+
+
+def markets_refusal(exc: Exception) -> Exception:
+    """The public error of a Markets refusal, or ``exc`` itself when it is not one."""
+    if isinstance(exc, FundAllocationError):
+        return exc
+    match = _REFUSAL_CODE.search(str(exc))
+    code = match.group(1) if match else None
+    if code not in MARKETS_REFUSALS:
+        if not isinstance(exc, LookupError):
+            return exc
+        code = "not_found"
+    error = FundAllocationError(code, MARKETS_REFUSALS[code])
+    error.__cause__ = exc
+    return error
+
+
+def account_exposures(positions: Sequence[Any]) -> list[Exposure]:
+    """The rows of an account target that have to be sized.
+
+    A portfolio row states a share of NAV (``weight_notional_exposure``); an account target states
+    no amount since ms-markets 5.3.0 (its ADR 0061). An asset row stated as a share is sized too;
+    one stated as ``single_asset_quantity`` is already in units and is left out.
+    """
+    exposures: list[Exposure] = []
+    for row in positions:
+        target_type = str(_get(row, "target_type"))
+        weight = _number(_get(row, "weight_notional_exposure"))
+        if weight is None:
+            if target_type == "asset" and _get(row, "single_asset_quantity") not in (None, ""):
+                continue
+            raise FundAllocationError(
+                "invalid_account_target",
+                "A row of the account target states no share of NAV.",
+            )
+        reference = _get(row, "portfolio" if target_type == "portfolio" else "asset")
+        identifier = str(_get(reference, "unique_identifier") or "").strip()
+        if not identifier:
+            raise FundAllocationError(
+                "invalid_account_target",
+                "A row of the account target names a portfolio or an asset Markets cannot read.",
+            )
+        exposures.append(
+            Exposure(
+                target_type="portfolio" if target_type == "portfolio" else "asset",
+                target_uid=str(_get(row, "target_uid")),
+                identifier=identifier,
+                weight=weight,
+            )
+        )
+    return exposures
+
+
+def read_portfolio_weights(
+    portfolio_identifiers: Sequence[str], *, at: dt.datetime
+) -> dict[str, dict[str, float]]:
+    """Each portfolio's latest published weights at or before ``at``, by asset identifier.
+
+    Markets' published series (ADR 0031), read with the ms-markets recipe ``weights_as_of`` for
+    all the portfolios at once. A portfolio with no weights by then is absent from the answer.
+    """
+    from binance_connectors.markets_api import portfolio_weights_as_of
+
+    identifiers = list(dict.fromkeys(identifier for identifier in portfolio_identifiers))
+    if not identifiers:
+        return {}
+    return portfolio_weights_as_of(identifiers, at=at)
+
+
+def read_binance_details(asset_uids: Sequence[str]) -> dict[str, tuple[str, bool]]:
+    """Binance symbol and ``fractionable`` flag per asset uid, read in batches.
+
+    Only the two columns the sizing needs are selected, so a detail row is never validated as a
+    whole for them.
+    """
+    from msm.api.base import operation_result_rows
+    from msm.repositories.base import compile_markets_statement, execute_markets_operation
+    from sqlalchemy import select
+
+    from binance_connectors.assets.binance_asset_details import BinanceAssetDetailsTable
+    from binance_connectors.markets_api import read_in_batches
+    from binance_connectors.runtime import start_markets_engine
+
+    uids = [str(uid) for uid in asset_uids]
+    if not uids:
+        return {}
+    runtime = start_markets_engine()
+    rows = BinanceAssetDetailsTable.__table__.c
+
+    def read(batch: list[str]) -> list[dict[str, Any]]:
+        statement = select(
+            rows.asset_uid.label("asset_uid"),
+            rows.symbol.label("symbol"),
+            rows.fractionable.label("fractionable"),
+        ).where(rows.asset_uid.in_([uuid.UUID(uid) for uid in batch]))
+        operation = compile_markets_statement(
+            statement, context=runtime.context, operation="select"
+        )
+        return operation_result_rows(execute_markets_operation(operation, context=runtime.context))
+
+    return {
+        str(uuid.UUID(str(row["asset_uid"]))): (str(row["symbol"]), bool(row["fractionable"]))
+        for row in read_in_batches(read, uids)
+    }
+
+
+def read_asset_terms(
+    asset_identifiers: Sequence[str], *, price_reader: PriceReader
+) -> dict[str, AssetTerms]:
+    """Uid, latest trade and ``fractionable`` flag of each registered Binance asset.
+
+    Two reads: this application's Binance details by canonical identifier (the identifier is
+    ``BINANCE::<binance_asset_id>``, so no Markets read is needed), and one latest-trade request for
+    their symbols. An asset the details table does not have is absent from the answer.
+    """
+    import json
+    from decimal import Decimal
+
+    from binance_connectors.assets.resolution import binance_details_by_identifier
+    from binance_connectors.settings import FAMILY, QUOTE
+    from binance_connectors.venue import quantity_step
+
+    details = binance_details_by_identifier([i for i in asset_identifiers if i != QUOTE])
+
+    def filters(row):
+        payload = row.get("raw_payload")
+        if isinstance(payload, str):
+            payload = json.loads(payload)
+        if not payload and row.get("asset_class") not in {"crypto", "crypto_perp"}:
+            return {}
+        if (
+            not payload
+            or payload.get("symbol") != row["symbol"]
+            or payload.get("quoteAsset") != QUOTE
+            or (
+                FAMILY == "usdm"
+                and (
+                    payload.get("contractType") != "PERPETUAL"
+                    or payload.get("marginAsset") != QUOTE
+                )
+            )
+        ):
+            raise FundAllocationError(
+                "invalid_asset_terms", "Missing or incompatible Binance instrument metadata."
+            )
+        multiplier = Decimal(str(payload.get("contractSize", 1)))
+        if not multiplier.is_finite() or multiplier <= 0:
+            raise FundAllocationError("invalid_asset_terms", "Invalid Binance contract multiplier.")
+        return dict(quantity_step=quantity_step(payload), multiplier=multiplier)
+
+    prices = price_reader(sorted({str(row["symbol"]) for row in details.values()}))
+    return {
+        identifier: AssetTerms(
+            asset_uid=row["asset_uid"],
+            price=_number(prices.get(str(row["symbol"]))),
+            fractionable=bool(row["fractionable"]),
+            **filters(row),
+        )
+        for identifier, row in details.items()
+    }
+
+
+UNREAD: Any = object()
+"""``size_account_target``'s ``target`` when the caller has not read it."""
+
+
+def size_account_target(
+    account_uid: Any,
+    *,
+    valuation_time: dt.datetime,
+    equity: float | None,
+    price_reader: PriceReader,
+    target: Any = UNREAD,
+) -> SizedAccountTarget | None:
+    """Read the account's target in force and size every exposure of it into units.
+
+    Returns None when the account has no target, so there is nothing to allocate. The latest
+    target is the one in force at a snapshot just captured; Markets refuses one written after it.
+    ``target`` is that target (None for none) when the caller read it already, alongside the
+    capture; it is read here only when left ``UNREAD``. When every portfolio of the target
+    without weights only waits for its first rebalance, it raises ``PortfolioRebalancePending``
+    with them (issue #48); another portfolio without weights fails ``portfolio_weights_missing``.
+    """
+    from binance_connectors.markets_api import account_target_positions
+
+    if target is UNREAD:
+        try:
+            target = account_target_positions(account_uid)
+        except Exception as exc:
+            raise markets_refusal(exc) from exc
+    position_set_uid = _get(target, "position_set_uid") if target is not None else None
+    positions = list(_get(target, "positions") or []) if target is not None else []
+    if not position_set_uid or not positions:
+        return None
+    exposures = account_exposures(positions)
+    portfolio_identifiers = [e.identifier for e in exposures if e.target_type == "portfolio"]
+    from binance_connectors.settings import FAMILY, QUOTE
+
+    if FAMILY == "usdm":
+        from .perpetuals import portfolio_units_per_nav
+
+        weights = portfolio_units_per_nav(portfolio_identifiers, at=valuation_time)
+    else:
+        weights = read_portfolio_weights(portfolio_identifiers, at=valuation_time)
+    missing = {
+        exposure.identifier: exposure
+        for exposure in exposures
+        if exposure.target_type == "portfolio" and not weights.get(exposure.identifier)
+    }
+    if missing:
+        from binance_connectors.markets_api import each_together
+        from binance_connectors.portfolios.rebalance_schedule import pending_first_rebalance
+
+        # Issue #48: portfolios that only wait for their first rebalance defer the allocation;
+        # any other portfolio without weights fails it below (``portfolio_weights_missing``).
+        pending = each_together(
+            lambda exposure: pending_first_rebalance(
+                exposure.identifier, portfolio_uid=exposure.target_uid
+            ),
+            missing.values(),
+        )
+        if all(item is not None for item in pending):
+            raise PortfolioRebalancePending(pending)
+    asset_identifiers = sorted(
+        {e.identifier for e in exposures if e.target_type == "asset"}
+        | {identifier for legs in weights.values() for identifier in legs}
+    )
+    assets = (
+        read_asset_terms(asset_identifiers, price_reader=price_reader) if asset_identifiers else {}
+    )
+    if FAMILY == "usdm":
+        # Convert signed units/NAV to notional weights with the same prices and multipliers
+        # that the common sizing rule will divide out. Direct asset targets stay notional.
+        from .sizing import _terms
+
+        for legs in weights.values():
+            for asset_id in legs:
+                if asset_id != QUOTE:
+                    term = _terms(assets, asset_id)
+                    legs[asset_id] *= float(term.price) * float(term.multiplier)
+    return SizedAccountTarget(
+        position_set_uid=str(position_set_uid),
+        valuation_time=valuation_time,
+        sized_targets=size_targets(exposures, equity=equity, weights=weights, assets=assets),
+    )
+
+
+def _line(line: Any) -> dict[str, Any]:
+    return {
+        "owner": _get(line, "owner"),
+        "target_portfolio_uid": _get(line, "target_portfolio_uid"),
+        "asset_uid": _get(line, "asset_uid"),
+        "asset_identifier": _get(line, "asset_identifier"),
+        "target": _get(line, "target"),
+        "assigned": _get(line, "assigned"),
+        "delta": _get(line, "delta"),
+    }
+
+
+def allocate_sized_target(account_uid: Any, sized: SizedAccountTarget) -> FundAllocationResult:
+    """Allocate the snapshot against the sized target in one Markets call.
+
+    Markets plans the allocation from these inputs and writes it in one transaction, so no
+    separate plan is read first. A shortfall is not refused: the allocation is written and its
+    deltas recorded. The same sync again writes nothing (``already_applied``). A target that
+    names a retired portfolio is refused (``portfolio_retired``) and nothing is written.
+    """
+    from binance_connectors.markets_api import allocate_account_virtual_funds
+
+    try:
+        allocation = allocate_account_virtual_funds(
+            account_uid,
+            position_set_uid=sized.position_set_uid,
+            valuation_time=sized.valuation_time,
+            sized_targets=sized.sized_targets,
+        )
+    except Exception as exc:
+        raise markets_refusal(exc) from exc
+    return FundAllocationResult(
+        position_set_uid=sized.position_set_uid,
+        allocation_applied=bool(_get(allocation, "applied")),
+        lines=[_line(line) for line in _get(allocation, "lines") or []],
+    )
+
+
+def account_price_reader(credentials: Any) -> PriceReader:
+    """Latest trades read with keys the caller already opened."""
+    from binance_connectors.execution.services import binance_latest_trade_prices
+
+    return binance_latest_trade_prices(credentials)
+
+
+def registered_account_price_reader(account_uid: Any) -> PriceReader:
+    """Latest trades read with the account's stored keys, resolved on the first read."""
+
+    def read(symbols: Sequence[str]) -> Mapping[str, float]:
+        from binance_connectors.account.credentials import resolve_registered_binance_credentials
+        from binance_connectors.account.services import get_account_registration
+        from binance_connectors.execution.services import binance_latest_trade_prices
+
+        registration = get_account_registration(account_uid)
+        if registration is None:
+            raise LookupError("The Binance account registration does not exist.")
+        credentials = resolve_registered_binance_credentials(registration)
+        return binance_latest_trade_prices(credentials)(symbols)
+
+    return read
+
+
+def size_and_allocate(
+    account_uid: Any,
+    *,
+    valuation_time: dt.datetime,
+    equity: float | None,
+    price_reader: PriceReader | None = None,
+    target: Any = UNREAD,
+) -> FundAllocationResult:
+    """Both steps for one published snapshot; an account with no target allocates nothing.
+
+    ``target`` is the account's target when the caller read it already (``size_account_target``).
+    """
+    sized = size_account_target(
+        account_uid,
+        valuation_time=valuation_time,
+        equity=equity,
+        price_reader=price_reader or registered_account_price_reader(account_uid),
+        target=target,
+    )
+    if sized is None:
+        return FundAllocationResult()
+    return allocate_sized_target(account_uid, sized)
+
+
+__all__ = [
+    "MARKETS_REFUSALS",
+    "UNREAD",
+    "RETRYABLE_REFUSALS",
+    "FundAllocationResult",
+    "SizedAccountTarget",
+    "account_exposures",
+    "account_price_reader",
+    "allocate_sized_target",
+    "markets_refusal",
+    "read_binance_details",
+    "read_asset_terms",
+    "read_portfolio_weights",
+    "registered_account_price_reader",
+    "size_account_target",
+    "size_and_allocate",
+]

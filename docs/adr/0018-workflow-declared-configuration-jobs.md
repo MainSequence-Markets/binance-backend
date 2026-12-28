@@ -71,7 +71,7 @@ hand that was never checked. alpaca-connectors met the same problem and adopted 
 - **Configuration responses keep their shape**, so the monitor still shows one shared schedule per
   kind.
 - **Four declared Jobs share the `Binance Market Cap` prefix.** The cleanup of per-configuration
-  Jobs in [Operations](../operations/index.md#cleanup-of-per-configuration-jobs) lists all four.
+  Jobs in [Operations](../operations/index.md#fresh-installation) lists all four.
 
 ### Verification
 
@@ -195,7 +195,7 @@ schedule only decides how often the work runs.
 - **Old per-configuration Jobs are not removed by any push.** Configurations created with SDK 8.1.9,
   between 2026-09-11 and 2026-10-01, may still have a dedicated Job. Nothing points to it any more,
   but it keeps its schedule until someone deletes it.
-  [Operations](../operations/index.md#signal-and-portfolio-jobs) lists the cleanup.
+  [Operations](../operations/index.md#fresh-installation) lists the cleanup.
 - **The monitor (`binanceconnectorsmonitor`) has to change.** It must stop sending `job` and show
   the shared schedule read-only.
 - **Backend docs are out of date.** tdag-django ADR-055 still describes one platform Job per

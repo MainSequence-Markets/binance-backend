@@ -19,17 +19,16 @@ from msm_portfolios.accounting import (
     project_cash_flows,
 )
 
-from src.funding.accounting import (
+from binance_connectors.funding.accounting import (
     BinanceUsdmPerpetualFundingCashFlowModel,
     BinanceUsdmPerpetualFundingTerms,
-    resolve_usdm_perpetual_funding_terms,
 )
-from src.funding.data_node import (
+from binance_connectors.funding.data_node import (
     BinancePerpetualFundingRateConfig,
     fetch_binance_usdm_funding_history,
     normalize_funding_history_payload,
 )
-from src.funding.storage import BinancePerpetualFundingRateStorage
+from binance_connectors.funding.storage import BinancePerpetualFundingRateStorage
 
 BTC_PERPETUAL = "BTC/USDT__BINANCE_FUTURES"
 USDT = "USDT__BINANCE"
@@ -247,7 +246,7 @@ def test_binance_history_request_is_scoped_and_inclusive() -> None:
 def test_binance_history_pagination_repeats_and_deduplicates_boundary(
     monkeypatch,
 ) -> None:
-    monkeypatch.setattr("src.funding.data_node.FUNDING_HISTORY_LIMIT", 2)
+    monkeypatch.setattr("binance_connectors.funding.data_node.FUNDING_HISTORY_LIMIT", 2)
     event_times = [FUNDING_TIME + pd.Timedelta(hours=offset) for offset in (0, 8, 16)]
     payloads = [
         {
@@ -282,8 +281,8 @@ def test_binance_history_pagination_repeats_and_deduplicates_boundary(
 def test_an_update_starts_after_each_futures_latest_event(monkeypatch) -> None:
     # Funding rows are also indexed by event and revision, so one Future's progress is nested.
     import metatables.updaters.updaters as updaters_module
+    from binance_connectors.funding import data_node
     from metatables import UpdateStatistics
-    from src.funding import data_node
 
     monkeypatch.setattr(
         updaters_module, "ensure_registered_output_table", lambda table, context: table
@@ -382,32 +381,3 @@ def test_multiple_funding_revisions_block_until_upstream_correction_replay() -> 
             2.0,
             funding_frame=pd.concat([old, corrected], ignore_index=True),
         )
-
-
-def test_funding_terms_are_resolved_from_registered_usdm_sidecars(monkeypatch) -> None:
-    row = SimpleNamespace(
-        asset_family="usdm_futures",
-        asset_kind="usdm_future",
-        futures_type="U_MARGINED",
-        contract_type="PERPETUAL",
-        quote_asset_unique_identifier=USDT,
-        margin_asset_unique_identifier=USDT,
-        base_asset_unique_identifier="BTC__BINANCE",
-        contract_size="1",
-        quantity_step="0.001",
-        execution_terms_revision="a" * 64,
-    )
-    monkeypatch.setattr(
-        "src.assets.binance_asset_characteristics.load_binance_asset_characteristics_lookup",
-        lambda **_kwargs: SimpleNamespace(by_asset_unique_identifier={BTC_PERPETUAL: row}),
-    )
-
-    terms = resolve_usdm_perpetual_funding_terms([BTC_PERPETUAL], valuation_asset_identifier=USDT)[
-        BTC_PERPETUAL
-    ]
-
-    assert terms.contract_size == 1.0
-    assert terms.quantity_unit == "BTC"
-    assert terms.quantity_step == 0.001
-    assert terms.terms_version == "a" * 64
-    assert terms.settlement_asset_identifier == USDT

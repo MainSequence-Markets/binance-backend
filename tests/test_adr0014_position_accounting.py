@@ -8,21 +8,21 @@ from ledger_backtest import futures_strategy, run_ledger
 from msm_portfolios.accounting import PortfolioAccountingConfiguration
 from msm_portfolios.time_index.portfolios.accounting import normalize_portfolio_event_ledger_frame
 
-from src.funding.accounting import (
+from binance_connectors.funding.accounting import (
     BinanceUsdmPerpetualFundingCashFlowModel,
     BinanceUsdmPerpetualFundingTerms,
 )
-from src.portfolios.accounting import (
+from binance_connectors.instances import BinancePortfolioEventLedgerStorage
+from binance_connectors.portfolios.accounting import (
     BinanceUsdmVariationMarginCashFlowModel,
     BinanceUsdmVariationMarginValuationModel,
 )
-from src.portfolios.marks import (
+from binance_connectors.portfolios.marks import (
     BinancePortfolioMarkConfig,
     BinancePortfolioMarks,
     BinancePortfolioMarkStorage,
     portfolio_mark_source_revision,
 )
-from src.portfolios.series_instances import BinancePortfolioEventLedgerStorage
 
 BTC_PERPETUAL = "BTC/USDT__BINANCE_FUTURES"
 USDT = "USDT__BINANCE"
@@ -202,53 +202,7 @@ def test_variation_margin_and_funding_are_each_recognized_once(monkeypatch) -> N
         accounting.ledger["event_type"].isin(["variation_margin", "perpetual_funding", "execution"])
     ]
     assert set(economic["terms_version"].dropna()) == {TERMS_VERSION}
+    from binance_connectors.holdings.perpetuals import projected_units_per_nav
 
-    from api.app.services import portfolio_resources as portfolio_service
-
-    from metatables import TimeIndexTableRef
-    from src.portfolios import execution as execution_module
-
-    configuration = SimpleNamespace(
-        uid="configuration-uid",
-        exposure_type="usdm_perpetual",
-        initial_nav=1_000.0,
-    )
-    monkeypatch.setattr(
-        portfolio_service,
-        "get_portfolio_configuration",
-        lambda _uid: configuration,
-    )
-    monkeypatch.setattr(
-        execution_module,
-        "portfolio_unique_identifier",
-        lambda _uid: "binance-position-aware-test",
-    )
-    # The ledger is read from this connector's own table.
-    monkeypatch.setattr(
-        BinancePortfolioEventLedgerStorage,
-        "get_time_index_meta_table",
-        classmethod(lambda cls: SimpleNamespace(uid="ledger-table-uid")),
-    )
-    monkeypatch.setattr(
-        TimeIndexTableRef,
-        "from_uid",
-        staticmethod(
-            lambda uid: SimpleNamespace(get_df_between_dates=lambda **_kwargs: accounting.ledger)
-        ),
-    )
-
-    result = portfolio_service.portfolio_accounting_results(
-        "configuration-uid",
-        limit=250,
-    )
-
-    assert result["portfolio_identifier"] == "binance-position-aware-test"
-    assert result["valuation_asset_identifier"] == USDT
-    assert result["ledger_event_count"] > 0
-    assert result["state"]
-    assert result["cash_flows"]
-    assert result["values"][-1]["nav"] == pytest.approx(1_039.0)
-    assert result["weights"][0]["asset_identifier"] == BTC_PERPETUAL
-    assert {"variation_margin", "perpetual_funding"} <= {
-        row["event_type"] for row in result["attribution"]
-    }
+    positions = projected_units_per_nav(accounting.ledger, initial_nav=1000.0)
+    assert positions["binance-position-aware-test"][BTC_PERPETUAL] == pytest.approx(10 / 1039)
