@@ -175,7 +175,7 @@ def test_launchers_do_no_work_while_the_schema_is_behind(launcher, work) -> None
         assert module.main([]) == 0
 
     work_call.assert_not_called()
-    # Only the signal dispatcher declares no MainSequenceMarkets access (see the workflow file),
+    # Only the signal dispatcher declares no ms-markets-backend access (see the workflow file),
     # so it alone checks the MetaTables history only.
     markets_checked = gate.call_args.kwargs.get("markets", True)
     assert markets_checked is (launcher != "dispatch_binance_market_cap_signal")

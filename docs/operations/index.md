@@ -85,7 +85,7 @@ That is why revisions stay backward compatible: add first, and drop or rename in
 (`src/migrations/schema_gate.py`, the pattern of Alpaca's ADR 0012): it compares the applied
 revisions of `binance_connectors.alembic_version` with the image's head and the Markets API's
 `/health` release with the `ms-markets` release the image runs, and ends the run with a printed
-reason while either is behind. The signal dispatcher, which declares no MainSequenceMarkets
+reason while either is behind. The signal dispatcher, which declares no ms-markets-backend
 access, checks the MetaTables history only. A database ahead of the image never blocks a run.
 Beyond that, only
 portfolio preflight blocks a run, and only while the Environment's `InterpolatedPrices` storage is
@@ -151,16 +151,16 @@ what each one needs, and the push grants it with the pusher's authority
 
 | Key | Declared access |
 |---|---|
-| `binance-connectors-api` | `reader` on the MetaTables and MainSequenceMarkets branches; `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret; `runner` on `binance-market-cap-signal` and `binance-market-cap-portfolio`, whose runs it starts; `viewer` on `binance-market-cap-signal-dispatcher` and `binance-market-cap-portfolio-dispatcher`, whose schedules it reports |
+| `binance-connectors-api` | `reader` on the MetaTables and ms-markets-backend branches; `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret; `runner` on `binance-market-cap-signal` and `binance-market-cap-portfolio`, whose runs it starts; `viewer` on `binance-market-cap-signal-dispatcher` and `binance-market-cap-portfolio-dispatcher`, whose schedules it reports |
 | `migrate-binance-connectors` | `reader` on the MetaTables branch |
-| `migrate-binance-credentials` | `reader` on the MetaTables and MainSequenceMarkets branches; `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret |
-| `binance-bars-update` | `reader` on the MetaTables and MainSequenceMarkets branches |
-| `binance-market-cap-signal` | `reader` on the MetaTables and MainSequenceMarkets branches |
-| `binance-market-cap-portfolio` | `reader` on the MetaTables and MainSequenceMarkets branches |
+| `migrate-binance-credentials` | `reader` on the MetaTables and ms-markets-backend branches; `value_reader` on the `BINANCE_CONNECTORS_DATA_KEY` Secret |
+| `binance-bars-update` | `reader` on the MetaTables and ms-markets-backend branches |
+| `binance-market-cap-signal` | `reader` on the MetaTables and ms-markets-backend branches |
+| `binance-market-cap-portfolio` | `reader` on the MetaTables and ms-markets-backend branches |
 | `binance-market-cap-signal-dispatcher` | `reader` on the MetaTables branch; `runner` on `binance-market-cap-signal`, whose runs it starts |
-| `binance-market-cap-portfolio-dispatcher` | `reader` on the MetaTables and MainSequenceMarkets branches; `runner` on `binance-market-cap-portfolio`, whose runs it starts |
+| `binance-market-cap-portfolio-dispatcher` | `reader` on the MetaTables and ms-markets-backend branches; `runner` on `binance-market-cap-portfolio`, whose runs it starts |
 
-The MetaTables and MainSequenceMarkets entries name other repositories' branches. The push must
+The MetaTables and ms-markets-backend entries name other repositories' branches. The push must
 therefore resolve to a person who manages these workloads and can view those branches, such as an
 Organization admin. A push by an unlinked or bot account fails those resources with
 `declared_access_not_granted`.
@@ -214,7 +214,7 @@ Currency spots and futures are registered with one `CurrencySpot.upsert_many` an
 signal Job's Universe refresh.
 
 In each Environment, the workflow grants every workload that calls Markets `reader` on the
-`MainSequenceMarkets` branch, which lets it find the Markets API release (`api`, from
+`ms-markets-backend` branch, which lets it find the Markets API release (`api`, from
 `source_path: api/main.py`) and write through it; locally, `MARKETS_API_URL` (and
 `MARKETS_API_TOKEN`) select a Markets API instead.
 
@@ -240,7 +240,7 @@ deployment applies the migration, and a person runs the rest.
    `--no-scheduled`) and note which ones were scheduled. Pause the configurations, not the
    dispatchers: the push re-applies the dispatchers' declared schedules. Start no manual run until
    step 8.
-3. **Push.** An Organization admin pushes (the workloads declare reader on the MainSequenceMarkets
+3. **Push.** An Organization admin pushes (the workloads declare reader on the ms-markets-backend
    branch). The migration Job applies 0019, 0020 and 0021 (which drops the unused
    Markets-namespace `InterpolatedPrices` table revision 0003 created) and registers the six
    instances; where the 1d bars source produces suffix `66cf0aee4febe30f` it also registers
@@ -515,7 +515,7 @@ itself (`validate-workflow` answers `self_reference`). So the scheduled run live
 dispatcher Job, whose workload User declares `runner` on its kind's Job: it finds that Job by name,
 reads its newest runs and calls `run_job`. Both dispatchers declare `reader` on the MetaTables
 branch, to read the configurations. Only the portfolio dispatcher declares `reader` on the
-MainSequenceMarkets branch, because its preflight reads Markets registries (assets and calendars);
+ms-markets-backend branch, because its preflight reads Markets registries (assets and calendars);
 the signal dispatcher reaches no Markets registry. The API declares `runner` on both kinds' Jobs,
 whose runs it starts, and `viewer` on both dispatchers, whose schedules it reports. Manual runs and
 scheduled runs work once the workload Users have table access through the Team; neither has run on
