@@ -285,7 +285,7 @@ def test_post_backfill_funding_coverage_fails_closed(monkeypatch) -> None:
         )
 
 
-def test_capability_endpoint_distinguishes_upstream_engine_from_job_composition() -> None:
+def test_capability_endpoint_reports_both_exposure_types_available() -> None:
     capabilities = portfolio_capabilities()
     assert capabilities["portfolio_exposure_is_inferred"] is True
     futures = next(
@@ -297,6 +297,4 @@ def test_capability_endpoint_distinguishes_upstream_engine_from_job_composition(
     assert capabilities["user_supplied_time_index_meta_table_uids"] is False
     assert futures["funding_enabled"] is True
     assert futures["requires_initial_nav"] is True
-    assert futures["upstream_execution_simulation_available"] is True
     assert futures["availability"] == "available"
-    assert futures["blocker"] is None

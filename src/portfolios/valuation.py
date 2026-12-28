@@ -1,11 +1,10 @@
+"""Which Binance instrument prices each Asset a portfolio holds."""
+
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
-
-import pandas as pd
-from msm_portfolios.time_index import ASSET_IDENTIFIER, PortfoliosUpdater
 
 
 @dataclass(frozen=True)
@@ -47,10 +46,15 @@ class PortfolioValuationResolver:
             by_source_asset[source_asset] = portfolio_asset
 
         self._source_by_portfolio_asset = by_portfolio_asset
-        self._portfolio_by_source_asset = by_source_asset
         self._quote_asset_identifier = (
             str(quote_asset_identifier) if quote_asset_identifier is not None else None
         )
+
+    @property
+    def price_asset_by_held_asset(self) -> dict[str, str]:
+        """Held Asset to the instrument that prices it; the quote Asset has none."""
+
+        return dict(self._source_by_portfolio_asset)
 
     @classmethod
     def from_bindings(cls, bindings: Sequence[Any]) -> "PortfolioValuationResolver":
@@ -70,8 +74,14 @@ class PortfolioValuationResolver:
         base_asset_identifiers: Sequence[str],
         *,
         quote_asset_identifier: str,
+        current_asset_identifiers: Sequence[str] | None = None,
     ) -> "PortfolioValuationResolver":
-        """Resolve active direct Binance BASE/QUOTE spot Assets for valuation."""
+        """Resolve the direct Binance BASE/QUOTE spot Asset that prices each base Asset.
+
+        ``current_asset_identifiers`` are the Assets the portfolio trades into now (every base
+        Asset by default); their pairs must be trading. An Asset the signal has already left only
+        needs its pair registered: its stored prices value the history that held it.
+        """
         from ..assets.binance_asset_characteristics import (
             load_binance_asset_characteristics_lookup,
         )
@@ -81,6 +91,11 @@ class PortfolioValuationResolver:
         quote_identifier = str(quote_asset_identifier)
         quote_symbol = quote_identifier.split("__", 1)[0]
         bases = sorted({str(value) for value in base_asset_identifiers})
+        current = (
+            set(bases)
+            if current_asset_identifiers is None
+            else {str(value) for value in current_asset_identifiers}
+        )
         pair_by_base = {
             base: build_spot_pair_unique_identifier(base.split("__", 1)[0], quote_symbol)
             for base in bases
@@ -103,10 +118,14 @@ class PortfolioValuationResolver:
                 details is None
                 or details.base_asset_unique_identifier != base
                 or details.quote_asset_unique_identifier != quote_identifier
-                or str(details.status or "").upper() != "TRADING"
+            ):
+                blockers.append(f"inconsistent direct spot Asset {pair}")
+                continue
+            if base in current and (
+                str(details.status or "").upper() != "TRADING"
                 or details.is_spot_trading_allowed is False
             ):
-                blockers.append(f"inactive or inconsistent direct spot Asset {pair}")
+                blockers.append(f"inactive direct spot Asset {pair}")
                 continue
             routes.append(
                 PortfolioValuationRoute(
@@ -146,101 +165,5 @@ class PortfolioValuationResolver:
             )
         )
 
-    def build_portfolio_valuation_frame(
-        self,
-        source_valuations: pd.DataFrame,
-    ) -> pd.DataFrame:
-        if source_valuations.empty:
-            return source_valuations
-        if not isinstance(source_valuations.index, pd.MultiIndex):
-            return source_valuations
-        if ASSET_IDENTIFIER not in source_valuations.index.names:
-            return source_valuations
 
-        index_names = list(source_valuations.index.names)
-        flat = source_valuations.reset_index()
-        flat[ASSET_IDENTIFIER] = flat[ASSET_IDENTIFIER].map(
-            lambda value: self._portfolio_by_source_asset.get(str(value))
-        )
-        flat = flat.dropna(subset=[ASSET_IDENTIFIER])
-        if flat.empty:
-            return source_valuations.iloc[0:0]
-        if self._quote_asset_identifier is not None:
-            quote_rows = flat.drop_duplicates(subset=["time_index"]).copy()
-            quote_rows[ASSET_IDENTIFIER] = self._quote_asset_identifier
-            for column in quote_rows.columns:
-                if column not in index_names:
-                    quote_rows[column] = 1.0
-            flat = pd.concat([flat, quote_rows], ignore_index=True)
-        return flat.set_index(index_names).sort_index()
-
-
-class ValuationMappedPortfoliosDataNode(PortfoliosUpdater):
-    """PortfoliosUpdater with held-asset to price-asset valuation routing."""
-
-    def set_valuation_resolver(
-        self,
-        valuation_resolver: PortfolioValuationResolver,
-    ) -> "ValuationMappedPortfoliosDataNode":
-        self._valuation_resolver = valuation_resolver
-        return self
-
-    def _valuation_resolver_or_none(self) -> PortfolioValuationResolver | None:
-        return getattr(self, "_valuation_resolver", None)
-
-    def _required_valuation_source_progress_values(self, update_statistics) -> list:
-        valuation_resolver = self._valuation_resolver_or_none()
-        if valuation_resolver is None:
-            return super()._required_valuation_source_progress_values(update_statistics)
-
-        portfolio_asset_identifiers = self._preflight_required_valuation_asset_identifiers()
-        if not portfolio_asset_identifiers:
-            raise ValueError(
-                "ValuationMappedPortfoliosDataNode cannot derive the valuation-source "
-                "update window without held portfolio assets."
-            )
-        source_asset_identifiers = valuation_resolver.required_source_asset_identifiers(
-            portfolio_asset_identifiers
-        )
-        progress_values = [
-            update_statistics.get_earliest_update_for_identity(asset_identifier)
-            for asset_identifier in source_asset_identifiers
-        ]
-        return [value for value in progress_values if value is not None]
-
-    def _align_valuation_source_to_index(
-        self,
-        new_index: pd.DatetimeIndex,
-        unique_identifiers: list,
-        index_freq: str,
-        valuation_source,
-    ):
-        valuation_resolver = self._valuation_resolver_or_none()
-        if valuation_resolver is None:
-            return super()._align_valuation_source_to_index(
-                new_index=new_index,
-                unique_identifiers=unique_identifiers,
-                index_freq=index_freq,
-                valuation_source=valuation_source,
-            )
-
-        source_asset_identifiers = valuation_resolver.required_source_asset_identifiers(
-            [str(asset_identifier) for asset_identifier in unique_identifiers]
-        )
-        raw_valuations, aligned_valuations = super()._align_valuation_source_to_index(
-            new_index=new_index,
-            unique_identifiers=source_asset_identifiers,
-            index_freq=index_freq,
-            valuation_source=valuation_source,
-        )
-        return (
-            valuation_resolver.build_portfolio_valuation_frame(raw_valuations),
-            valuation_resolver.build_portfolio_valuation_frame(aligned_valuations),
-        )
-
-
-__all__ = [
-    "PortfolioValuationResolver",
-    "PortfolioValuationRoute",
-    "ValuationMappedPortfoliosDataNode",
-]
+__all__ = ["PortfolioValuationResolver", "PortfolioValuationRoute"]

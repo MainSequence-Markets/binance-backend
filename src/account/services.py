@@ -26,8 +26,8 @@ are never placed in ``raw_account_payload``. The public API key is also fingerpr
 Runtime: per ADR 0006 the project MetaTables are registered by the ``metatables`` migration engine;
 this module only *attaches* the connector's own tables (``msm.start_engine`` via the existing
 runtime helpers), and reaches the ms-markets ``Account``, holdings and ``Asset`` registries through
-the Markets API. If the account detail tables are not migrated yet, attachment raises
-``CatalogBootstrapError``. Local development migrates the project tables with
+the Markets API. If the account detail tables are not migrated yet, attachment raises a
+``LookupError`` that names them. Local development migrates the project tables with
 ``metatables --local migrations upgrade --provider src.migrations:migration``; hosted environments
 are migrated by the deployment workflow's migration Job, and the ms-markets tables by the ms-markets
 deployment.
@@ -233,8 +233,7 @@ def credentials_from_detail_row(
     or unreadable ``BINANCE_CONNECTORS_DATA_KEY`` Secret fails with the Secret's name.
     """
 
-    from metatables import EncryptionError, decrypt_values
-    from metatables.encryption import is_envelope
+    from metatables import EncryptionError, decrypt_values, is_envelope
 
     table_name = str(detail_model.__table__.name)
     if not detail_row_has_credentials(row):

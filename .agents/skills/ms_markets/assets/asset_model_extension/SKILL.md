@@ -1,6 +1,6 @@
 ---
 name: mainsequence-asset-model-extension
-description: Use this skill when extending or reviewing the ms-markets Asset model, including AssetType registration and one-to-one asset property/detail tables. This skill owns the rule that AssetTable stays small and extension data belongs in relational detail tables keyed by AssetTable.uid. It does not own AssetIndexedDataNode design, price history, portfolios, or general TimeIndexTableUpdater implementation.
+description: Use this skill when extending or reviewing the ms-markets Asset model, including AssetType registration and one-to-one asset property/detail tables. This skill owns the rule that AssetTable stays small and extension data belongs in relational detail tables keyed by AssetTable.uid. It does not own AssetIndexedUpdater design, price history, portfolios, or general TimeIndexTableUpdater implementation.
 ---
 
 # Main Sequence Markets Asset Model Extension
@@ -73,20 +73,52 @@ For one-to-one asset properties, use `asset_uid` as both:
 
 Do not add a separate `uid` column to one-to-one detail tables.
 
-Recommended SQLAlchemy shape:
+Recommended SQLAlchemy shape for a project's detail table:
 
 ```python
-class FutureAssetDetailsTable(MarketsMetaTableMixin, MarketsBase):
-    __metatable_identifier__ = "FutureAssetDetails"
+import uuid
+
+from metatables import sqlalchemy_naming_convention
+from sqlalchemy import ForeignKey, MetaData, String, Uuid
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from msm.base import MarketsMetaTableMixin
+from msm.models import AssetTable
+
+
+class Base(DeclarativeBase):
+    metadata = MetaData(naming_convention=sqlalchemy_naming_convention())
+
+
+class MyProjectMarketsMetaTableMixin(MarketsMetaTableMixin):
+    __abstract__ = True
+    __metatable_namespace__ = "com.my_project"
+    __markets_storage_app__ = "my_project_markets"
+
+
+class MyAssetDetailsTable(MyProjectMarketsMetaTableMixin, Base):
+    __markets_base_identifier__ = "MyAssetDetails"
+    __metatable_description__ = "Project asset details keyed one-to-one by AssetTable.uid."
 
     asset_uid: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey(f"{AssetTable.__table__.fullname}.uid", ondelete="CASCADE"),
+        ForeignKey(AssetTable.__table__.c.uid, ondelete="CASCADE"),
         primary_key=True,
         nullable=False,
         info={"description": "Canonical AssetTable uid for this detail row."},
     )
+    internal_asset_class: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        info={"description": "Internal asset class assigned by the project."},
+    )
 ```
+
+`Base` is the project's own declarative base, never `MarketsBase`, and the
+project's migration provider targets `Base.metadata`
+(`platform/metatable_migrations`). The key passes Markets' column object, because
+a key given as text resolves only inside one metadata. Only built-in ms-markets
+models, such as `FutureAssetDetailsTable`, are declared on `MarketsBase`.
 
 Add only fields that belong to that specific extension. Use indexed columns for
 lookup keys and JSON/text columns for provider payloads when the payload is not
@@ -99,29 +131,22 @@ the project's default `__metatable_namespace__` and, when needed,
 mixin namespace and base identifier into the globally unique MetaTable identity
 used by runtime attachment.
 
-`MSM_AUTO_REGISTER_NAMESPACE` still overrides the mixin namespace when it is set
-before model import. Use that for isolated tests and examples.
+The mixin namespace is final. Isolated tests and examples use a separate database,
+such as MetaTables' local SQLite runtime, selected with
+`metatables.configure_local_client()` before client models are imported.
 
 Changing `__metatable_namespace__` or `__markets_storage_app__` after the table
 has been migrated and registered is a logical or physical table rotation and
 must go through the MetaTables migration and registration path.
 
-```python
-class MyProjectMarketsMetaTableMixin(MarketsMetaTableMixin):
-    __abstract__ = True
-    __metatable_namespace__ = "com.my_project"
-    __markets_storage_app__ = "my_project_markets"
-
-
-class MyAssetDetailsTable(MyProjectMarketsMetaTableMixin, MarketsBase):
-    __markets_base_identifier__ = "MyAssetDetails"
-```
-
 ## Public API Pattern
 
 After the MetaTables migration provider has migrated and registered the SQLAlchemy
 detail model, application code should attach it through `msm.start_engine(...)`
-and then work through the Pydantic row API:
+and then work through the Pydantic row API. The detail table is the project's own
+and the only one it attaches; under the remote backend the `AssetType` and `Asset`
+upserts go through the Markets API
+(`.agents/skills/ms_markets/start_here/SKILL.md`):
 
 1. Upsert the `AssetType`.
 2. Upsert the canonical `Asset`.
@@ -134,17 +159,19 @@ import msm
 from pydantic import AliasChoices, Field
 
 from msm.api.base import MarketsMetaTableRow
+from my_project.markets_models import MyAssetDetailsTable
 
 
-class FutureDetails(MarketsMetaTableRow):
-    __table__ = FutureAssetDetailsTable
-    __required_tables__ = [FutureAssetDetailsTable]
+class MyAssetDetails(MarketsMetaTableRow):
+    __table__ = MyAssetDetailsTable
+    __required_tables__ = [MyAssetDetailsTable]
     __upsert_keys__ = ("asset_uid",)
 
     uid: uuid.UUID = Field(validation_alias=AliasChoices("uid", "asset_uid"))
     asset_uid: uuid.UUID
+    internal_asset_class: str
 
-msm.start_engine(models=[FutureAssetDetailsTable])
+msm.start_engine(models=[MyAssetDetailsTable])
 ```
 
 `MarketsMetaTableRow` is the Pydantic row-operation wrapper. It is not
@@ -250,10 +277,74 @@ For OpenFIGI and similar providers:
 - preserve existing column mappings such as `metadata_text =
   mapped_column("metadata", Text, nullable=True)`
 
+## Trading Calendar Link: Required For Price Interpolation
+
+`AssetCalendar` is the one-to-one detail table that links an asset to the stored
+`Calendar` whose sessions decide its price bars (ADR 0056). Name the calendar
+when you register the asset (ADR 0057):
+
+```python
+from msm.api.assets import Asset, AssetCalendar
+from msm.api.calendars import Calendar
+
+Calendar.create_from_pandas_calendar("24/7", "CRYPTO_24_7", display_name="Crypto 24/7")
+Calendar.create_from_pandas_calendar("NYSE")
+
+Asset.upsert_many(
+    [
+        {"unique_identifier": "example-asset-btc", "asset_type": "crypto", "calendar_identifier": "CRYPTO_24_7"},
+        {"unique_identifier": "example-asset-acme", "asset_type": "equity", "calendar_identifier": "NYSE"},
+        {"unique_identifier": "USD", "asset_type": "currency"},
+    ]
+)
+```
+
+Assets that already exist are linked in one call, by identifier:
+
+```python
+result = AssetCalendar.link_many(
+    ["example-asset-acme", "example-asset-beta"],
+    calendar_identifier="NYSE",
+)
+result.linked, result.moved, result.unchanged, result.unknown
+```
+
+Rules:
+
+- Link every asset that will have price bars when you register it. A payload
+  without `calendar_identifier` or `calendar_uid` leaves the asset as it is: a
+  new asset then has no trading calendar.
+- `calendar_identifier` is the stored calendar's `unique_identifier`. Every
+  payload that writes an asset takes it: `Asset.create`, `Asset.upsert`,
+  `Asset.upsert_many`, `CurrencySpot`, `Bond`, `Future`, and each asset of an
+  account registration.
+- A payload that names a calendar moves an asset that is on another one. An
+  account registration does not: it links only an asset that has no calendar.
+- The calendar must exist first. With an unknown calendar, `Asset.upsert_many`
+  fails after writing the assets; send the same call again once the calendar is
+  stored. An account registration is refused before it writes anything.
+- Link many existing assets with `AssetCalendar.link_many`, in one transaction.
+  Do not loop over `AssetCalendar.upsert`. Read `result.unknown`: an identifier
+  no asset has is reported, not refused.
+- `AssetCalendar.unlinked_assets(asset_type=...)` lists the assets with no
+  trading calendar. `AssetCalendar.delete(asset_uid)` removes a link.
+- There is no default calendar. Never assume an unlinked asset is 24/7; link a
+  24/7 asset to a stored 24/7 calendar.
+- `InterpolatedPrices` resolves the link of every asset in its scope before it
+  reads a bar. One unlinked asset fails the whole run with
+  `AssetCalendarMissingError`, which names each such asset. Fix it by linking the
+  asset, not by catching the error or skipping the asset.
+- Do not pass a calendar in the asset scope. A `calendar` key in a scope mapping
+  is refused.
+- Do not link an asset to a calendar nobody chose, in a migration or a job, to
+  make a run pass.
+- An asset that is never interpolated, such as a currency used only as a
+  denomination, needs no link.
+
 ## Boundaries
 
 - For timestamped or panel data keyed by assets, use the
-  `AssetIndexedDataNode` skill and docs instead.
+  `AssetIndexedUpdater` skill and docs instead.
 - For price histories, do not add price columns to asset or detail tables.
 - For portfolio or holding semantics, use portfolio-specific models.
 - For provider lookup services, keep API-key and normalization logic in
@@ -268,6 +359,8 @@ When changing asset extension code, verify:
 - one-to-one detail tables use `asset_uid` as the only primary key.
 - detail table foreign keys point to `AssetTable.uid` and use cascade delete when
   the detail row should not outlive the asset.
+- a project's detail table is on the project's own declarative base and passes
+  column objects to its keys to Markets; only built-in tables are on `MarketsBase`.
 - Pydantic row models, repository helpers, tests, docs, and examples match the
   table identity shape.
 - startup examples call `msm.start_engine(models=[DetailTable])` after MetaTables

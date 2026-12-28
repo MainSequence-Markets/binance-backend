@@ -5,14 +5,9 @@ import unittest
 
 class MigrationScopeResolutionTests(unittest.TestCase):
     def test_provider_uses_project_namespace(self) -> None:
-        from src.migrations import (
-            PROJECT_METATABLE_NAMESPACE,
-            BinanceConnectorsAlembicVersion,
-            migration,
-        )
+        from src.migrations import BinanceConnectorsAlembicVersion, migration
         from src.settings import PROJECT_NAMESPACE
 
-        self.assertEqual(PROJECT_METATABLE_NAMESPACE, PROJECT_NAMESPACE)
         self.assertEqual(migration.migration_namespace, PROJECT_NAMESPACE)
         self.assertEqual(
             BinanceConnectorsAlembicVersion.__metatable_namespace__,

@@ -1,7 +1,7 @@
 schema=1
 library_name=mainsequence-metatable
 namespace=metatables
-pinned_version=0.1.57
-skills_path=/Users/jose/mainsequence-dev/main-sequence-workbench/projects/binance-connectors-3591d967-c64b-479b-8d03-68ac1c212c90/.venv/lib/python3.13/site-packages/metatables/_client_skills
-copied_at_utc=2026-10-28T03:08:00Z
+pinned_version=0.1.95
+skills_path=/private/tmp/claude-501/s/069698389900/scratchpad/venv/lib/python3.13/site-packages/metatables/_client_skills
+copied_at_utc=2026-12-28T11:59:56Z
 command=metatables copy-metatables-skills

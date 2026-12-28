@@ -252,13 +252,13 @@ class _KeyringTestCase(unittest.TestCase):
     SECRET = "BINANCE_CONNECTORS_DATA_KEY"
 
     def setUp(self) -> None:
-        from metatables.encryption import Keyring, set_keyring_source
+        from metatables import Keyring, set_keyring_source
 
         self.keyring = Keyring.new("2026-10")
         self.available = True
 
         def source(name: str) -> str:
-            from metatables.encryption import EncryptionError
+            from metatables import EncryptionError
 
             if name != self.SECRET or not self.available:
                 raise EncryptionError(
@@ -272,7 +272,7 @@ class _KeyringTestCase(unittest.TestCase):
         self.addCleanup(set_keyring_source, None)
 
     def envelope(self, plaintext: str, *, table: str, column: str) -> str:
-        from metatables.encryption import column_context, encrypt_value
+        from metatables import column_context, encrypt_value
 
         return encrypt_value(plaintext, keyring=self.keyring, context=column_context(table, column))
 
@@ -310,8 +310,8 @@ class EncryptedCredentialColumnTests(_KeyringTestCase):
         from sqlalchemy import update
         from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 
+        from metatables import is_envelope
         from metatables.compiled_sql.v1 import compile_sqlalchemy_statement
-        from metatables.encryption import is_envelope
         from src.account.binance_account_details import BinanceSpotAccountDetails as Model
         from src.account.services import BinanceCredentials, credential_column_values
 
@@ -336,9 +336,8 @@ class EncryptedCredentialColumnTests(_KeyringTestCase):
     def test_a_write_fails_closed_when_the_keyring_secret_is_unavailable(self) -> None:
         from sqlalchemy import update
 
-        from metatables import EncryptionError
+        from metatables import EncryptionError, forget_keyrings
         from metatables.compiled_sql.v1 import compile_sqlalchemy_statement
-        from metatables.encryption import forget_keyrings
         from src.account.binance_account_details import BinanceSpotAccountDetails as Model
 
         self.available = False
@@ -420,7 +419,7 @@ class CredentialReadPathTests(_KeyringTestCase):
         self.assertIn("invalid_envelope", str(refused.exception))
 
     def test_without_the_secret_the_read_fails_and_names_it(self) -> None:
-        from metatables.encryption import forget_keyrings
+        from metatables import forget_keyrings
         from src.account.services import CredentialsUnavailableError, credentials_from_detail_row
 
         row = self.row()

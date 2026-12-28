@@ -25,7 +25,7 @@ settled funding outcome is treated as observable at Binance's settlement
 timestamp. `Regular` and `Special` rows can coexist at the same timestamp;
 their source-event identities therefore include the rate type.
 If multiple revisions of one provider event are present, the accounting
-adapter blocks. ms-markets 1.0.16 does not yet release correction-tail replay,
+adapter blocks. ms-markets 6.6 has no correction-tail replay,
 so the connector neither applies both revisions nor silently selects one.
 
 The programmatic runner is:
@@ -43,7 +43,7 @@ create storage dynamically.
 
 ## Accounting Adapter
 
-`BinanceUsdmPerpetualFundingCashFlowModel` implements the ms-markets 1.0.16
+`BinanceUsdmPerpetualFundingCashFlowModel` implements ms-markets'
 `PositionCashFlowModel` contract. It reads the position held before a
 same-timestamp execution and calculates:
 
@@ -65,19 +65,18 @@ funding event.
 
 ## Position-Aware Integration
 
-The provider dataset and cash-flow kernel are composed with ms-markets 1.0.16
+The provider dataset and cash-flow kernel are composed with ms-markets'
 `PortfolioEngine`, strategy-owned `TargetWeightExecutionModel`, and explicit
 `InstrumentExecutionSpec` terms. Registration persists the exact Binance
 quantity step and a normalized execution-terms revision.
 
-`BinancePortfolioMarkTS` is the separate canonical daily execution-mark
-adapter. `BinanceUsdmVariationMarginCashFlowModel` settles mark-to-mark price
+`BinanceUsdmMarkTS` is the separate canonical daily execution-mark adapter; a price
+interpolation carried forward is not a mark. `BinanceUsdmVariationMarginCashFlowModel` settles mark-to-mark price
 P&L before same-time execution, while
 `BinanceUsdmVariationMarginValuationModel` assigns zero fair value to already
 settled perpetual positions. Funding and price P&L therefore enter settled cash
-once each. `PortfolioEventLedgerTS` remains the sole authoritative output, and
-the API reads pure ledger projections without accepting storage UIDs. Spot
-portfolios are unchanged.
+once each. The connector's `PortfolioEventLedgerTS` table is the authoritative
+output, and the API reads pure ledger projections without accepting storage UIDs.
 
 See [ADR 0014](../adr/0014-binance-perpetual-funding-portfolio-accounting.md)
 for the complete decision and remaining phases.

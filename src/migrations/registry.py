@@ -1,19 +1,17 @@
 """Project-owned MetaTable models managed by the project's Alembic migration provider.
 
-Mirrors the ms-markets ``migrations/registry.py`` pattern: collect the project's MetaTable models and
-let the ``metatables.migrations.build_metatable_model_registry`` helper keep only the managed
-MetaTable contracts and dedupe them. The resulting tuple is what ``src.migrations:migration``
-registers.
+Collect the project's MetaTable models and let the
+``metatables.migrations.build_metatable_model_registry`` helper keep only the managed MetaTable
+contracts and dedupe them. The resulting tuple is what ``src.migrations:migration`` registers.
 """
 
 from __future__ import annotations
 
-from msm.base import MarketsBase
-
 from metatables.migrations import build_metatable_model_registry
+from src.base import ProjectBase
 
 
-def _metatable_provider_model_sources() -> list[type[MarketsBase]]:
+def _metatable_provider_model_sources() -> list[type[ProjectBase]]:
     """The project-owned MetaTable models the project Alembic provider manages."""
 
     from src.account.binance_account_details import (
@@ -49,21 +47,21 @@ def _metatable_provider_model_sources() -> list[type[MarketsBase]]:
         BinancePortfolioMarkStorage,
         *project_market_data_configuration_models(),
         *project_portfolio_configuration_models(),
-        # The ms-markets portfolio contract instances this connector owns (ms-markets ADR 0047).
+        # The instances of ms-markets time-series contracts this connector owns (docs/adr/0024).
         *provider_series_models(),
     ]
 
 
-METATABLE_PROVIDER_MODELS: tuple[type[MarketsBase], ...] = tuple(
+METATABLE_PROVIDER_MODELS: tuple[type[ProjectBase], ...] = tuple(
     build_metatable_model_registry(
         _metatable_provider_model_sources(),
-        base=MarketsBase,
+        base=ProjectBase,
     )
 )
 """Project-owned MetaTable models managed by the project Alembic provider."""
 
 
-def metatable_provider_models() -> list[type[MarketsBase]]:
+def metatable_provider_models() -> list[type[ProjectBase]]:
     """Return the project-owned MetaTable provider model scope."""
 
     return list(METATABLE_PROVIDER_MODELS)

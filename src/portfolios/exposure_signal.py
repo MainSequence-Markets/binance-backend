@@ -131,14 +131,11 @@ class BinancePortfolioExposureSignal(SignalWeights):
     def source_signal(self) -> TimeIndexTableUpdater | TimeIndexTableRef:
         source = getattr(self, "_source_signal", None)
         if source is None:
-            # The source currency signal lives in this connector's signal instance too.
-            from .series_instances import (
-                provider_signal_weights_storage,
-                registered_time_index_meta_table,
-            )
+            # The source currency signal is in this connector's own signal table too.
+            from .series_instances import BinanceSignalWeightsStorage
 
             source = TimeIndexTableRef.from_uid(
-                str(registered_time_index_meta_table(provider_signal_weights_storage()).uid)
+                str(BinanceSignalWeightsStorage.get_time_index_meta_table().uid)
             )
             self._source_signal = source
         return source
@@ -238,11 +235,11 @@ def build_portfolio_exposure_signal(
     maximum_forward_fill_seconds: int,
     namespace: str | None = None,
 ) -> BinancePortfolioExposureSignal:
-    """Build the derived signal, bound to this connector's ``SignalWeightsTS`` instance.
+    """Build the derived signal, which writes this connector's own signal table and publishes.
 
-    Its ``signal_uid`` does not depend on the table (ms-markets ADR 0047).
+    Its ``signal_uid`` does not depend on the table.
     """
-    from .series_instances import provider_signal_weights_storage
+    from .series_instances import BinanceSignalWeightsStorage
 
     signal = BinancePortfolioExposureSignal.from_signal_configuration(
         BinancePortfolioExposureSignalConfig(
@@ -251,7 +248,7 @@ def build_portfolio_exposure_signal(
             valuation_quote_asset_uid=str(configuration.valuation_quote_asset_uid),
         ),
         namespace=namespace,
-        output_table=provider_signal_weights_storage(),
+        output_table=BinanceSignalWeightsStorage,
     )
     signal.set_source_maximum_forward_fill_seconds(maximum_forward_fill_seconds)
     if source_signal is not None:

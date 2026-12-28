@@ -381,65 +381,6 @@ def build_parser() -> argparse.ArgumentParser:
     portfolio_subparsers = portfolio_parser.add_subparsers(dest="portfolio_command", required=True)
     configure_portfolio_resource_commands(portfolio_subparsers)
 
-    prepare_prices_help = (
-        "Create, migrate, and verify the dynamic ms-markets portfolio price storage in the "
-        "local MetaTables runtime. Hosted environments are migrated by the deployment "
-        "workflow's migration Job."
-    )
-    portfolio_prepare_prices_parser = portfolio_subparsers.add_parser(
-        "prepare-interpolated-prices",
-        help=prepare_prices_help,
-        description=prepare_prices_help,
-    )
-    portfolio_prepare_prices_parser.add_argument(
-        "--frequency-id",
-        default="1d",
-        help="Bar cadence used as the portfolio valuation source (default: 1d).",
-    )
-    portfolio_prepare_prices_parser.add_argument(
-        "--revision-message",
-        default=None,
-        help="Optional Alembic revision message when a new dynamic table revision is required.",
-    )
-    portfolio_prepare_prices_parser.add_argument(
-        "--check-only",
-        action="store_true",
-        help=(
-            "Verify source and dynamic storage registration in the selected environment without "
-            "writes or migrations."
-        ),
-    )
-    portfolio_prepare_prices_parser.set_defaults(handler=_run_prepare_interpolated_prices)
-
-    move_series_help = (
-        "One-off: copy every signal and portfolio configuration's history from the ms-markets "
-        "core tables into this connector's instances and register their Markets catalog rows, "
-        "with the shared ms-markets series moves (ADR 0047). Run it once per Environment while "
-        "the schedules are held; re-running copies only the gaps. Without --execute it only "
-        "counts."
-    )
-    portfolio_move_series_parser = portfolio_subparsers.add_parser(
-        "move-series",
-        help=move_series_help,
-        description=move_series_help,
-    )
-    portfolio_move_series_parser.add_argument(
-        "--execute",
-        action="store_true",
-        help="Copy and register. Without it the command is a dry run.",
-    )
-    portfolio_move_series_parser.add_argument(
-        "--rollback",
-        action="store_true",
-        help=(
-            "Copy the rows the instances gained back into the core tables, remove each "
-            "portfolio's Markets catalog row and clear the moved signals' bindings. Run it from a "
-            "checkout of this release after deploying the previous one, with the schedules held; "
-            "it needs Writer on mainsequence.markets."
-        ),
-    )
-    portfolio_move_series_parser.set_defaults(handler=_run_portfolio_move_series)
-
     portfolio_market_cap_parser = portfolio_subparsers.add_parser(
         "market-cap",
         help="Build + run a market-cap-weighted portfolio for a Binance market-cap AssetCategory.",
@@ -701,40 +642,6 @@ def _run_create_market_cap_portfolio(args: argparse.Namespace) -> int:
         f"(uid={result.portfolio_uid}, assets={result.asset_count}, frequency={result.frequency_id})"
     )
     return 0
-
-
-def _run_prepare_interpolated_prices(args: argparse.Namespace) -> int:
-    from ..portfolios.interpolated_prices_setup import (
-        prepare_interpolated_prices_schema,
-    )
-
-    try:
-        result = prepare_interpolated_prices_schema(
-            frequency_id=args.frequency_id,
-            revision_message=args.revision_message,
-            check_only=args.check_only,
-            emit=print,
-        )
-    except ValueError as exc:
-        raise CliError(str(exc), exit_code=2) from exc
-
-    verb = "Verified" if args.check_only else "Prepared"
-    print(
-        f"{verb} {result.interpolated_table_name} "
-        f"(uid={result.interpolated_table_uid}, source={result.source_table_name}, "
-        f"source_uid={result.source_table_uid}, cadence={result.source_cadence})"
-    )
-    return 0
-
-
-def _run_portfolio_move_series(args: argparse.Namespace) -> int:
-    import json
-
-    from ..portfolios.series_cutover import move_series
-
-    report = move_series(dry_run=not args.execute, rollback=args.rollback, emit=print)
-    print(json.dumps(report.summary(), default=str, indent=2, sort_keys=True))
-    return 1 if args.execute and report.pending else 0
 
 
 def _run_portfolio_mkcap(args: argparse.Namespace) -> int:

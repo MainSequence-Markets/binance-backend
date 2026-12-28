@@ -91,28 +91,13 @@ class FullAccountPortfolioWorkflowTests(unittest.TestCase):
                 "binance_connectors__asset_char",
                 "binance_connectors__mktcap_1d",
                 "binance_connectors__barstrd_1d",
+                "binance_connectors__signalweightsts__main",
+                "binance_connectors__portfoliorebalancestatets__engine",
+                "binance_connectors__portfoliocalendareventsts__engine",
+                "binance_connectors__portfolioeventledgerts__engine",
+                "binance_connectors__interpolatedpricests__cbfe79d41bcedb52",
             ],
         )
-
-    def test_verify_interpolated_prices_uses_check_only_service(self) -> None:
-        result = SimpleNamespace(
-            source_table_name="source_physical_table",
-            source_table_uid="source-uid",
-            source_cadence="1d",
-            interpolated_table_name="dynamic_physical_table",
-            interpolated_table_uid="dynamic-uid",
-        )
-        with (
-            patch(
-                "src.portfolios.interpolated_prices_setup.prepare_interpolated_prices_schema",
-                return_value=result,
-            ) as prepare,
-            patch.object(workflow, "_print_section"),
-            patch.object(workflow, "_print_kv"),
-        ):
-            workflow._verify_interpolated_prices_schema(frequency_id="1d")
-
-        prepare.assert_called_once_with(frequency_id="1d", check_only=True, emit=print)
 
     def test_example_never_runs_migration_commands(self) -> None:
         source = Path(workflow.__file__).read_text()

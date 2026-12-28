@@ -18,9 +18,8 @@ import msm.repositories.base
 import pytest
 from msm.repositories.base import MarketsRepositoryContext
 
-import metatables.runtime_context
-from metatables import DataSourceResolutionError
-from metatables.runtime_contract import RuntimeContext
+import metatables.client.runtime_context
+from metatables import DataSourceResolutionError, RuntimeContext
 from src.market_data import configurations
 from src.universes import sources
 
@@ -58,7 +57,9 @@ def _compiled_listing_operations(monkeypatch, module, function_name, runtime) ->
         executed.append(operation)
         return {"rows": []}
 
-    monkeypatch.setattr(metatables.runtime_context, "get_runtime_context", get_runtime_context)
+    monkeypatch.setattr(
+        metatables.client.runtime_context, "get_runtime_context", get_runtime_context
+    )
     monkeypatch.setattr(module, "_start_runtime", lambda: None)
     monkeypatch.setattr(
         msm.bootstrap,

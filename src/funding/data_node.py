@@ -76,6 +76,15 @@ class BinanceFundingAssetBinding:
     binance_symbol: str
 
 
+def _latest_event(progress: Any) -> dt.datetime | None:
+    """The latest time in one Asset's stored progress, which has one entry per event and revision."""
+
+    if not isinstance(progress, Mapping):
+        return progress
+    times = [time for time in map(_latest_event, progress.values()) if time is not None]
+    return max(times, default=None)
+
+
 def funding_source_event_identifier(*, symbol: str, funding_time_ms: int, rate_type: str) -> str:
     """Return the stable identity of one Binance funding event."""
 
@@ -130,7 +139,8 @@ def normalize_funding_history_payload(
             raise ValueError(f"Binance funding rate for {symbol} must be finite.")
         if not math.isfinite(mark_price) or mark_price <= 0:
             raise ValueError(f"Binance funding mark price for {symbol} must be positive.")
-        time_index = pd.Timestamp(funding_time_ms, unit="ms", tz="UTC")
+        # Nanoseconds: the only unit MetaTables takes in a time index.
+        time_index = pd.Timestamp(funding_time_ms, unit="ms", tz="UTC").as_unit("ns")
         if time_index < start_time or time_index > end_time:
             raise ValueError(
                 f"Binance funding event for {symbol} falls outside the requested window."
@@ -297,7 +307,9 @@ class BinancePerpetualFundingRateDataNode(AssetTimestampedUpdater):
         end = end.astimezone(UTC)
         frames: list[pd.DataFrame] = []
         for identifier, binding in self._resolve_asset_bindings().items():
-            last_update = self.update_statistics.get_last_update_for_identity(identifier)
+            last_update = _latest_event(
+                self.update_statistics.get_last_update_for_identity(identifier)
+            )
             start = (
                 self.get_offset_start()
                 if last_update is None

@@ -9,7 +9,7 @@ output tables (via ``_required_output_table()`` for the fixed-identity imbalance
 the declarations before an updater runs.
 
 These mirror the ms-markets storage pattern (``msm/data_nodes/storage.py``): subclass the
-``MarketsTimeIndexMetaTableMixin, MarketsBase`` time-indexed bases, declare ``time_index`` +
+``MarketsTimeIndexMetaTableMixin, ProjectBase`` time-indexed bases, declare ``time_index`` +
 ``asset_identifier`` + the payload columns. Project-owned tables declare
 ``__markets_base_identifier__``; ms-markets derives the active namespaced logical identifier. The
 per-frequency kline/trade tables set ``__cadence__`` to the bar interval (``1m``, ``1h``, ``1d`` …).
@@ -19,12 +19,12 @@ import datetime as dt
 from functools import lru_cache
 from typing import Any, ClassVar
 
-from msm.base import MarketsBase
 from msm.models import AssetTable
 from msm.settings import ASSET_IDENTIFIER_DIMENSION
 from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, String
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, declared_attr, mapped_column
 
+from ..base import ProjectBase
 from ..binance_raw_locations import normalize_frequency_id
 from ..metatable_mixins import BinanceMarketsTimeIndexMetaTableMixin, ProjectStorageNameMixin
 
@@ -33,6 +33,7 @@ def _time_index_column() -> Mapped[dt.datetime]:
     return mapped_column(
         DateTime(timezone=True),
         nullable=False,
+        sort_order=-2,  # The index columns come first, in index order.
         info={"label": "Time Index", "description": "Bar close time as a UTC timestamp."},
     )
 
@@ -48,11 +49,9 @@ def _asset_identifier_column() -> Mapped[str]:
 
     return mapped_column(
         String(255),
-        ForeignKey(
-            f"{AssetTable.__table__.fullname}.unique_identifier",
-            ondelete="RESTRICT",
-        ),
+        ForeignKey(AssetTable.__table__.c.unique_identifier, ondelete="RESTRICT"),
         nullable=False,
+        sort_order=-1,
         info={
             "label": "Asset Identifier",
             "description": "Binance asset unique identifier, for example BTC/USDT__BINANCE.",
@@ -63,7 +62,7 @@ def _asset_identifier_column() -> Mapped[str]:
 class _BinanceKlineBarsColumns:
     """Shared column schema for Binance kline bar tables (one concrete table per frequency).
 
-    Plain (non-MetaTable) mixin: it must NOT inherit ``MarketsTimeIndexMetaTableMixin``/``MarketsBase``,
+    Plain (non-MetaTable) mixin: it must NOT inherit ``MarketsTimeIndexMetaTableMixin``/``ProjectBase``,
     because ms-markets 0.0.32 runs ``__init_subclass__`` on every such subclass and requires each to
     declare its own authored identity — an abstract shared base cannot. The per-frequency
     factory combines this mixin with the Markets bases and supplies the identifier.
@@ -74,7 +73,13 @@ class _BinanceKlineBarsColumns:
     __index_names__: ClassVar[list[str]] = ["time_index", ASSET_IDENTIFIER_DIMENSION]
 
     time_index: Mapped[dt.datetime] = _time_index_column()
-    asset_identifier: Mapped[str] = _asset_identifier_column()
+
+    @declared_attr
+    def asset_identifier(cls) -> Mapped[str]:
+        # Declared per table: SQLAlchemy copies a mixin's plain column with its key as text, which
+        # ``ProjectBase``'s metadata, without Markets tables, cannot resolve.
+        return _asset_identifier_column()
+
     open: Mapped[float] = mapped_column(Float, info={"label": "Open", "description": "Bar open price."})
     high: Mapped[float] = mapped_column(Float, info={"label": "High", "description": "Bar high price."})
     low: Mapped[float] = mapped_column(Float, info={"label": "Low", "description": "Bar low price."})
@@ -121,7 +126,13 @@ class _BinanceTradeTimeBarsColumns:
     __index_names__: ClassVar[list[str]] = ["time_index", ASSET_IDENTIFIER_DIMENSION]
 
     time_index: Mapped[dt.datetime] = _time_index_column()
-    asset_identifier: Mapped[str] = _asset_identifier_column()
+
+    @declared_attr
+    def asset_identifier(cls) -> Mapped[str]:
+        # Declared per table: SQLAlchemy copies a mixin's plain column with its key as text, which
+        # ``ProjectBase``'s metadata, without Markets tables, cannot resolve.
+        return _asset_identifier_column()
+
     open: Mapped[float] = mapped_column(Float, info={"label": "Open", "description": "Bar open price."})
     high: Mapped[float] = mapped_column(Float, info={"label": "High", "description": "Bar high price."})
     low: Mapped[float] = mapped_column(Float, info={"label": "Low", "description": "Bar low price."})
@@ -144,7 +155,7 @@ class _BinanceTradeTimeBarsColumns:
 
 
 class BinanceTradeImbalanceBarsStorage(
-    ProjectStorageNameMixin, BinanceMarketsTimeIndexMetaTableMixin, MarketsBase
+    ProjectStorageNameMixin, BinanceMarketsTimeIndexMetaTableMixin, ProjectBase
 ):
     """Binance information-driven (tick-rule imbalance) bars keyed by asset unique identifier."""
 
@@ -195,7 +206,7 @@ def _build_kline_bars_storage(normalized: str) -> type:
     identifier = f"binance_{normalized}_kline_bars"
     return type(
         f"BinanceKlineBarsStorage_{normalized}",
-        (_BinanceKlineBarsColumns, ProjectStorageNameMixin, BinanceMarketsTimeIndexMetaTableMixin, MarketsBase),
+        (_BinanceKlineBarsColumns, ProjectStorageNameMixin, BinanceMarketsTimeIndexMetaTableMixin, ProjectBase),
         {
             "__markets_base_identifier__": identifier,
             "__cadence__": normalized,
@@ -222,7 +233,7 @@ def _build_trade_time_bars_storage(normalized: str) -> type:
     identifier = f"binance_{normalized}_trade_bars"
     return type(
         f"BinanceTradeTimeBarsStorage_{normalized}",
-        (_BinanceTradeTimeBarsColumns, ProjectStorageNameMixin, BinanceMarketsTimeIndexMetaTableMixin, MarketsBase),
+        (_BinanceTradeTimeBarsColumns, ProjectStorageNameMixin, BinanceMarketsTimeIndexMetaTableMixin, ProjectBase),
         {
             "__markets_base_identifier__": identifier,
             "__cadence__": normalized,

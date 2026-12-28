@@ -1,13 +1,14 @@
 """Build a market-cap-weighted portfolio from a Binance market-cap AssetCategory (ADR 0008 §4).
 
-Orchestration only — the weights (ms-markets ``MarketCap`` signal), execution (``ImmediateSignal``) and
-NAV (``PortfoliosUpdater``) are reused unchanged from ``msm_portfolios``. This module:
+Orchestration only — the weights (ms-markets ``MarketCap`` signal), execution (``ImmediateSignal``)
+and the ledger that gives the NAV are reused unchanged from ``msm_portfolios``. This module:
 
 1. resolves the universe (the category's member assets) and the per-asset supply anchor,
-2. publishes the return-anchored market-cap series (``BinanceMarketCap``),
-3. configures + runs the ``MarketCap`` signal + ``PortfoliosUpdater``,
-4. pre-registers the portfolio identity via ``Portfolio.upsert``; ``PortfoliosUpdater.run``
-   links the produced DataNode uids through the current ms-markets registration contract.
+2. updates the source bars, and starts the signal once every asset has a price,
+3. configures the return-anchored market-cap series (``BinanceMarketCap``), the ``MarketCap``
+   signal over it, the prices and the ledger,
+4. runs that graph with ms-markets' ``run_portfolio``, which publishes the portfolio's weights and
+   values (docs/adr/0024).
 
 Heavy ms-markets imports are deferred into ``build_market_cap_portfolio`` so this module imports
 offline; the actual run needs auth + the migrated portfolio/market-cap tables.
@@ -15,39 +16,37 @@ offline; the actual run needs auth + the migrated portfolio/market-cap tables.
 
 from __future__ import annotations
 
-import datetime as dt
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Callable
 
 import pandas as pd
-from msm.settings import ASSET_IDENTIFIER_DIMENSION
 from pydantic import BaseModel, ConfigDict
 
 from ..binance_raw_locations import normalize_frequency_id
 from ..data_nodes import BinanceTradeTimeBarsConfig, BinanceTradeTimeBarsNode
-from ..settings import BINANCE_FUTURES_UID_SUFFIX, PROJECT_TABLE_APP
-from .calendar import ensure_crypto_24_7_calendar
+from ..settings import BINANCE_FUTURES_UID_SUFFIX
+from .calendar import ensure_crypto_24_7_calendar, link_assets_to_crypto_24_7_calendar
 from .config import (
     DEFAULT_COMMISSION_FEE,
+    DEFAULT_INITIAL_NAV,
     DEFAULT_NUM_TOP_ASSETS,
     DEFAULT_PORTFOLIO_FREQUENCY_ID,
     PORTFOLIO_CALENDAR_IDENTIFIER,
+    PORTFOLIO_HISTORY_START,
     PORTFOLIO_INDEX_TYPE,
     build_portfolio_unique_identifier,
     build_published_index_unique_identifier,
 )
+from .execution import ConfigurationPortfolio, portfolio_calendar_events
 from .market_cap_series import (
     BinanceMarketCap,
     BinanceMarketCapStorage,
 )
-from .market_cap_signal import BinanceMarketCapSignal
-from .prices import resolve_bars_table_uid
-from .valuation import PortfolioValuationResolver, ValuationMappedPortfoliosDataNode
+from .prices import build_held_asset_prices
+from .valuation import PortfolioValuationResolver
 
 EmitFn = Callable[[str], None]
-_PORTFOLIO_CALENDAR_START = dt.date(2018, 1, 1)
-_PORTFOLIO_CALENDAR_END = dt.date(2028, 1, 1)
 
 
 @dataclass(frozen=True)
@@ -230,8 +229,13 @@ def _resolve_portfolio_market_cap_bindings(
     return bindings
 
 
-def _interpolated_price_asset_scope(asset_identifiers: Sequence[str]) -> list[str]:
-    return list(dict.fromkeys(str(asset_identifier) for asset_identifier in asset_identifiers))
+def _portfolio_quote_asset(bindings: Sequence[PortfolioMarketCapAssetBinding]) -> str:
+    """The one Asset every held Asset is priced in: the portfolio's currency."""
+
+    quotes = sorted({binding.quote_asset_unique_identifier for binding in bindings})
+    if len(quotes) != 1:
+        raise ValueError(f"A portfolio needs one quote Asset; its Assets are priced in {quotes!r}.")
+    return quotes[0]
 
 
 def _market_cap_signal_asset_scope(
@@ -251,57 +255,24 @@ def _emit(emit: EmitFn | None, line: str) -> None:
         emit(line)
 
 
-def _run_result_failed(result: Any) -> bool:
-    if isinstance(result, tuple) and result:
-        return bool(result[0])
-    if isinstance(result, dict):
-        return any(_run_result_failed(value) for value in result.values())
-    return False
+def _publication_summary(publication: Any) -> str:
+    if publication is None:
+        return "nothing new"
+    return f"{publication.written:,} new rows, through {publication.last_time}"
 
 
-def _run_result_frame(result: Any) -> pd.DataFrame | None:
-    if isinstance(result, pd.DataFrame):
-        return result
-    if isinstance(result, tuple):
-        for item in result:
-            frame = _run_result_frame(item)
-            if frame is not None:
-                return frame
-    if isinstance(result, dict):
-        for item in result.values():
-            frame = _run_result_frame(item)
-            if frame is not None:
-                return frame
-    return None
+def _signal_start(source_bars_node: Any, asset_identifiers: Sequence[str]) -> pd.Timestamp:
+    """The latest first bar of ``asset_identifiers``; the signal starts after it.
 
+    ``MarketCap`` weights an Asset over its whole window, also before its first market cap, and a
+    rebalance cannot size an Asset that had no price yet.
+    """
 
-def _raise_if_run_failed(result: Any, label: str) -> None:
-    if _run_result_failed(result):
-        raise RuntimeError(f"{label} DataNode update failed. See SDK logs above for details.")
-
-
-def _frame_summary(frame: pd.DataFrame | None) -> str:
-    if frame is None:
-        return "result frame unavailable"
-    if frame.empty:
-        return "0 rows"
-
-    parts = [f"{len(frame):,} rows"]
-    if ASSET_IDENTIFIER_DIMENSION in frame.index.names:
-        assets = frame.index.get_level_values(ASSET_IDENTIFIER_DIMENSION).unique()
-        parts.append(f"{len(assets):,} assets")
-    if "time_index" in frame.index.names:
-        time_index = frame.index.get_level_values("time_index")
-        parts.append(f"{time_index.min()} -> {time_index.max()}")
-    return ", ".join(parts)
-
-
-def _ensure_portfolio_calendar(emit: EmitFn | None = None) -> Any:
-    return ensure_crypto_24_7_calendar(
-        valid_from=_PORTFOLIO_CALENDAR_START,
-        valid_to=_PORTFOLIO_CALENDAR_END,
-        emit=emit,
-    )
+    first_bars = source_bars_node.output_metadata.get_data_updates().index_min or {}
+    without_bars = sorted(set(asset_identifiers) - set(first_bars))
+    if without_bars:
+        raise ValueError("Source bars are missing for: " + ", ".join(without_bars))
+    return max(pd.Timestamp(first_bars[identifier]) for identifier in asset_identifiers)
 
 
 def _market_cap_time_series_identifier() -> str:
@@ -354,36 +325,6 @@ def _build_source_bars_node(
     return node
 
 
-class _ProjectPortfolioResolver:
-    """Minimal portfolio resolver for ``PortfoliosUpdater.set_portfolio_configuration``.
-
-    The engine asks the resolver to map a configuration hash to a ``Portfolio`` row.
-    Published indexes are optional references on the portfolio; they are not portfolio
-    identity and are not used for portfolio weights/values storage.
-    """
-
-    def __init__(self, *, portfolio) -> None:
-        self._portfolio = portfolio
-
-    def get_or_create_from_configuration_hash(self, *_args, **_kwargs):
-        return self._portfolio
-
-
-def _upsert_portfolio_identity(
-    *,
-    unique_identifier: str,
-    calendar_uid: str,
-    published_index_uid: str,
-) -> Any:
-    from msm.api.portfolios import Portfolio
-
-    return Portfolio.upsert(
-        unique_identifier=unique_identifier,
-        calendar_uid=calendar_uid,
-        published_index_uid=published_index_uid,
-    )
-
-
 def build_market_cap_portfolio(
     asset_category_unique_identifier: str,
     *,
@@ -405,34 +346,31 @@ def build_market_cap_portfolio(
     frequency_id = normalize_market_cap_portfolio_frequency(frequency_id)
 
     from msm.api.indices import Index, IndexType
+    from msm_portfolios.accounting import (
+        MarketPriceValuationModel,
+        PortfolioAccountingConfiguration,
+    )
     from msm_portfolios.configuration import (
         BacktestingWeightsConfig,
         MarketsTimeSeries,
         PortfolioBuildConfiguration,
         PortfolioConfiguration,
-        PortfolioExecutionConfiguration,
         PortfolioMarketsConfig,
-        ValuationAlignmentPolicy,
     )
-    from msm_portfolios.contrib.prices.updaters import (
-        InterpolatedPrices,
-        InterpolatedPricesConfig,
+    from msm_portfolios.contrib.signals.market_cap import MarketCap, MarketCapConfig
+    from msm_portfolios.rebalance_strategy import (
+        ImmediateSignal,
+        ProportionalExecutionCostModel,
     )
-    from msm_portfolios.contrib.signals.market_cap import MarketCapConfig
-    from msm_portfolios.rebalance_strategy import ImmediateSignal
+    from msm_portfolios.recipes import run_portfolio
 
     from ..assets.binance_spot_scope import (
         resolve_spot_assets_from_category_unique_identifier,
     )
-    from .interpolated_prices_schema import (
-        assert_interpolated_prices_storage_registered,
-        source_cadence_from_meta_table,
-    )
     from .series_instances import (
-        interpolated_prices_storage_arguments,
-        portfolio_series_tables,
-        provider_signal_weights_storage,
-        register_portfolio_series,
+        BinancePortfolioEventLedgerStorage,
+        BinancePortfolioRebalanceStateStorage,
+        BinanceSignalWeightsStorage,
     )
 
     # 1. Universe + supply anchor -----------------------------------------------------------------
@@ -484,8 +422,17 @@ def build_market_cap_portfolio(
         namespace=namespace,
         emit=emit,
     )
-    bars_table_uid = resolve_bars_table_uid(frequency_id)
-    _emit(emit, f"source bars table uid: {bars_table_uid}")
+    _emit(emit, "updating source bars ...")
+    source_bars_node.run(update_tree=False)
+    signal_start = _signal_start(
+        source_bars_node,
+        [
+            binding.asset_identifier
+            for binding in portfolio_market_cap_bindings
+            if binding.spot_reference_asset_unique_identifier in supply_map
+        ],
+    )
+    _emit(emit, f"every asset has a price from {signal_start}; the signal starts after it")
 
     market_cap_node = BinanceMarketCap(
         source_price_instance=source_bars_node,
@@ -496,42 +443,17 @@ def build_market_cap_portfolio(
 
     # 3. ms-markets config: assets + prices + market-cap signal + rebalance -----------------------
     _emit(emit, "configuring MarketCap signal and immediate rebalance strategy ...")
-    price_asset_scope = _interpolated_price_asset_scope(source_price_asset_identifiers)
+    quote_asset_identifier = _portfolio_quote_asset(portfolio_market_cap_bindings)
     signal_asset_scope = _market_cap_signal_asset_scope(portfolio_market_cap_bindings)
     valuation_resolver = PortfolioValuationResolver.from_bindings(portfolio_market_cap_bindings)
     _emit(
         emit,
         "portfolio scopes resolved: "
         f"{len(signal_asset_scope):,} held assets, "
-        f"{len(price_asset_scope):,} source price assets, "
+        f"{len(source_price_asset_identifiers):,} source price assets, "
         f"{len(market_cap_asset_identifiers):,} market-cap assets",
     )
-    from metatables import TimeIndexMetaTable
-
-    source_meta_table = TimeIndexMetaTable.get(uid=bars_table_uid)
-    source_cadence = source_cadence_from_meta_table(source_meta_table)
-    interpolated_storage, interpolated_meta_table = assert_interpolated_prices_storage_registered(
-        source_time_index_meta_table_uid=bars_table_uid,
-        source_cadence=source_cadence,
-        upsample_frequency_id=frequency_id,
-    )
-    _emit(
-        emit,
-        "interpolated prices storage ready: "
-        f"{interpolated_storage.__table__.name} "
-        f"(uid={getattr(interpolated_meta_table, 'uid', None)})",
-    )
-    interpolated_prices_node = InterpolatedPrices(
-        interpolation_config=InterpolatedPricesConfig(
-            asset_list=price_asset_scope,
-            upsample_frequency_id=frequency_id,
-            intraday_bar_interpolation_rule="ffill",
-            source_price_instance=source_bars_node,
-        ),
-        hash_namespace=namespace,
-        **interpolated_prices_storage_arguments(),
-    )
-    signal = BinanceMarketCapSignal.from_signal_configuration(
+    signal = MarketCap.from_signal_configuration(
         MarketCapConfig(
             asset_list=signal_asset_scope,
             market_cap_time_series=MarketsTimeSeries(
@@ -542,20 +464,40 @@ def build_market_cap_portfolio(
             num_top_assets=num_top_assets,
         ),
         namespace=namespace,
-        output_table=provider_signal_weights_storage(),
+        output_table=BinanceSignalWeightsStorage,
     )
     _attach_market_cap_source(signal, market_cap_node)
-    rebalancer = ImmediateSignal()
+    signal.OFFSET_START = signal_start.to_pydatetime()
 
     portfolio_configuration = PortfolioConfiguration(
         portfolio_build_configuration=PortfolioBuildConfiguration(
-            valuation_source_instance=interpolated_prices_node,
+            valuation_source_instance=build_held_asset_prices(
+                source=source_bars_node,
+                price_asset_by_held_asset=valuation_resolver.price_asset_by_held_asset,
+                quote_asset_identifier=quote_asset_identifier,
+                hash_namespace=namespace,
+            ),
             valuation_column="close",
-            valuation_alignment_policy=ValuationAlignmentPolicy(),
-            execution_configuration=PortfolioExecutionConfiguration(commission_fee=commission_fee),
+            valuation_asset_identifier=quote_asset_identifier,
             backtesting_weights_configuration=BacktestingWeightsConfig(
                 signal_weights_instance=signal,
-                rebalance_strategy_instance=rebalancer,
+                rebalance_strategy_instance=ImmediateSignal(
+                    calendar_events_instance=portfolio_calendar_events(
+                        calendar_identifier=PORTFOLIO_CALENDAR_IDENTIFIER
+                    ),
+                    calendar_identifier=PORTFOLIO_CALENDAR_IDENTIFIER,
+                    execution_cost_model_instances=(
+                        ProportionalExecutionCostModel(rate=commission_fee),
+                    ),
+                ),
+            ),
+            # The signal is computed in the run, so the ledger opens before any signal can start.
+            accounting_configuration=PortfolioAccountingConfiguration(
+                initial_nav=DEFAULT_INITIAL_NAV,
+                initial_state_time_index=PORTFOLIO_HISTORY_START,
+                position_valuation_model_instance=MarketPriceValuationModel(
+                    fail_on_missing_values=True
+                ),
             ),
         ),
         portfolio_markets_configuration=PortfolioMarketsConfig(
@@ -563,9 +505,10 @@ def build_market_cap_portfolio(
         ),
     )
 
-    # 4. Identity (calendar + index + portfolio), then run the graph ----------------------------
+    # 4. Identity (calendar + index + portfolio), then run the graph and publish -----------------
     _emit(emit, "ensuring crypto 24/7 calendar and portfolio identity ...")
-    calendar = _ensure_portfolio_calendar(emit=emit)
+    calendar = ensure_crypto_24_7_calendar()
+    link_assets_to_crypto_24_7_calendar(source_price_asset_identifiers)
     IndexType.upsert(
         index_type=PORTFOLIO_INDEX_TYPE,
         display_name="Portfolio",
@@ -578,50 +521,28 @@ def build_market_cap_portfolio(
         calculation_method="custom",
         value_format="decimal",
     )
-    portfolio_unique_identifier = build_portfolio_unique_identifier(
-        asset_category_unique_identifier
-    )
-    portfolio = _upsert_portfolio_identity(
-        unique_identifier=portfolio_unique_identifier,
-        calendar_uid=calendar.uid,
-        published_index_uid=published_index.uid,
-    )
-
-    tables = portfolio_series_tables()
-    portfolio_values_node = ValuationMappedPortfoliosDataNode(
+    _emit(emit, "running the portfolio graph ...")
+    run = run_portfolio(
+        portfolio_configuration,
+        rebalance_output_table=BinancePortfolioRebalanceStateStorage,
+        event_ledger_output_table=BinancePortfolioEventLedgerStorage,
         namespace=namespace,
-        portfolio_configuration=portfolio_configuration,
-        portfolio_resolver=_ProjectPortfolioResolver(portfolio=portfolio),
+        portfolio_resolver=ConfigurationPortfolio(
+            build_portfolio_unique_identifier(asset_category_unique_identifier),
+            calendar.uid,
+            published_index_uid=published_index.uid,
+        ),
         portfolio_description=(
             f"Return-anchored market-cap portfolio for {asset_category_unique_identifier}."
         ),
-        output_table=tables.values,
-        weights_output_table=tables.weights,
-        rebalance_output_table=tables.rebalance_state,
-    ).set_valuation_resolver(valuation_resolver)
-    _emit(emit, "running ms-markets portfolio values DataNode graph ...")
-    portfolio_result = portfolio_values_node.run(
-        update_tree=True,
-        update_pointers=True,
     )
-    _raise_if_run_failed(portfolio_result, "Portfolio values")
-    registered_portfolio = portfolio_result["portfolio"]
-    _emit(
-        emit,
-        f"portfolio DataNode graph completed: {_frame_summary(_run_result_frame(portfolio_result))}",
-    )
-    # Markets reads the portfolio from the instances through its catalog row (ADR 0047).
-    catalog = register_portfolio_series(
-        portfolio_uid=registered_portfolio.uid,
-        exposure_type="spot_currency",
-        signal_uid=signal.signal_uid,
-    )
-    _emit(emit, f"portfolio catalog row: {getattr(catalog, 'population_state', catalog)}")
+    _emit(emit, f"published portfolio weights: {_publication_summary(run.weights)}")
+    _emit(emit, f"published portfolio values: {_publication_summary(run.values)}")
 
     return PortfolioBuildResult(
         asset_category_unique_identifier=asset_category_unique_identifier,
-        portfolio_unique_identifier=portfolio_unique_identifier,
-        portfolio_uid=str(registered_portfolio.uid),
+        portfolio_unique_identifier=str(run.portfolio.unique_identifier),
+        portfolio_uid=str(run.portfolio.uid),
         asset_count=len(signal_asset_scope),
         frequency_id=frequency_id,
     )

@@ -7,10 +7,7 @@ from types import SimpleNamespace
 from typing import Any, ClassVar
 
 from msm.api.base import operation_result_rows
-from msm.base import (
-    MarketsBase,
-    markets_table_args,
-)
+from msm.base import markets_table_args
 from msm.models import AssetTable
 from msm.repositories.base import MarketsRepositoryContext
 from msm.repositories.crud import upsert_model
@@ -19,6 +16,7 @@ from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON, Uuid
 
+from ..base import ProjectBase
 from ..metatable_mixins import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 from ..settings import (
     BINANCE_COINM_FUTURES_MARKET_TYPE,
@@ -36,7 +34,7 @@ BINANCE_COINM_FUTURES_ASSET_FAMILY = "coinm_futures"
 
 
 class BinanceAssetCharacteristicsTable(
-    ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, MarketsBase
+    ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, ProjectBase
 ):
     """Binance-owned asset details stored outside generic ms-markets tables."""
 
@@ -55,10 +53,7 @@ class BinanceAssetCharacteristicsTable(
 
     asset_uid: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey(
-            f"{AssetTable.__table__.fullname}.uid",
-            ondelete="CASCADE",
-        ),
+        ForeignKey(AssetTable.__table__.c.uid, ondelete="CASCADE"),
         primary_key=True,
         nullable=False,
         info={

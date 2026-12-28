@@ -191,7 +191,47 @@ def build_derived_market_cap_signal_frame(
     return flat.set_index(["time_index", ASSET_IDENTIFIER]).sort_index()
 
 
-class BinanceUniverseMarketCapSignal(SignalWeights):
+class _SignalReadByPortfolios(SignalWeights):
+    """A signal its own Job computes, and every portfolio's run only reads.
+
+    ms-markets runs a computed signal as a node of its portfolio's graph. This connector's signal
+    Job plans the Universe and ingests the market caps of one observation before it computes the
+    weights, so a portfolio's run has no observation to add: the node writes nothing there, and the
+    rebalance reads the rows the Job wrote.
+    """
+
+    _portfolio_asset_identifiers: tuple[str, ...] | None = None
+
+    def read_in_portfolio(self, asset_identifiers: Sequence[str]) -> "_SignalReadByPortfolios":
+        """Run in a portfolio's graph, which reads the weights of ``asset_identifiers``.
+
+        They are every Asset the signal ever weighted, not only its current members: a first run
+        rebalances the signal's whole history. They do not enter the signal's identity.
+        """
+        assets = tuple(sorted({str(value) for value in asset_identifiers}))
+        if not assets:
+            raise ValueError("A portfolio reads the weights of at least one Asset.")
+        self._portfolio_asset_identifiers = assets
+        return self
+
+    def get_asset_list(self) -> list[str] | None:
+        if self._portfolio_asset_identifiers is not None:
+            return list(self._portfolio_asset_identifiers)
+        return self._computed_asset_list()
+
+    def _calculate_signal_weights(self) -> pd.DataFrame:
+        if self._portfolio_asset_identifiers is not None:
+            return pd.DataFrame()
+        return self._compute_observation()
+
+    def _computed_asset_list(self) -> list[str] | None:
+        raise NotImplementedError
+
+    def _compute_observation(self) -> pd.DataFrame:
+        raise NotImplementedError
+
+
+class BinanceUniverseMarketCapSignal(_SignalReadByPortfolios):
     """Publish one complete current-Universe market-cap observation to canonical storage."""
 
     @property
@@ -231,16 +271,6 @@ class BinanceUniverseMarketCapSignal(SignalWeights):
     def dependencies(self) -> dict[str, TimeIndexTableUpdater | TimeIndexTableRef]:
         return {"market_cap_source": self.market_cap_source}
 
-    def set_runtime_asset_list(
-        self, asset_identifiers: Sequence[str]
-    ) -> "BinanceUniverseMarketCapSignal":
-        """Attach an already-published current signal scope without changing identity."""
-        assets = sorted({str(value) for value in asset_identifiers})
-        if not assets:
-            raise ValueError("Runtime signal scope must not be empty.")
-        self._runtime_asset_identifiers = assets
-        return self
-
     def set_runtime_observation(
         self,
         *,
@@ -254,7 +284,7 @@ class BinanceUniverseMarketCapSignal(SignalWeights):
         self._runtime_asset_identifiers = assets
         return self
 
-    def get_asset_list(self) -> list[str] | None:
+    def _computed_asset_list(self) -> list[str] | None:
         runtime_assets = getattr(self, "_runtime_asset_identifiers", None)
         if runtime_assets is not None:
             return list(runtime_assets)
@@ -286,7 +316,7 @@ class BinanceUniverseMarketCapSignal(SignalWeights):
             ]
         )
 
-    def _calculate_signal_weights(self) -> pd.DataFrame:
+    def _compute_observation(self) -> pd.DataFrame:
         from src.universes import get_asset_universe, get_universe_source
         from src.universes.materialized import list_asset_universe_assets
 
@@ -338,7 +368,7 @@ class BinanceUniverseMarketCapSignal(SignalWeights):
         )
 
 
-class BinanceDerivedUniverseMarketCapSignal(SignalWeights):
+class BinanceDerivedUniverseMarketCapSignal(_SignalReadByPortfolios):
     """Publish market-cap weights directly on materialized derived target Assets."""
 
     @property
@@ -398,25 +428,20 @@ class BinanceDerivedUniverseMarketCapSignal(SignalWeights):
             )
         return mappings
 
-    def set_runtime_asset_list(
-        self, asset_identifiers: Sequence[str]
-    ) -> "BinanceDerivedUniverseMarketCapSignal":
-        assets = sorted({str(value) for value in asset_identifiers})
-        if not assets:
-            raise ValueError("Runtime signal scope must not be empty.")
-        self._runtime_asset_identifiers = assets
-        return self
-
     def set_runtime_observation(
         self,
         *,
         observed_at: Any,
         asset_identifiers: Sequence[str],
     ) -> "BinanceDerivedUniverseMarketCapSignal":
+        assets = sorted({str(value) for value in asset_identifiers})
+        if not assets:
+            raise ValueError("Runtime signal scope must not be empty.")
         self._runtime_observed_at = _utc_ns(observed_at)
-        return self.set_runtime_asset_list(asset_identifiers)
+        self._runtime_asset_identifiers = assets
+        return self
 
-    def get_asset_list(self) -> list[str] | None:
+    def _computed_asset_list(self) -> list[str] | None:
         runtime_assets = getattr(self, "_runtime_asset_identifiers", None)
         if runtime_assets is not None:
             return list(runtime_assets)
@@ -443,7 +468,7 @@ class BinanceDerivedUniverseMarketCapSignal(SignalWeights):
             ]
         )
 
-    def _calculate_signal_weights(self) -> pd.DataFrame:
+    def _compute_observation(self) -> pd.DataFrame:
         mappings = self._active_mappings()
         source_to_target = {
             row.source_asset_identifier: row.target_asset_identifier for row in mappings
@@ -484,13 +509,13 @@ def build_universe_market_cap_signal(
     asset_identifiers: Sequence[str] | None = None,
     namespace: str | None = None,
 ) -> BinanceUniverseMarketCapSignal | BinanceDerivedUniverseMarketCapSignal:
-    """The configuration's signal, bound to this connector's ``SignalWeightsTS`` instance.
+    """The configuration's signal, which writes this connector's own signal table and publishes.
 
-    The output table does not enter the signal's update hash (ms-markets ADR 0047).
+    Its ``signal_uid`` depends on its class and configuration only, never on the table.
     """
-    from .series_instances import provider_signal_weights_storage
+    from .series_instances import BinanceSignalWeightsStorage
 
-    output_table = provider_signal_weights_storage()
+    output_table = BinanceSignalWeightsStorage
     if getattr(configuration, "derived_universe_uid", None) is not None:
         signal = BinanceDerivedUniverseMarketCapSignal.from_signal_configuration(
             BinanceDerivedUniverseMarketCapSignalConfig(

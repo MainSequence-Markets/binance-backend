@@ -1,7 +1,7 @@
 """Market-cap portfolios from Binance asset categories (ADR 0008).
 
 This package is a thin orchestration + adapter layer over the ms-markets portfolio engine
-(``msm_portfolios``): it points the built-in ``MarketCap`` signal + ``PortfoliosUpdater`` at our
+(``msm_portfolios``): it points the built-in ``MarketCap`` signal and the portfolio engine at our
 existing market-cap ``AssetCategory`` (universe) and our Binance bar DataNodes (prices), and publishes a
 return-anchored market-cap series the signal consumes. See ``docs/adr/0008-*.md``.
 """
@@ -36,9 +36,12 @@ from .marks import (
     BinancePortfolioMarkStorage,
     portfolio_mark_source_revision,
 )
-from .valuation import PortfolioValuationResolver, ValuationMappedPortfoliosDataNode
+from .prices import BinanceHeldAssetPrices, BinanceHeldAssetPricesConfig
+from .valuation import PortfolioValuationResolver
 
 __all__ = [
+    "BinanceHeldAssetPrices",
+    "BinanceHeldAssetPricesConfig",
     "BinanceMarketCap",
     "BinanceMarketCapStorage",
     "BinancePortfolioExposureMapping",
@@ -59,5 +62,4 @@ __all__ = [
     "portfolio_mark_source_revision",
     "PortfolioValuationResolver",
     "resolve_usdm_perpetual_exposure_mappings",
-    "ValuationMappedPortfoliosDataNode",
 ]

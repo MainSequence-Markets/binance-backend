@@ -81,8 +81,8 @@ def _attach_ohlc_runtime(
     This only *attaches* already-migrated tables: the trade-time bar StorageTable for
     ``frequency_id`` plus the spot asset/category models the updater's scope resolution queries.
     The frequency must be one of the migrated, supported frequencies; unsupported frequencies are
-    rejected up front. If the project MetaTables have not been migrated, the SDK raises
-    ``CatalogBootstrapError``, which is re-surfaced here with migrate-first guidance.
+    rejected up front. If the project MetaTables have not been migrated, attaching them raises
+    a ``LookupError``, which is re-surfaced here with migrate-first guidance.
     """
 
     _load_repo_env()
@@ -102,16 +102,11 @@ def _attach_ohlc_runtime(
         )
 
     try:
-        from msm.maintenance.catalog import CatalogBootstrapError
-    except ImportError:  # pragma: no cover - older/newer SDK layout.
-        CatalogBootstrapError = ()  # type: ignore[assignment]
-
-    try:
         attach_bars_runtime(
             [trade_time_bars_storage(frequency_id)],
             include_futures_scope=include_futures_scope,
         )
-    except CatalogBootstrapError as exc:  # type: ignore[misc]
+    except LookupError as exc:
         raise RuntimeError(
             "Binance bar MetaTables are not migrated for this data source. In local development, "
             "run `metatables --local migrations upgrade --provider src.migrations:migration` "

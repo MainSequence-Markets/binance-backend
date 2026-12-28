@@ -8,12 +8,23 @@ Single source of truth for the portfolio package, mirroring ``src/settings.py`` 
 
 from __future__ import annotations
 
+import datetime as dt
+
 # Default bar cadence used both for the market-cap series and the portfolio prices.
 DEFAULT_PORTFOLIO_FREQUENCY_ID = "1d"
 
 # Default execution + signal knobs (ms-markets defaults; surfaced here so they are tunable in one place).
 DEFAULT_COMMISSION_FEE = 0.00018
 DEFAULT_NUM_TOP_ASSETS = 100
+
+# The cash a portfolio's ledger opens with when its configuration names none, in its quote Asset.
+# The rebalance sizes in it; the published values are the NAV over it, so every portfolio starts at 1.
+DEFAULT_INITIAL_NAV = 1_000_000.0
+
+# Where this connector's private portfolio inputs (calendar events, marks) start. It is one fixed
+# time, not each portfolio's signal, because the rows of a calendar or an Asset are shared by every
+# portfolio. It is also the earliest rebalance ms-markets makes.
+PORTFOLIO_HISTORY_START = dt.datetime(2018, 1, 1, tzinfo=dt.timezone.utc)
 
 # Crypto trades continuously; the rebalance calendar + portfolio calendar are 24/7.
 PORTFOLIO_CALENDAR_SOURCE = "24/7"
@@ -50,12 +61,14 @@ def build_portfolio_index_unique_identifier(asset_category_unique_identifier: st
 
 __all__ = [
     "DEFAULT_COMMISSION_FEE",
+    "DEFAULT_INITIAL_NAV",
     "DEFAULT_NUM_TOP_ASSETS",
     "DEFAULT_PORTFOLIO_FREQUENCY_ID",
     "MARKET_CAP_SERIES_IDENTIFIER",
     "PORTFOLIO_CALENDAR_DISPLAY_NAME",
     "PORTFOLIO_CALENDAR_IDENTIFIER",
     "PORTFOLIO_CALENDAR_SOURCE",
+    "PORTFOLIO_HISTORY_START",
     "PORTFOLIO_INDEX_TYPE",
     "build_published_index_unique_identifier",
     "build_portfolio_index_unique_identifier",

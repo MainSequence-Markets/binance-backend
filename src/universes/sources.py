@@ -10,13 +10,14 @@ from collections.abc import Sequence
 from typing import Any, ClassVar
 
 from msm.api.base import MarketsMetaTableRow, operation_result_rows
-from msm.base import MarketsBase, markets_table_args, new_markets_uid
+from msm.base import markets_table_args, new_markets_uid
 from pydantic import ConfigDict
 from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON, Uuid
 
 from mainsequence.client.exceptions import ConflictError
+from src.base import ProjectBase
 from src.metatable_mixins import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 
 UTC = dt.timezone.utc
@@ -42,7 +43,7 @@ def utc_now() -> dt.datetime:
     return dt.datetime.now(UTC).replace(microsecond=0)
 
 
-class UniverseSourceTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, MarketsBase):
+class UniverseSourceTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, ProjectBase):
     """One durable, provider-backed base-currency selection recipe."""
 
     __project_storage_concept__ = "universe_source"

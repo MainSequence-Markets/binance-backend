@@ -5,6 +5,9 @@ description: Use when creating, classifying, calculating, publishing, reviewing,
 
 # MainSequence Markets Index Workflow
 
+Start with `.agents/skills/ms_markets/start_here/SKILL.md`: it says when a project
+calls the Markets API and when it imports the library.
+
 ## Scope
 
 Use this skill for:
@@ -149,11 +152,24 @@ selected Asset or Index currently has observations in the table.
 
 ## Publication
 
-Canonical cadence storage is created with:
+A provider publishes into its own cadence table (ADR 0047, decision 4), one class
+statement per cadence at the top level of a module of its repository, listed by its
+migration provider:
 
 ```python
-configured_index_values_storage(cadence="1d")
+from msm.time_index.indices import IndexValuesInstance
+
+
+class ProviderDailyIndexValues(IndexValuesInstance, ProviderBase):
+    __cadence__ = "1d"
+    __metatable_namespace__ = "my-provider"
+    __markets_storage_app__ = "my_provider"
 ```
+
+Markets' own cadence tables are `IndexValues1m`, `IndexValues1h` and `IndexValues1d`
+(`msm.time_index.indices`), which Markets' migrations create (ADR 0066, decision 6). Markets
+has no table at another cadence: declare the provider's own. The Index catalog
+reads a discovered table through its registration and declares nothing for it.
 
 Grain is `(time_index, index_identifier)`. Values contain:
 
@@ -165,17 +181,17 @@ source_as_of
 metadata_json
 ```
 
-Custom publication uses `IndexValuesDataNode` and must not provide
+Custom publication uses `IndexValuesUpdater` and must not provide
 `definition_uid`.
 
 Formula publication uses:
 
 ```python
-FormulaIndexDataNodeConfiguration(
+FormulaIndexUpdaterConfiguration(
     formula_definition_uids=(...),
     source_output_tables=(...),
 )
-FormulaIndexDataNode(config, target_storage)
+FormulaIndexUpdater(config, target_storage)
 ```
 
 The registered source-storage MetaTable UID set must exactly equal the
@@ -207,7 +223,7 @@ Index.list_related_meta_tables
 Index.get_summary / Index.get_detail
 ```
 
-FastAPI formula routes are `/formulas/`, not methodology routes. Formula input
+The Markets API's formula routes are `/formulas/`, not methodology routes. Formula input
 responses contain only `source_reference`, `meta_table_uid`, and `observable`.
 
 Dataset availability distinguishes populated, compatible-empty, and
@@ -223,26 +239,24 @@ The formula/custom schema has no migration from old calculation definitions:
 exact source MetaTable UIDs cannot be inferred. Republish them instead.
 Do not add compatibility aliases or automatic semantic conversion.
 
-After schema changes, keep provider migrations, runtime model registration,
-tests, OpenAPI, docs, examples, tutorial, changelog, and this skill aligned.
-
 ## Validation Checklist
 
-1. Run focused parser, engine, API, repository, TimeIndexTableUpdater, model, migration, and
-   example tests.
-2. Run FastAPI/OpenAPI and Adapter from API contract tests.
-3. Run Ruff on every changed Python file.
-4. Build MkDocs in strict mode.
-5. Apply the migration to the local runtime with
-   `metatables --local migrations upgrade --provider <provider> head` and verify
-   current head. Hosted environments receive it only from the deployment
-   workflow's migration Job.
-6. Verify mixed Asset/Index example output and custom Portfolio publication.
+In a project that uses ms-markets, check that:
+
+1. Every Index's `calculation_method` is `formula` or `custom`, and its `index_type`
+   is only a business classification.
+2. A custom Index's values are published with `IndexValuesUpdater`; there is no empty
+   formula and no callback registry.
+3. Formula inputs name their exact sources, and no formula relies on changing a
+   source's MetaTable UID or observable.
+4. Self-financing or chained performance is calculated in a Portfolio and, when
+   needed, published as a custom Index.
+5. Old calculation definitions are republished, not converted.
 
 ## Canonical References
 
-1. `docs/ADR/0037-index-formula-and-custom-calculation-framework.md`
-2. `docs/ADR/0038-index-user-api-and-fastapi-exploration.md`
-3. `docs/knowledge/msm/indices/formula_indexes.md`
-4. `docs/tutorial/06-index-formulas.md`
-5. `examples/msm/indices/formula_index.py`
+1. [ADR 0037](https://mainsequence-markets.github.io/MainSequenceMarkets/ADR/0037-index-formula-and-custom-calculation-framework/)
+2. [ADR 0038](https://mainsequence-markets.github.io/MainSequenceMarkets/ADR/0038-index-user-api-and-fastapi-exploration/)
+3. [knowledge/msm/indices/formula_indexes](https://mainsequence-markets.github.io/MainSequenceMarkets/knowledge/msm/indices/formula_indexes/)
+4. [tutorial/06-index-formulas](https://mainsequence-markets.github.io/MainSequenceMarkets/tutorial/06-index-formulas/)
+5. [examples/msm/indices/formula_index.py](https://github.com/MainSequence-Markets/MainSequenceMarkets/blob/main/examples/msm/indices/formula_index.py)

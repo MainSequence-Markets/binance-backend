@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import datetime as dt
-import inspect
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -13,6 +12,7 @@ from src.portfolios.config import (
     build_portfolio_index_unique_identifier,
     build_published_index_unique_identifier,
 )
+from src.portfolios.execution import ConfigurationPortfolio
 
 
 def _asset_frame() -> pd.DataFrame:
@@ -23,47 +23,61 @@ def _asset_frame() -> pd.DataFrame:
     return pd.DataFrame({"close": [1.0]}, index=index)
 
 
-def _asset_frame_at(value: str, asset_identifier: str = "BTC/USDT__BINANCE") -> pd.DataFrame:
-    index = pd.MultiIndex.from_tuples(
-        [(pd.Timestamp(value).to_pydatetime(), asset_identifier)],
-        names=["time_index", "asset_identifier"],
-    )
-    return pd.DataFrame({"close": [1.0]}, index=index)
-
-
 class PortfolioBuilderHelperTests(unittest.TestCase):
-    def test_project_portfolio_resolver_returns_only_portfolio_identity(self) -> None:
-        portfolio = SimpleNamespace(unique_identifier="portfolio-a")
-        resolver = builder._ProjectPortfolioResolver(portfolio=portfolio)
-
-        self.assertIs(
-            resolver.get_or_create_from_configuration_hash(
-                portfolio_configuration_hash="hash-a",
-                portfolio_configuration={},
-            ),
-            portfolio,
+    def test_a_run_uses_the_portfolio_of_its_configuration(self) -> None:
+        # ms-markets names a portfolio by the hash of its configuration unless told otherwise.
+        portfolio = SimpleNamespace(uid="portfolio-uid")
+        resolver = ConfigurationPortfolio(
+            "portfolio-a", "calendar-uid", published_index_uid="index-uid"
         )
 
-    def test_upsert_portfolio_identity_uses_calendar_uid_contract(self) -> None:
-        fake_portfolio = SimpleNamespace(uid="portfolio-uid")
-
-        with patch(
-            "msm.api.portfolios.Portfolio.upsert",
-            return_value=fake_portfolio,
-        ) as upsert:
-            result = builder._upsert_portfolio_identity(
-                unique_identifier="portfolio-a",
-                calendar_uid="calendar-uid",
-                published_index_uid="index-uid",
+        with patch("msm.api.portfolios.Portfolio.upsert", return_value=portfolio) as upsert:
+            resolved = resolver.get_or_create_from_configuration_hash(
+                portfolio_configuration_hash="hash-a", portfolio_configuration={}
             )
 
-        self.assertIs(result, fake_portfolio)
+        self.assertIs(resolved, portfolio)
         upsert.assert_called_once_with(
             unique_identifier="portfolio-a",
             calendar_uid="calendar-uid",
             published_index_uid="index-uid",
         )
-        self.assertNotIn("calendar_name", upsert.call_args.kwargs)
+
+    def test_the_signal_starts_once_every_asset_has_a_price(self) -> None:
+        first_bars = {
+            "BTC/USDT__BINANCE": dt.datetime(2020, 1, 1, tzinfo=dt.UTC),
+            "ETH/USDT__BINANCE": dt.datetime(2021, 6, 1, tzinfo=dt.UTC),
+        }
+        source = SimpleNamespace(
+            output_metadata=SimpleNamespace(
+                get_data_updates=lambda: SimpleNamespace(index_min=first_bars)
+            )
+        )
+
+        self.assertEqual(
+            builder._signal_start(source, list(first_bars)), pd.Timestamp("2021-06-01T00:00:00Z")
+        )
+        with self.assertRaisesRegex(ValueError, "SOL/USDT__BINANCE"):
+            builder._signal_start(source, ["BTC/USDT__BINANCE", "SOL/USDT__BINANCE"])
+
+    def test_a_portfolio_has_one_quote_asset(self) -> None:
+        def binding(quote: str) -> SimpleNamespace:
+            return SimpleNamespace(quote_asset_unique_identifier=quote)
+
+        self.assertEqual(
+            builder._portfolio_quote_asset([binding("USDT__BINANCE")] * 2), "USDT__BINANCE"
+        )
+        with self.assertRaisesRegex(ValueError, "one quote Asset"):
+            builder._portfolio_quote_asset([binding("USDT__BINANCE"), binding("USDC__BINANCE")])
+
+    def test_a_publication_is_summarized_by_what_it_wrote(self) -> None:
+        self.assertEqual(builder._publication_summary(None), "nothing new")
+        self.assertEqual(
+            builder._publication_summary(
+                SimpleNamespace(written=1200, last_time="2026-01-02T00:00:00Z")
+            ),
+            "1,200 new rows, through 2026-01-02T00:00:00Z",
+        )
 
     def test_legacy_portfolio_index_identifier_is_published_index_alias(self) -> None:
         category_identifier = "BINANCE__TOP_20_MCAP"
@@ -144,24 +158,6 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
             )
 
         attach_runtime.assert_called_once_with([fake_storage], include_futures_scope=True)
-
-    def test_raise_if_run_failed_detects_nested_portfolio_failure(self) -> None:
-        result = {
-            "portfolio_weights": None,
-            "portfolio_values": (True, pd.DataFrame()),
-        }
-
-        with self.assertRaisesRegex(RuntimeError, "Portfolio values DataNode update failed"):
-            builder._raise_if_run_failed(result, "Portfolio values")
-
-    def test_interpolated_price_asset_scope_uses_plain_tradable_identifiers(
-        self,
-    ) -> None:
-        scope = builder._interpolated_price_asset_scope(
-            ["BTC/USDT__BINANCE", "ETH/USDT__BINANCE_FUTURES"]
-        )
-
-        self.assertEqual(scope, ["BTC/USDT__BINANCE", "ETH/USDT__BINANCE_FUTURES"])
 
     def test_market_cap_base_assets_resolve_to_quote_spot_price_assets(self) -> None:
         scope = builder._source_price_asset_identifiers_for_market_cap_assets(
@@ -304,18 +300,6 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
             ["BTC__BINANCE"],
         )
 
-    def test_builder_uses_current_portfolio_valuation_config_contract(self) -> None:
-        source = inspect.getsource(builder.build_market_cap_portfolio)
-
-        self.assertIn("valuation_source_instance=interpolated_prices_node", source)
-        self.assertIn('valuation_column="close"', source)
-        self.assertIn("valuation_alignment_policy=ValuationAlignmentPolicy()", source)
-        self.assertIn("source_price_instance=source_bars_node", source)
-        self.assertIn("source_price_instance=source_bars_node", source)
-        self.assertNotIn("portfolio_prices_frequency", source)
-        self.assertNotIn("price_source_instance=interpolated_prices_node", source)
-        self.assertNotIn("price_column=PriceTypeNames.CLOSE", source)
-
     def test_market_cap_time_series_identifier_uses_registered_storage_identifier(
         self,
     ) -> None:
@@ -337,29 +321,6 @@ class PortfolioBuilderHelperTests(unittest.TestCase):
 
         self.assertIs(result, signal)
         self.assertIs(signal._historical_market_cap_ts, market_cap_node)
-
-    def test_ensure_portfolio_calendar_uses_fixed_daily_window(self) -> None:
-        fake_calendar = object()
-
-        with patch(
-            "src.portfolios.builder.ensure_crypto_24_7_calendar",
-            return_value=fake_calendar,
-        ) as ensure_calendar:
-            result = builder._ensure_portfolio_calendar(emit=None)
-
-        self.assertIs(result, fake_calendar)
-        ensure_calendar.assert_called_once_with(
-            valid_from=dt.date(2018, 1, 1),
-            valid_to=dt.date(2028, 1, 1),
-            emit=None,
-        )
-
-    def test_frame_summary_reports_rows_assets_and_range(self) -> None:
-        summary = builder._frame_summary(_asset_frame())
-
-        self.assertIn("1 rows", summary)
-        self.assertIn("1 assets", summary)
-        self.assertIn("2026-01-01", summary)
 
 
 if __name__ == "__main__":

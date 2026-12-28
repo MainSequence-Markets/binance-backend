@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-import os
+import contextlib
 import unittest
 from unittest.mock import patch
 
+import msm
 from msm.api.assets import AssetCategoryMembership, CurrencySpot
 from msm.api.derivatives import Future
 from msm.api.remote import active_remote_backend
@@ -12,11 +13,10 @@ from msm.time_index.assets.storage import AssetSnapshotsStorage
 
 from src.assets.binance_asset_characteristics import BinanceAssetCharacteristicsTable
 from src.assets.msm_runtime import (
+    attach_bars_runtime,
     create_futures_markets_runtime,
     create_spot_markets_runtime,
-    register_bars_storage_runtime,
 )
-from src.settings import BINANCE_MARKETS_DATA_SOURCE_UID_ENV
 
 MARKETS_TABLE_NAMES = {
     model.__name__
@@ -58,14 +58,20 @@ class _FakeMsm:
         return runtime
 
 
+@contextlib.contextmanager
+def _bootstrap(fake: _FakeMsm):
+    with (
+        patch.object(msm, "start_engine", fake.start_engine),
+        patch("msm.bootstrap.get_runtime", side_effect=fake.get_runtime),
+    ):
+        yield
+
+
 class MsmRuntimeBootstrapTests(unittest.TestCase):
     def test_spot_runtime_selects_the_markets_api_and_attaches_only_own_tables(self) -> None:
         fake = _FakeMsm()
-        with (
-            patch.dict("sys.modules", {"msm": fake}),
-            patch("msm.bootstrap.get_runtime", side_effect=fake.get_runtime),
-        ):
-            runtime = create_spot_markets_runtime(namespace="binance-test")
+        with _bootstrap(fake):
+            runtime = create_spot_markets_runtime(timeout=15)
 
         self.assertIs(runtime, fake.running_runtime)
         self.assertIsInstance(active_remote_backend(), LazyRemoteBackend)
@@ -73,14 +79,11 @@ class MsmRuntimeBootstrapTests(unittest.TestCase):
         models = fake.start_engine_calls[0]["models"]
         self.assertEqual(models, [BinanceAssetCharacteristicsTable])
         self.assertFalse(_model_names(models) & MARKETS_TABLE_NAMES)
-        self.assertEqual(fake.start_engine_calls[0]["namespace"], "binance-test")
+        self.assertEqual(fake.start_engine_calls[0]["timeout"], 15)
 
     def test_spot_runtime_never_attaches_category_tables(self) -> None:
         fake = _FakeMsm()
-        with (
-            patch.dict("sys.modules", {"msm": fake}),
-            patch("msm.bootstrap.get_runtime", side_effect=fake.get_runtime),
-        ):
+        with _bootstrap(fake):
             create_spot_markets_runtime(include_categories=True)
 
         models = _model_names(fake.start_engine_calls[0]["models"])
@@ -88,10 +91,7 @@ class MsmRuntimeBootstrapTests(unittest.TestCase):
 
     def test_futures_runtime_attaches_only_own_tables(self) -> None:
         fake = _FakeMsm()
-        with (
-            patch.dict("sys.modules", {"msm": fake}),
-            patch("msm.bootstrap.get_runtime", side_effect=fake.get_runtime),
-        ):
+        with _bootstrap(fake):
             create_futures_markets_runtime()
 
         models = fake.start_engine_calls[0]["models"]
@@ -100,37 +100,16 @@ class MsmRuntimeBootstrapTests(unittest.TestCase):
     def test_a_markets_table_is_refused(self) -> None:
         fake = _FakeMsm()
         with (
-            patch.dict("sys.modules", {"msm": fake}),
-            patch("msm.bootstrap.get_runtime", side_effect=fake.get_runtime),
+            _bootstrap(fake),
             self.assertRaisesRegex(ValueError, "Markets API"),
         ):
             create_spot_markets_runtime(models=[AssetSnapshotsStorage])
         self.assertEqual(fake.start_engine_calls, [])
 
-    def test_data_source_uid_is_read_from_env(self) -> None:
-        fake = _FakeMsm()
-        with (
-            patch.dict(
-                os.environ,
-                {BINANCE_MARKETS_DATA_SOURCE_UID_ENV: "dynamic-source-uid"},
-                clear=False,
-            ),
-            patch.dict("sys.modules", {"msm": fake}),
-            patch("msm.bootstrap.get_runtime", side_effect=fake.get_runtime),
-        ):
-            create_spot_markets_runtime(timeout=15)
-
-        call = fake.start_engine_calls[0]
-        self.assertEqual(call["data_source_uid"], "dynamic-source-uid")
-        self.assertEqual(call["timeout"], 15)
-
     def test_existing_runtime_is_reused_without_a_second_start_engine(self) -> None:
         existing = object()
         fake = _FakeMsm(running_runtime=existing)
-        with (
-            patch.dict("sys.modules", {"msm": fake}),
-            patch("msm.bootstrap.get_runtime", side_effect=fake.get_runtime),
-        ):
+        with _bootstrap(fake):
             runtime = create_spot_markets_runtime()
 
         # An already-initialized runtime must be reused, never re-bootstrapped with a
@@ -139,17 +118,14 @@ class MsmRuntimeBootstrapTests(unittest.TestCase):
         self.assertEqual(fake.start_engine_calls, [])
 
 
-class RegisterBarsStorageRuntimeTests(unittest.TestCase):
+class AttachBarsRuntimeTests(unittest.TestCase):
     def test_bars_bootstrap_attaches_the_storage_table_and_the_asset_sidecar(self) -> None:
         from src.data_nodes.binance_bars_storage import trade_time_bars_storage
 
         storage = trade_time_bars_storage("1d")
         fake = _FakeMsm()
-        with (
-            patch.dict("sys.modules", {"msm": fake}),
-            patch("msm.bootstrap.get_runtime", side_effect=fake.get_runtime),
-        ):
-            register_bars_storage_runtime([storage])
+        with _bootstrap(fake):
+            attach_bars_runtime([storage])
 
         self.assertEqual(len(fake.start_engine_calls), 1)
         models = fake.start_engine_calls[0]["models"]
@@ -159,7 +135,7 @@ class RegisterBarsStorageRuntimeTests(unittest.TestCase):
 
     def test_bars_bootstrap_requires_at_least_one_storage_table(self) -> None:
         with self.assertRaises(ValueError):
-            register_bars_storage_runtime([])
+            attach_bars_runtime([])
 
 
 if __name__ == "__main__":

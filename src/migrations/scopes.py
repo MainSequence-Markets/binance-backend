@@ -152,13 +152,11 @@ def scope_names() -> list[str]:
 def resolve_scope(selection: list[str]) -> list[type]:
     """Resolve scope tokens (group names / ``bars:<freq>`` / explicit identifiers) to a model subset."""
 
-    from msm.settings import markets_configured_namespace
-
     from src.settings import PROJECT_NAMESPACE
 
     groups = _scope_groups()
     # Key explicit identifiers by the authored base and the resolved namespaced identifier.
-    namespace_prefix = f"{markets_configured_namespace(PROJECT_NAMESPACE)}."
+    namespace_prefix = f"{PROJECT_NAMESPACE}."
     by_identifier: dict[str, type] = {}
     for model in _explicit_table_models():
         authored_identifier = str(
@@ -203,18 +201,12 @@ def resolve_scope(selection: list[str]) -> list[type]:
 def build_scoped_provider(models: list[type]) -> Any:
     """Provider scoped to ``models``, sharing the full provider's version table + locations."""
 
-    from . import (
-        SHARED_PROVIDER_KWARGS,
-        project_include_object_hook,
-        project_target_metadata_for_models,
-    )
+    from . import SHARED_PROVIDER_KWARGS, include_only
 
-    provider_kwargs = dict(SHARED_PROVIDER_KWARGS)
-    provider_kwargs["target_metadata"] = project_target_metadata_for_models(models)
     return build_metatable_migration_provider(
-        **provider_kwargs,
+        **SHARED_PROVIDER_KWARGS,
         metatable_models=list(models),
-        include_object_hook=project_include_object_hook,
+        include_object_hook=include_only(models),
     )
 
 

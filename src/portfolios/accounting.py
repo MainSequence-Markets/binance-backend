@@ -59,24 +59,12 @@ class BinanceUsdmVariationMarginValuationModel(PositionValuationModel):
     model_identifier: ClassVar[str] = "binance.usdm_variation_margin_valuation"
     model_version: ClassVar[str] = "1"
 
-    valuation_source: MarkDependency | None = Field(default=None, exclude=True)
     maximum_staleness: dt.timedelta = Field(default=dt.timedelta(days=1), gt=dt.timedelta(0))
 
-    def declared_dependencies(self) -> dict[str, MarkDependency]:
-        return {} if self.valuation_source is None else {"valuations": self.valuation_source}
-
     def required_input_contracts(self) -> dict[str, LifecycleInputContract]:
-        return {
-            "valuations": LifecycleInputContract(
-                index_names=("time_index", "asset_identifier"),
-                required_columns=(
-                    "observed_at",
-                    "price",
-                    "price_asset_identifier",
-                    "source_revision",
-                ),
-            )
-        }
+        """The portfolio's valuation source, which ``PortfolioEngine`` reads for the model."""
+
+        return MarketPriceValuationModel().required_input_contracts()
 
     def value(
         self,
@@ -95,10 +83,7 @@ class BinanceUsdmVariationMarginValuationModel(PositionValuationModel):
             execution_progress=state.execution_progress,
             state_identifier=state.state_identifier,
         )
-        return MarketPriceValuationModel(
-            price_column="price",
-            maximum_staleness=self.maximum_staleness,
-        ).value(
+        return MarketPriceValuationModel(maximum_staleness=self.maximum_staleness).value(
             state=cash_only,
             time_index=time_index,
             valuation_asset_identifier=valuation_asset_identifier,
@@ -292,7 +277,11 @@ class BinanceUsdmVariationMarginCashFlowModel(LifecycleEventModel):
                     "recognized_pnl": 0.0,
                 }
             )
-        return EventBatch.from_frame(pd.DataFrame(rows))
+        frame = pd.DataFrame(rows)
+        # Integers as objects: pandas makes a number column that some records lack a float, and
+        # the ledger refuses its stored integer against a digest taken of the float.
+        frame["state_schema_version"] = frame["state_schema_version"].astype("Int64").astype(object)
+        return EventBatch.from_frame(frame)
 
     def _prior_marks(self, state: AccountingStateView) -> dict[str, float]:
         if state.lifecycle_state is None or state.lifecycle_state.empty:

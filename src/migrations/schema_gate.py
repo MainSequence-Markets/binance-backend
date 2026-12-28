@@ -5,15 +5,17 @@ revisions: the signal and portfolio Jobs, their dispatchers and the bars Job pro
 push and no step orders them after ``migrate`` (ADR 0020). Every launcher therefore calls
 :func:`skip_if_schema_behind` before it attaches a runtime or touches any table: when the database
 is behind the code, the run ends cleanly without side effects and the next scheduled run does the
-work. Revisions only add (ADR 0020, rule 5), so a database *ahead* of the code is never a reason
-to skip.
+work. Revisions add first and drop in a later release (ADR 0020, rule 5), so a database *ahead* of
+the code is never a reason to skip. Revision 0023 is the one exception: a run of the release before
+it fails on the tables it dropped, and writes nothing (ADR 0024).
 
 Applied revisions are read from this application's Alembic version MetaTable with an ordinary
 governed SELECT, so the gate needs read access only and never takes the migration lock. The
 ms-markets schema belongs to the Markets deployment, whose version table this application cannot
-read (ms-markets ADR 0047): the gate instead waits until the Markets API reports, on its
-``/health`` route, at least the ms-markets release this image runs. The Markets deployment rolls
-its API out only after its own migration Job applied that release's revisions.
+read: the gate instead waits until the Markets API reports, as ``ms_markets_version`` on its
+``/health`` route, at least the ms-markets release this image runs (its ``version`` is the API's
+own, ms-markets ADR 0069). The Markets deployment rolls its API out only after its own migration
+Job applied that release's revisions.
 """
 
 from __future__ import annotations
@@ -22,9 +24,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
-# The provider the deployment's migration Job applies first and whose history every revision of
-# this repository belongs to; the dynamic InterpolatedPrices provider chains into the same
-# version table (src/jobs/migrate_binance_connectors.py).
+# The provider the deployment's migration Job applies (src/jobs/migrate_binance_connectors.py).
 MIGRATION_PROVIDER = "src.migrations:migration"
 
 # Providers whose version table the gate reads: this application's own.
@@ -128,20 +128,23 @@ def _is_behind(script: Any, applied: tuple[str, ...], code_head: str) -> bool:
             script.get_revision(revision)
         except (CommandError, ResolutionError):
             # A revision this image does not know: a newer release already migrated the database.
-            # Revisions only add, so this older code still runs safely against it.
+            # It keeps what this older code uses (ADR 0020, rule 5), so the code still runs.
             return False
     return True
 
 
 def markets_api_version() -> str:
-    """The ms-markets release the Environment's Markets API reports on ``GET /health``."""
+    """The ms-markets release the Environment's Markets API reports on ``GET /health``.
+
+    The API reports it as ``ms_markets_version``; ``version`` is the API's own.
+    """
 
     from msm.client import MarketsClient
 
     health = MarketsClient.from_environment().request("GET", "/health")
-    version = str((health or {}).get("version") or "").strip()
+    version = str((health or {}).get("ms_markets_version") or "").strip()
     if not version:
-        raise RuntimeError("The Markets API health response carries no version.")
+        raise RuntimeError("The Markets API health response carries no ms_markets_version.")
     return version
 
 

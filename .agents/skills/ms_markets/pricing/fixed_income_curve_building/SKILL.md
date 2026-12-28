@@ -5,6 +5,9 @@ description: Use this skill when creating, extending, reviewing, or using ms-mar
 
 # Main Sequence Markets Fixed-Income Curve Building
 
+Start with `.agents/skills/ms_markets/start_here/SKILL.md`: it says when a project
+calls the Markets API and when it imports the library.
+
 Use this skill when an agent needs to build or modify the fixed-income pricing
 stack in `msm_pricing`.
 
@@ -19,10 +22,10 @@ IndexTable.uid
 PricingMarketDataSetCurveBinding(role + selector + quote side)
   -> CurveTable.uid
   -> CurveBuildingDetails.curve_uid
-  -> DiscountCurvesNode(curve_identifier)
+  -> DiscountCurvesUpdater(curve_identifier)
 
 IndexTable.unique_identifier
-  -> FixingRatesNode(index_identifier, rate)
+  -> FixingRatesUpdater(index_identifier, rate)
 ```
 
 ## Route First
@@ -39,7 +42,7 @@ Use these skills first when the task crosses their boundaries:
 - Asset identity or bond asset detail tables:
   `.agents/skills/ms_markets/assets/asset_model_extension/SKILL.md`
 - Asset-indexed market data:
-  `.agents/skills/ms_markets/assets/asset_indexed_data_nodes/SKILL.md`
+  `.agents/skills/ms_markets/assets/asset_indexed_updaters/SKILL.md`
 
 Then use this skill for pricing-specific index, fixing, and curve choices.
 
@@ -49,8 +52,8 @@ Then use this skill for pricing-specific index, fixing, and curve choices.
   `msm.models.IndexTable` rows.
 - Creating or reviewing `Curve` rows, their `CurveBuildingDetails`, and their
   market-data-set curve selection bindings.
-- Creating or extending `FixingRatesNode` subclasses that publish index fixings.
-- Creating or extending `DiscountCurvesNode` subclasses that publish compressed
+- Creating or extending `FixingRatesUpdater` subclasses that publish index fixings.
+- Creating or extending `DiscountCurvesUpdater` subclasses that publish compressed
   curve payloads.
 - Wiring `msm_pricing.pricing_engine.resolvers` into bonds, swaps, examples, and
   tests.
@@ -70,19 +73,19 @@ Then use this skill for pricing-specific index, fixing, and curve choices.
 
 Before changing code, inspect the local implementation relevant to the task:
 
-1. `src/msm/api/indices.py`
-2. `src/msm_pricing/api/index_convention_details.py`
-3. `src/msm_pricing/api/curves.py`
-4. `src/msm_pricing/data_nodes/index_fixings/__init__.py`
-5. `src/msm_pricing/data_nodes/index_fixings/storage.py`
-6. `src/msm_pricing/data_nodes/curves/__init__.py`
-7. `src/msm_pricing/data_nodes/curves/storage.py`
-8. `src/msm_pricing/pricing_engine/resolvers.py`
-9. `src/msm_pricing/meta_tables.py`
-10. `examples/msm_pricing/bond_pricing_example/main.py`
-11. `examples/msm_pricing/utils/mock_market_data.py`
-12. `docs/knowledge/msm_pricing/index.md`
-13. `docs/ADR/0026-explicit-pricing-market-data-sets.md`
+1. `msm.api.indices`
+2. `msm_pricing.api.index_convention_details`
+3. `msm_pricing.api.curves`
+4. `msm_pricing.time_index.index_fixings`
+5. `msm_pricing.time_index.index_fixings.storage`
+6. `msm_pricing.time_index.curves`
+7. `msm_pricing.time_index.curves.storage`
+8. `msm_pricing.pricing_engine.resolvers`
+9. `msm_pricing.meta_tables`
+10. [examples/msm_pricing/bond_pricing_example/main.py](https://github.com/MainSequence-Markets/MainSequenceMarkets/blob/main/examples/msm_pricing/bond_pricing_example/main.py)
+11. [examples/msm_pricing/utils/mock_market_data.py](https://github.com/MainSequence-Markets/MainSequenceMarkets/blob/main/examples/msm_pricing/utils/mock_market_data.py)
+12. [knowledge/msm_pricing](https://mainsequence-markets.github.io/MainSequenceMarkets/knowledge/msm_pricing/)
+13. [ADR 0026](https://mainsequence-markets.github.io/MainSequenceMarkets/ADR/0026-explicit-pricing-market-data-sets/)
 
 For generic SDK semantics, verify against the latest Main Sequence docs instead
 of relying on memory.
@@ -148,7 +151,7 @@ agent also creates or verifies all of the following:
   intended market-data set, valuation role, selector, and quote side.
 - The market-data set has a `PricingMarketDataSetBinding` for
   `PRICING_CONCEPT_DISCOUNT_CURVES` pointing at the curve storage TimeIndexTableUpdater.
-- Published or publishable `DiscountCurvesNode` observations use
+- Published or publishable `DiscountCurvesUpdater` observations use
   `curve_identifier=Curve.unique_identifier`.
 
 For index-scoped curve selection, use
@@ -200,8 +203,8 @@ from msm_pricing.api import (
     PricingMarketDataSetBinding,
     PricingMarketDataSetCurveBinding,
 )
-from msm_pricing.data_nodes.curves.storage import DiscountCurvesStorage
-from msm_pricing.data_nodes.index_fixings.storage import IndexFixingsStorage
+from msm_pricing.time_index.curves.storage import DiscountCurvesStorage
+from msm_pricing.time_index.index_fixings.storage import IndexFixingsStorage
 from msm_pricing.settings import (
     PRICING_CONCEPT_DISCOUNT_CURVES,
     PRICING_CONCEPT_INTEREST_RATE_INDEX_FIXINGS,
@@ -213,6 +216,8 @@ index = Index.upsert(
     unique_identifier="USD-SOFR-3M",
     index_type=INDEX_TYPE_INTEREST_RATE,
     display_name="USD SOFR 3M",
+    calculation_method="custom",
+    value_format="percent",
 )
 
 IndexConventionDetails.upsert(
@@ -299,13 +304,13 @@ PricingMarketDataSetCurveBinding.upsert_index_curve_selection(
 PricingMarketDataSetBinding.upsert(
     market_data_set_uid=market_data_set.uid,
     concept_key=PRICING_CONCEPT_DISCOUNT_CURVES,
-    data_node_uid=DiscountCurvesStorage.get_meta_table_uid(),
+    storage_table_uid=DiscountCurvesStorage.get_meta_table_uid(),
     storage_table_identifier=DiscountCurvesStorage.get_identifier(),
 )
 PricingMarketDataSetBinding.upsert(
     market_data_set_uid=market_data_set.uid,
     concept_key=PRICING_CONCEPT_INTEREST_RATE_INDEX_FIXINGS,
-    data_node_uid=IndexFixingsStorage.get_meta_table_uid(),
+    storage_table_uid=IndexFixingsStorage.get_meta_table_uid(),
     storage_table_identifier=IndexFixingsStorage.get_identifier(),
 )
 ```
@@ -342,20 +347,20 @@ Rules:
 
 ## Fixings Pattern
 
-Use `FixingRatesNode` for observed index fixings. It extends
-`IndexTimestampedDataNode`, so rows are keyed by
+Use `FixingRatesUpdater` for observed index fixings. It extends
+`IndexTimestampedUpdater`, so rows are keyed by
 `["time_index", "index_identifier"]`, where `index_identifier` is
 `IndexTable.unique_identifier`.
 
-Subclass `FixingRatesNode` when the source is specific:
+Subclass `FixingRatesUpdater` when the source is specific:
 
 ```python
 import pandas as pd
 
-from msm_pricing.data_nodes import FixingRatesNode, IndexFixingConfiguration
+from msm_pricing.time_index import FixingRatesUpdater, IndexFixingConfiguration
 
 
-class ExampleFixingsNode(FixingRatesNode):
+class ExampleFixingsNode(FixingRatesUpdater):
     def build_fixing_frame(self, *, update_statistics, index_identifier: str) -> pd.DataFrame:
         return pd.DataFrame(
             [
@@ -385,19 +390,19 @@ Rules:
 
 ## Curve Pattern
 
-Use `DiscountCurvesNode` for compressed discount curves. Rows are keyed by
+Use `DiscountCurvesUpdater` for compressed discount curves. Rows are keyed by
 `["time_index", "curve_identifier"]`, where `curve_identifier` is
 `Curve.unique_identifier`.
 
-Subclass `DiscountCurvesNode` when the curve source is specific:
+Subclass `DiscountCurvesUpdater` when the curve source is specific:
 
 ```python
 import pandas as pd
 
-from msm_pricing.data_nodes import CurveConfig, CurveKeyNode, DiscountCurvesNode
+from msm_pricing.time_index import CurveConfig, CurveKeyNode, DiscountCurvesUpdater
 
 
-class ExampleDiscountCurveNode(DiscountCurvesNode):
+class ExampleDiscountCurveNode(DiscountCurvesUpdater):
     def build_curve_frame(
         self,
         *,
@@ -470,7 +475,7 @@ Rules:
   Per-node `quote_type` and `quote_unit` describe raw source inputs;
   `CurveBuildingDetails` describes the final stored curve.
 - When a producer needs stricter source-specific semantics, override
-  `DiscountCurvesNode.normalize_key_nodes(...)` or attach a runtime callable
+  `DiscountCurvesUpdater.normalize_key_nodes(...)` or attach a runtime callable
   with `set_key_nodes_validator(...)`. The hook receives the normalized
   key-node value, the full row, and the curve identifier. It must return JSON
   object/list provenance. Do not put validator callables in `CurveConfig`; they
@@ -548,7 +553,7 @@ Resolver expectations:
   `msm_pricing.pricing_engine.apply_z_spread_to_curve(...)`. This helper
   accepts the decimal continuous spread returned by `Bond.z_spread(...)` and
   returns a derived QuantLib handle. It must not be treated as curve
-  construction, node bumping, or a mutation of `DiscountCurvesNode`,
+  construction, node bumping, or a mutation of `DiscountCurvesUpdater`,
   `key_nodes`, `CurveTable`, or `CurveBuildingDetails`.
 
 For instrument payloads:
@@ -561,8 +566,8 @@ For instrument payloads:
 
 For a full workflow, prefer adapting:
 
-- `examples/msm_pricing/bond_pricing_example/main.py`
-- `examples/msm_pricing/utils/mock_market_data.py`
+- [examples/msm_pricing/bond_pricing_example/main.py](https://github.com/MainSequence-Markets/MainSequenceMarkets/blob/main/examples/msm_pricing/bond_pricing_example/main.py)
+- [examples/msm_pricing/utils/mock_market_data.py](https://github.com/MainSequence-Markets/MainSequenceMarkets/blob/main/examples/msm_pricing/utils/mock_market_data.py)
 
 An example should print or otherwise expose each step:
 
@@ -607,4 +612,3 @@ Before finishing a change:
   relationship fields.
 - Tests cover payload validation, resolver selection, and TimeIndexTableUpdater frame shape
   for the changed behavior.
-- Docs, examples, tutorial, and changelog are updated for user-facing changes.

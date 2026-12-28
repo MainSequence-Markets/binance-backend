@@ -62,7 +62,7 @@ def test_runtime_helpers_select_the_markets_api_and_attach_only_own_tables(
 
     assert isinstance(active_remote_backend(), LazyRemoteBackend)
     assert attached["models"]
-    namespaces = {model.__table__.info.get("namespace") for model in attached["models"]}
+    namespaces = {model.__metatable_namespace__ for model in attached["models"]}
     assert namespaces == {PROJECT_NAMESPACE}
 
 
@@ -222,7 +222,7 @@ def test_asset_snapshots_are_published_through_the_markets_composite(monkeypatch
         ),
     )
 
-    # ms-markets 3.4.0 answers what it wrote and what it skipped as unchanged, not a count.
+    # Markets answers what it wrote and what it skipped as unchanged, not a count.
     assert publish_asset_current_snapshots(
         [{"asset_identifier": "BTC__BINANCE", "symbol": "BTC"}], time_index=WHEN
     ) == AssetSnapshotPublication(written=1, skipped=0)
@@ -455,7 +455,6 @@ FOREIGN_KEY_ONLY = {
 DOCUMENTED_EXCEPTIONS = {
     # The migration providers copy FK targets into their metadata; nothing is attached.
     "src/migrations/__init__.py": {"AccountGroupTable", "AccountTable", "AssetCategoryTable", "AssetTable", "CalendarTable", "IndexTable", "PortfolioTable", "SignalMetadataTable"},
-    "src/portfolios/interpolated_prices_migration.py": {"AssetTable"},
 }
 
 
@@ -513,7 +512,7 @@ def test_no_module_builds_a_statement_on_a_markets_table() -> None:
     assert offenders == {}
 
 
-# The core portfolio time series: Markets-owned instances of the contracts this connector writes.
+# Markets' own portfolio time series, and the contracts an ms-markets updater writes by default.
 CORE_SERIES_STORAGES = {
     "InterpolatedPricesStorage",
     "PortfolioCalendarEventsStorage",
@@ -523,68 +522,33 @@ CORE_SERIES_STORAGES = {
     "PortfolioWeightsStorage",
     "SignalWeightsStorage",
 }
-# The shared ms-markets moves, whose default source (and rollback target) is the core tables.
-SHARED_SERIES_MOVES = {
-    "PortfolioSeriesMove",
-    "PortfolioSeriesTables",
-    "SignalSeriesMove",
-    "TableSeriesMove",
-    "copy_time_index_rows",
-    "run_series_moves",
-}
-ONE_OFF_MOVE = "src/portfolios/series_cutover.py"
 
 
-def test_core_series_storages_appear_only_in_the_one_off_move() -> None:
-    """No module names a core time-series storage; only the one-off move reaches core tables.
-
-    The move reaches them through the shared ms-markets moves (copy source on a move, target on a
-    rollback), so no module may import those either, nor ask for the core slot set.
-    """
+def test_no_module_names_a_core_series_storage() -> None:
+    """Private series go to this connector's tables; Markets' own series are published to."""
 
     offenders: dict[str, list[str]] = {}
     for path in _python_files():
-        relative = path.relative_to(ROOT).as_posix()
-        tree = ast.parse(path.read_text())
         named = {
             alias.name
-            for node in ast.walk(tree)
+            for node in ast.walk(ast.parse(path.read_text()))
             if isinstance(node, ast.ImportFrom)
             and (node.module or "").split(".")[0] in {"msm", "msm_portfolios"}
             for alias in node.names
         }
-        core_slots = any(
-            isinstance(node, ast.Attribute) and node.attr == "core" for node in ast.walk(tree)
-        )
-        found = sorted(named & CORE_SERIES_STORAGES)
-        if relative != ONE_OFF_MOVE:
-            found += sorted(named & SHARED_SERIES_MOVES)
-        if core_slots:
-            found.append(".core()")
-        if found:
-            offenders[relative] = found
+        if named & CORE_SERIES_STORAGES:
+            offenders[path.relative_to(ROOT).as_posix()] = sorted(named & CORE_SERIES_STORAGES)
     assert offenders == {}
-    move_source = (ROOT / ONE_OFF_MOVE).read_text()
-    assert "PortfolioSeriesMove" in move_source and "run_series_moves" in move_source
 
 
 # Every portfolio updater this connector builds, and the arguments that bind its output tables.
 # Without them an ms-markets updater writes its core table.
 UPDATER_BINDINGS = {
-    "from_signal_configuration": {"output_table"},
-    "from_portfolio_configuration": {"output_table"},
+    "BinanceHeldAssetPrices": {"output_table"},
+    "InterpolatedPrices": {"output_table"},
     "PortfolioCalendarEvents": {"output_table"},
-    "SignalWeights": {"output_table"},
-    "QuoteMappedPortfoliosDataNode": {
-        "output_table",
-        "weights_output_table",
-        "rebalance_output_table",
-    },
-    "ValuationMappedPortfoliosDataNode": {
-        "output_table",
-        "weights_output_table",
-        "rebalance_output_table",
-    },
+    "from_signal_configuration": {"output_table"},
+    "run_portfolio": {"rebalance_output_table", "event_ledger_output_table"},
 }
 
 
@@ -597,54 +561,31 @@ def _call_name(call: ast.Call) -> str | None:
 
 
 def test_every_portfolio_updater_binds_a_connector_instance() -> None:
-    """Signals, calendar events, rebalance state, weights, values, the ledger and interpolation."""
+    """Signals, calendar events, interpolation, and the rebalance state and ledger of a run."""
 
     unbound: list[str] = []
-    seen: dict[str, int] = {}
+    seen: set[str] = set()
     for path in _python_files():
         relative = path.relative_to(ROOT).as_posix()
-        tree = ast.parse(path.read_text())
-        for call in ast.walk(tree):
-            if not isinstance(call, ast.Call):
+        for call in ast.walk(ast.parse(path.read_text())):
+            name = _call_name(call) if isinstance(call, ast.Call) else None
+            if name not in UPDATER_BINDINGS:
                 continue
-            name = _call_name(call)
-            keywords = {keyword.arg for keyword in call.keywords if keyword.arg}
-            if name == "InterpolatedPrices":
-                seen[name] = seen.get(name, 0) + 1
-                spread = [
-                    keyword.value
-                    for keyword in call.keywords
-                    if keyword.arg is None and isinstance(keyword.value, ast.Call)
-                ]
-                if not any(
-                    _call_name(value) == "interpolated_prices_storage_arguments"
-                    for value in spread
-                ):
-                    unbound.append(f"{relative}:{call.lineno} InterpolatedPrices")
-                continue
-            required = UPDATER_BINDINGS.get(name or "")
-            if required is None:
-                continue
-            seen[name] = seen.get(name, 0) + 1
-            if required - keywords:
-                unbound.append(f"{relative}:{call.lineno} {name} {sorted(required - keywords)}")
+            seen.add(name)
+            missing = UPDATER_BINDINGS[name] - {keyword.arg for keyword in call.keywords}
+            if missing:
+                unbound.append(f"{relative}:{call.lineno} {name} {sorted(missing)}")
     assert unbound == []
     # Every kind is built somewhere, so the check is not vacuous.
-    assert set(seen) == {"InterpolatedPrices", *UPDATER_BINDINGS}
+    assert seen == set(UPDATER_BINDINGS)
 
 
 def test_connector_instances_live_in_its_namespace() -> None:
-    from src.portfolios.interpolated_prices_schema import (
-        configured_binance_interpolated_prices_storage,
-    )
     from src.portfolios.series_instances import provider_series_models
 
-    interpolated = configured_binance_interpolated_prices_storage(
-        source_time_index_meta_table_uid="bars-uid", source_cadence="1d"
-    )
-    for storage in [*provider_series_models(), interpolated]:
+    for storage in provider_series_models():
         assert storage.__table__.name.startswith("binance_connectors__")
-        assert storage.__table__.info["namespace"] == "binance-connectors"
+        assert storage.__metatable_namespace__ == "binance-connectors"
 
 
 def test_own_row_classes_require_only_own_tables() -> None:

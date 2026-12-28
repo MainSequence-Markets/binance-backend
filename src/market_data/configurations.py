@@ -13,12 +13,13 @@ from dataclasses import dataclass
 from typing import Any, ClassVar, Literal
 
 from msm.api.base import MarketsMetaTableRow, operation_result_rows
-from msm.base import MarketsBase, markets_table_args, new_markets_uid
+from msm.base import markets_table_args, new_markets_uid
 from pydantic import ConfigDict
 from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, String, Text, func, or_, select
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
+from src.base import ProjectBase
 from src.metatable_mixins import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 
 BarKind = Literal["trade_time"]
@@ -35,7 +36,7 @@ def utc_now() -> dt.datetime:
 class BinanceBarsConfigurationTable(
     ProjectStorageNameMixin,
     BinanceMarketsMetaTableMixin,
-    MarketsBase,
+    ProjectBase,
 ):
     """One reusable domain-level Binance bars dataset profile."""
 
@@ -123,7 +124,7 @@ class BinanceBarsConfiguration(MarketsMetaTableRow):
     model_config = ConfigDict(extra="ignore", frozen=True)
 
     __table__: ClassVar[type[BinanceBarsConfigurationTable]] = BinanceBarsConfigurationTable
-    __required_tables__: ClassVar[list[type[MarketsBase]]] = [BinanceBarsConfigurationTable]
+    __required_tables__: ClassVar[list[type[ProjectBase]]] = [BinanceBarsConfigurationTable]
 
     name: str
     description: str | None
@@ -366,7 +367,7 @@ def resolve_bar_configuration(
     )
 
 
-def project_market_data_configuration_models() -> list[type[MarketsBase]]:
+def project_market_data_configuration_models() -> list[type[ProjectBase]]:
     return [BinanceBarsConfigurationTable]
 
 

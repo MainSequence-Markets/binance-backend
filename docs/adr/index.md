@@ -23,3 +23,4 @@
 - [ADR 0021: Store Binance Account Credentials In Application-Encrypted Columns](0021-application-encrypted-account-credentials.md)
 - [ADR 0022: Account Owners Vouched For By Trusted Applications](0022-account-owners-vouched-for-by-trusted-applications.md)
 - [ADR 0023: One Markets Call Per Account Registration And Holdings Sync](0023-one-markets-call-per-registration-and-sync.md)
+- [ADR 0024: Publish Portfolio Series And Keep The Engine's Tables](0024-publish-portfolio-series-and-keep-the-engine-tables.md)

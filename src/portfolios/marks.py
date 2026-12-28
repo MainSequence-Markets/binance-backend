@@ -1,4 +1,4 @@
-"""Canonical execution marks for Binance portfolio accounting."""
+"""Canonical execution marks for Binance USD-M portfolio accounting."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ import math
 from typing import Annotated, Any, ClassVar
 
 import pandas as pd
-from msm.base import MarketsBase
 from msm.models import AssetTable
 from msm.settings import ASSET_IDENTIFIER_DIMENSION
 from msm.time_index.assets import AssetIndexedUpdaterConfiguration, AssetTimestampedUpdater
@@ -18,18 +17,19 @@ from sqlalchemy import DateTime, Float, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from metatables import TimeIndexTableRef, TimeIndexTableUpdater
+from src.base import ProjectBase
 from src.metatable_mixins import BinanceMarketsTimeIndexMetaTableMixin, ProjectStorageNameMixin
 
 
 class BinancePortfolioMarkStorage(
     ProjectStorageNameMixin,
     BinanceMarketsTimeIndexMetaTableMixin,
-    MarketsBase,
+    ProjectBase,
 ):
     """Normalized, revisioned daily marks consumed by PortfolioEngine."""
 
-    __project_storage_concept__: ClassVar[str] = "portfolio_mark"
-    __markets_base_identifier__: ClassVar[str] = "BinancePortfolioMarkTS"
+    __project_storage_concept__: ClassVar[str] = "usdm_mark"
+    __markets_base_identifier__: ClassVar[str] = "BinanceUsdmMarkTS"
     __metatable_description__ = (
         "Canonical revisioned Binance portfolio marks keyed by registered Asset. "
         "The quote Asset and source revision make execution and accounting replayable."
@@ -48,7 +48,7 @@ class BinancePortfolioMarkStorage(
     )
     asset_identifier: Mapped[str] = mapped_column(
         String(255),
-        ForeignKey(f"{AssetTable.__table__.fullname}.unique_identifier", ondelete="RESTRICT"),
+        ForeignKey(AssetTable.__table__.c.unique_identifier, ondelete="RESTRICT"),
         nullable=False,
         info={
             "label": "Marked Asset",
@@ -73,7 +73,7 @@ class BinancePortfolioMarkStorage(
     )
     price_asset_identifier: Mapped[str] = mapped_column(
         String(255),
-        ForeignKey(f"{AssetTable.__table__.fullname}.unique_identifier", ondelete="RESTRICT"),
+        ForeignKey(AssetTable.__table__.c.unique_identifier, ondelete="RESTRICT"),
         nullable=False,
         info={
             "label": "Price Asset",
@@ -169,6 +169,11 @@ class BinancePortfolioMarks(AssetTimestampedUpdater):
         if source is None or source.empty:
             return pd.DataFrame()
         flat = source.copy().reset_index()
+        if "interpolated" in flat:
+            # A carried-forward price is not a mark: a Future trades at its next observed price.
+            flat = flat[~flat["interpolated"].astype("boolean").fillna(False).astype(bool)]
+            if flat.empty:
+                return pd.DataFrame()
         required = {"time_index", ASSET_IDENTIFIER_DIMENSION, self.mark_config.price_column}
         missing = sorted(required - set(flat.columns))
         if missing:

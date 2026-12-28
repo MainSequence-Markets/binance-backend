@@ -47,3 +47,5 @@
   - [ADR 0020: Workload Access And Table-Owning Team](adr/0020-workload-access-and-table-owning-team.md)
   - [ADR 0021: Application-Encrypted Account Credentials](adr/0021-application-encrypted-account-credentials.md)
   - [ADR 0022: Account Owners Vouched For By Trusted Applications](adr/0022-account-owners-vouched-for-by-trusted-applications.md)
+  - [ADR 0023: One Markets Call Per Registration And Sync](adr/0023-one-markets-call-per-registration-and-sync.md)
+  - [ADR 0024: Publish Portfolio Series And Keep The Engine's Tables](adr/0024-publish-portfolio-series-and-keep-the-engine-tables.md)

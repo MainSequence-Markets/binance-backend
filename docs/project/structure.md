@@ -98,9 +98,9 @@ core Alpaca Connectors route structure. Application services delegate canonical 
 
 `.mainsequence/workflows/binance-connectors-api.yaml` is the only workflow file. It builds the
 image, runs the `migrate-binance-connectors` Job (`src/jobs/migrate_binance_connectors.py`) and
-deploys the API only after the Job succeeds. The Job applies `src.migrations:migration` and then the
-dynamic `src.portfolios.interpolated_prices_migration:migration` provider. The same file declares
-the manual `binance-bars-update` Job outside the execution steps; see
+deploys the API only after the Job succeeds. The Job applies `src.migrations:migration`, which owns
+every table. The same file declares the manual `binance-bars-update` Job outside the execution
+steps; see
 [Deployment and migrations](../operations/index.md#deployment-and-migrations),
 [ADR 0016](../adr/0016-deployment-migration-job.md) and
 [ADR 0017](../adr/0017-single-deployment-workflow.md).

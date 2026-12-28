@@ -54,14 +54,8 @@ deploy_api  deploy         binance-connectors-api       image_from: image, needs
 ```
 
 The `migrate-binance-connectors` Job runs `src/jobs/migrate_binance_connectors.py` from the
-candidate image and applies, in order:
-
-1. `src.migrations:migration`: the project's Alembic history, every revision included, and the
-   project table registrations.
-2. `src.portfolios.interpolated_prices_migration:migration`: the dynamic `InterpolatedPrices`
-   storage of the 1d trade-time bars source, configured from the environment's catalog. It is
-   skipped when no committed revision creates that environment's table; the Job prints the table
-   name and the provider variables to author that revision locally.
+candidate image and applies `src.migrations:migration`: the project's Alembic history, every
+revision included, and the registration of every project table.
 
 A failed migration stops the rollout and the previous release keeps serving. The Job applies only
 this repository's providers: the ms-markets schema is migrated by the ms-markets deployment.
@@ -87,9 +81,8 @@ revisions of `binance_connectors.alembic_version` with the image's head and the 
 `/health` release with the `ms-markets` release the image runs, and ends the run with a printed
 reason while either is behind. The signal dispatcher, which declares no ms-markets-backend
 access, checks the MetaTables history only. A database ahead of the image never blocks a run.
-Beyond that, only
-portfolio preflight blocks a run, and only while the Environment's `InterpolatedPrices` storage is
-not registered.
+Beyond that, only a
+portfolio's preflight blocks a run, when an input of its configuration is missing.
 
 An API or agent added later goes into this file with its own `prepare_image` step and a `deploy`
 step that needs `migrate` and that image step.
@@ -99,18 +92,15 @@ ms-markets Account or Asset deletes its Binance rows, deleting a Portfolio clear
 configuration's `portfolio_uid`, and deleting a Derived Universe deletes its mappings. MetaTables
 0.1.18 and later register these keys and leave write on the tables they reference unchanged.
 
-The repository pins what the Environment runs. The upgrade run's read-only check on 2026-10-11
-found MetaTables at 0.1.34 and MainSequence Markets at `ms-markets` 2.2.10 in Production and
-development. `pyproject.toml` now requires exactly `ms-markets` 3.4.0 (the Markets API client and
-the portfolio contract instances, ms-markets ADR 0047; the one-call account registration,
-ms-markets ADR 0051) and `mainsequence-metatable` 0.1.61 or later, with `mainsequence` 9.0.38 or
-later; `uv.lock` and `requirements.txt` resolve the published ms-markets 3.4.0, `mainsequence`
-9.0.38 and MetaTables 0.1.63. Push it only after that Environment's Markets deployment runs 3.4.0
-with its revisions 0021 and 0022 applied
-([ADR 0020](../adr/0020-workload-access-and-table-owning-team.md), [ADR 0021](../adr/0021-application-encrypted-account-credentials.md)).
-Account registration and every holdings sync call `POST /api/v1/account/registration/`, which an
-older Markets API does not have, and the schema gate holds the Jobs but not the API
-([ADR 0023](../adr/0023-one-markets-call-per-registration-and-sync.md)).
+The repository locks what the Environment runs: `uv.lock` and `requirements.txt` hold `mainsequence`
+9.0.54, `mainsequence-metatable` 0.1.95 and `ms-markets` 6.6.1, and `pyproject.toml` declares the
+oldest releases the code works with. Before you raise ms-markets, check that the Environment's
+Markets API runs at least that release: `ms_markets_version` on its `/health` (`version` there is the
+API's own). The schema gate holds the Jobs until it does, but not the API
+([ADR 0023](../adr/0023-one-markets-call-per-registration-and-sync.md),
+[ADR 0024](../adr/0024-publish-portfolio-series-and-keep-the-engine-tables.md)).
+MetaTables accepts a client from 0.1.93 on; an older one refuses the API's catalog rows, so the
+migration Job fails before it migrates anything.
 An API older than 0.1.19 still reports the runtime-switch fields that 0.1.19 removed. The client
 rejects its runtime context, so the migration Job fails before it migrates anything and the API does
 not roll out ([ADR 0016](../adr/0016-deployment-migration-job.md#consequences)).
@@ -168,13 +158,12 @@ Organization admin. A push by an unlinked or bot account fails those resources w
 The file declares no table access. The workloads use tables in two catalog namespaces, and the
 tables belong to one platform Team per Environment:
 
-1. **`binance-connectors`** holds the 15 project tables, the six ms-markets portfolio contract
-   instances and the `InterpolatedPrices` table (revisions 0019 and 0020, ms-markets ADR 0047), and
-   the `binance_connectors.alembic_version` registry.
+1. **`binance-connectors`** holds every project table, the private tables of signals and portfolios
+   among them ([Portfolios](../portfolios/index.md#where-the-series-live)), and the
+   `binance_connectors.alembic_version` registry.
 2. **`mainsequence.markets`** is owned by MainSequence Markets, which also migrates its schema; its
-   Team (`ms-markets-<environment>`) stays an owner. The connector no longer writes or reads its
-   registries with MetaTables: see [Markets API Access](#markets-api-access), and its time series
-   only in the one-off [Portfolio Series Cutover](#portfolio-series-cutover).
+   Team (`ms-markets-<environment>`) stays an owner. The connector reaches it only through the
+   Markets API: see [Markets API Access](#markets-api-access).
 3. **The Team.** An Organization admin creates one Team for the Environment, for example
    `binance-connectors-production` for the `main` branch. Nobody creates the `binance-connectors`
    namespace by hand: the first migration in the Environment creates it and gives only the
@@ -191,8 +180,7 @@ tables belong to one platform Team per Environment:
 
    A person, not the Team, holds `owner` on the namespace, because the Team's members are
    workloads. Environments that ran earlier releases may also give the Team a role on
-   `mainsequence.markets`; no workload needs it, and the cutover below removes it once the
-   history is moved.
+   `mainsequence.markets`; no workload needs it, and an admin can remove it.
 4. **Members.** The Team's members are the workload Users of the eight resources above
    (`workload_user_uid` on each Job and on the API release). A resource's workload User exists once a
    push applies its declaration, and a recreated resource has a new one that needs membership again.
@@ -218,92 +206,36 @@ In each Environment, the workflow grants every workload that calls Markets `read
 `source_path: api/main.py`) and write through it; locally, `MARKETS_API_URL` (and
 `MARKETS_API_TOKEN`) select a Markets API instead.
 
-### Portfolio Series Cutover
+### ms-markets 6 Upgrade
 
-From this release the connector writes and reads its portfolio time series only in its own
-namespace (ms-markets ADR 0047, [Portfolios](../portfolios/index.md#where-the-series-live)):
-signals, the USD-M exposure signal, calendar events, rebalance state, weights, values, the event
-ledger and interpolated prices. Revision 0019 creates the six contract instances
-(`binance_connectors__<contract>__main`); revision 0020 creates this connector's
-`InterpolatedPrices` table. There is no switch back to the core tables and no fallback to them.
-The history earlier releases wrote into the core tables is copied once by
-`binance-connectors portfolio move-series`: signals come from live market-cap observations and
-Universe memberships that change over time, so history is copied, never recomputed.
+Once per Environment, for the release that brings revision 0023
+([ADR 0024](../adr/0024-publish-portfolio-series-and-keep-the-engine-tables.md)). The push applies the
+migration; a person does the rest.
 
-In each Environment, in this order. None of these steps is run by code in this repository; the
-deployment applies the migration, and a person runs the rest.
+1. **Check Markets.** The Environment's Markets API must report `ms_markets_version` 6.6.1 or later
+   on `/health`.
+2. **Push.** An Organization admin pushes: the workloads declare `reader` on the ms-markets-backend
+   branch. Revision 0023 drops the tables the earlier engine wrote, with their rows, and creates the
+   new ones. Signal weights, configurations, accounts, Assets, bars and funding are kept.
+3. **Assign managers.** Markets accepts a signal's or portfolio's series only from its manager. Rows
+   created by an earlier release may have none, and a run is then refused. An Organization admin lists
+   the ones to assign, and repeats the command with `--execute`:
 
-1. **Markets first.** The Markets deployment runs the ms-markets release `pyproject.toml` pins
-   (3.4.0) with revisions 0021 (portfolio catalog) and 0022 applied.
-2. **Hold the schedules.** Set `scheduled` to false on every signal and portfolio configuration
-   (`binance-connectors signal-job pause <uid>`, `PATCH ... {"scheduled": false}` or the CLI's
-   `--no-scheduled`) and note which ones were scheduled. Pause the configurations, not the
-   dispatchers: the push re-applies the dispatchers' declared schedules. Start no manual run until
-   step 8.
-3. **Push.** An Organization admin pushes (the workloads declare reader on the ms-markets-backend
-   branch). The migration Job applies 0019, 0020 and 0021 (which drops the unused
-   Markets-namespace `InterpolatedPrices` table revision 0003 created) and registers the six
-   instances; where the 1d bars source produces suffix `66cf0aee4febe30f` it also registers
-   `binance_connectors__interpolated_prices__t_66cf0aee4febe30f`. Elsewhere it prints
-   `skipped (no committed revision creates binance_connectors__interpolated_prices__...)` with the
-   provider variables: author that revision locally with them
-   (`metatables --local migrations revision --provider src.portfolios.interpolated_prices_migration:migration`),
-   commit and push. Until it is registered, portfolio preflight is blocked.
-4. **Grant Markets read access.** The `binance-connectors` namespace owner grants the Markets
-   workload User `data_viewer` on `binance_connectors__portfoliosts__main`,
-   `binance_connectors__portfolioweightsts__main` and `binance_connectors__signalweightsts__main`:
-   `PortfolioDatasets.register` and `PortfolioDatasets.register_signal` verify each table as the
-   Markets workload, and Markets reads catalogued portfolios and bound signals from them. Grant
-   nothing on `binance_connectors__acct_spot` or `binance_connectors__acct_usdm` (their encrypted
-   credential columns), and never for `include`.
-5. **Dry run.** As a person with `data_viewer` on the core `SignalWeightsTS`, `PortfoliosTS`,
-   `PortfolioWeightsTS`, `PortfolioRebalanceStateTS` and `PortfolioEventLedgerTS` tables and
-   Writer on `binance-connectors`, run `binance-connectors portfolio move-series`. It counts the
-   rows of every configuration and changes nothing.
-6. **Move.** Run `binance-connectors portfolio move-series --execute`. It runs ms-markets' shared
-   series moves (`msm_portfolios.services.series_moves`, "Moving Existing History" in the
-   ms-markets portfolios guide) over every configuration: one `SignalSeriesMove` per signal
-   configuration, then one `PortfolioSeriesMove` per portfolio configuration that has run (spot:
-   rebalance state, weights and values; USD-M: values, event ledger and, over a plain Universe,
-   its exposure signal). Each copies only the rows the instance lacks, checks every key, checks
-   that each signal it binds has a `SignalMetadata` row, binds the moved signals with
-   `PortfolioDatasets.register_signal` and writes the portfolio's catalog row last with
-   `PortfolioDatasets.register`. A configuration with a pending or running Job run is reported as
-   `skipped`, an incomplete copy as `incomplete`, a refused binding as `failed`; run the command
-   again (it copies only the gaps) until it reports `"pending": 0`. A portfolio that never ran is
-   reported as `skipped` with nothing to move and is not pending. Calendar events and interpolated
-   prices are not copied: the first run rebuilds them from the Markets calendar and the bars, so
-   that run takes longer. The same moves run with ms-markets' own command, which leaves
-   configurations with an active Job run out without listing them:
-   `msm series move src.portfolios.series_cutover:series_moves [--execute] [--json]`.
-7. **Verify.** `PortfolioDatasets.get(portfolio_uids=[...])` (or the Markets portfolio catalog
-   route) shows each moved portfolio `populated`; signal observations and the USD-M accounting
-   route read the instances.
-8. **Resume.** Set `scheduled` back to true on the configurations noted in step 2. The next signal
-   and Portfolio Job runs report `dataset_catalog` in their summary (an `error` there means the
-   binding was refused, usually for a missing step 4 grant, and the next run tries again).
-9. **Drop the Markets grant.** An Organization admin removes the Team's Writer on
-   `mainsequence.markets` and grants nothing in its place: the workloads read and write no Markets
-   table directly. A rollback needs the grant back for its duration.
-10. **Leftovers.** The core rows of moved configurations stay in the core tables; Markets refuses
-    weight and signal-weight deletes for catalogued portfolios. Revision 0021 drops the
-    Markets-namespace `InterpolatedPrices` table revision 0003 created
-    (`mt_mainsequence_markets_148efbdaf80ddd1a885101baac661659`, read by no release). The one
-    revision 0005 created (`ms_markets__interpolated_prices__t_66cf0aee4febe30f`) is still written
-    by the release deployed before this one, so the next release's revision drops it once this
-    release runs in every Environment (MetaTables migrations: add first, drop in a later
-    release).
+   ```bash
+   PYTHONPATH=. msm registry assign-manager --attach src.assets.msm_runtime:create_portfolio_markets_runtime --manager branch:<BRANCH_UID> --portfolio <UNIQUE_IDENTIFIER> --signal <SIGNAL_UID>
+   ```
+4. **Run the portfolios.** The first run of each configuration computes its history again and takes
+   longer.
+5. **Publish earlier signal observations, only if someone needs them in Markets.** Portfolios do not:
+   they read this connector's table. `msm series publish module:callable` takes a callable that calls
+   `create_portfolio_markets_runtime()` and returns
+   `[SeriesHistoryPublish(source=BinanceSignalWeightsStorage, series="signal-weights", keys=[...])]`
+   (`msm_portfolios.series_history`). Name the signal uids in `keys`: without them ms-markets 6.6.1
+   finds none and publishes nothing. Do it before the signal's first run on this release: Markets
+   takes no observation older than the last one it holds.
 
-**Rolling back.** Hold the schedules (step 2), deploy the previous release, then, from a checkout
-of this release, run `binance-connectors portfolio move-series --rollback` (a dry run) and
-`binance-connectors portfolio move-series --rollback --execute`, and resume the schedules. The
-rollback runs the same shared moves backwards, portfolios first: it copies the rows the instances
-gained since the move into the core tables, removes each portfolio's catalog row with
-`PortfolioDatasets.unregister(portfolio_uid=..., unbind_signal=False)` and clears the moved
-signals' bindings with `PortfolioDatasets.unregister_signal`, so Markets reads the core tables
-again. It writes the core tables, so the person who runs it needs Writer on `mainsequence.markets`
-and `data_viewer` on the instances; the instance rows stay.
-(`msm series rollback src.portfolios.series_cutover:series_moves --execute` runs the same moves.)
+Revision 0005's Markets-namespace table (`ms_markets__interpolated_prices__t_66cf0aee4febe30f`) is
+still there and nothing uses it.
 
 A migration refused with `namespace_not_writable` or `table_not_editable` (403) names the
 `caller_user_uid` missing from the Team. Add it, then run the migration Job again. Do not grant
@@ -573,7 +505,6 @@ The canonical top-N asset registration entrypoint is:
 ./.venv/bin/binance-connectors register-asset --asset-class coinm-future --symbol BTCUSD_PERP
 ./.venv/bin/binance-connectors run-bars-datanode ohlc --frequency-id 1d --asset-class spot --ticker BTC/USDT
 ./.venv/bin/binance-connectors run-bars-datanode ohlc --frequency-id 1d --asset-class usdm-future --ticker BTC/USDT
-./.venv/bin/binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d
 ./.venv/bin/python scripts/sync_binance_raw_files.py --data-kind trades --destination-root s3://your-raw-mirror
 ./.venv/bin/python scripts/sync_binance_raw_files.py --asset-class spot --data-kind trades --symbols BTCUSDT ETHUSDT --start-date 2024-01-01 --end-date 2024-03-31
 ./.venv/bin/python scripts/validate_binance_futures_migration.py --top-n 10 --quote-asset USDT
@@ -602,7 +533,7 @@ To refresh the market-cap state artifact from Binance before registration:
 - `binance-connectors register-asset` queries existing MainSequence assets by `unique_identifier`, compares the full planned payload fields against the persisted asset snapshot, and only creates payloads that are truly missing.
 - If an asset exists under the same `unique_identifier` but with different stored characteristics, `binance-connectors register-asset` raises a conflict instead of silently treating it as equivalent.
 - If an equivalent asset already exists under a different `unique_identifier` for the same queryable characteristics, `binance-connectors register-asset` raises a conflict instead of creating a duplicate.
-- `scripts/validate_binance_futures_migration.py` is the ADR 0004 authenticated validation helper. It registers and verifies USD-M `BTC/USDT`, validates one secondary futures family contract by default through COIN-M `BTCUSD_PERP`, and verifies the UUID-backed top-N USD-M category. Run it only after `mainsequence refresh-token` succeeds. The selected branch supplies the default data source; `BINANCE_MARKETS_DATA_SOURCE_UID` is an optional explicit override.
+- `scripts/validate_binance_futures_migration.py` is the ADR 0004 authenticated validation helper. It registers and verifies USD-M `BTC/USDT`, validates one secondary futures family contract by default through COIN-M `BTCUSD_PERP`, and verifies the UUID-backed top-N USD-M category. Run it only after `mainsequence refresh-token` succeeds.
 - `binance-connectors run-bars-datanode` replaces the old `scripts/run_daily_trade_bars.py` helper.
 - `binance-connectors run-bars-datanode ohlc` now separates DataNode hash configuration from runtime scope.
 - `--frequency-id` is hashed configuration for the OHLC DataNode.
@@ -655,13 +586,8 @@ To refresh the market-cap state artifact from Binance before registration:
   run that passed the gate safe ([Deployment and migrations](#deployment-and-migrations)).
 - `metatables migrations revision --autogenerate` refuses a provider whose newly reserved tables
   do not exist yet while the history has heads: "Refusing to autogenerate a migration ... cannot
-  see any provider physical tables". That covers the dynamic `InterpolatedPrices` provider for a
-  new Environment, and any `binance-connectors migrations revision` scope that adds only new
-  tables. `prepare-interpolated-prices` fails at that step. `mainsequence-metatable` 0.1.20 refused
-  the same way. For the dynamic provider, add `--sqlalchemy-url sqlite:///<file>` to the
-  `metatables --local migrations revision` command the migration Job prints, using the local
-  runtime file that `metatables --local runtime status` reports. The scoped wrapper has no such
-  option; write that revision by hand with `--no-autogenerate`
+  see any provider physical tables". That covers any `binance-connectors migrations revision` scope
+  that adds only new tables; write that revision by hand with `--no-autogenerate`
   ([ADR 0020](../adr/0020-workload-access-and-table-owning-team.md#consequences)).
 - The bars Job (`binance-bars-update` in `.mainsequence/workflows/binance-connectors-api.yaml`)
   declares no schedule; schedules and per-run arguments remain deployment configuration.

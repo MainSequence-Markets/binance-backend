@@ -7,18 +7,19 @@ import uuid
 from typing import Any, ClassVar
 
 from msm.api.base import MarketsMetaTableRow, operation_result_rows
-from msm.base import MarketsBase, markets_table_args, new_markets_uid
+from msm.base import markets_table_args, new_markets_uid
 from msm.models.assets.categories import AssetCategoryTable
 from pydantic import ConfigDict
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
+from src.base import ProjectBase
 from src.metatable_mixins import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 from src.universes.sources import UniverseSourceTable, utc_now
 
 
-class AssetUniverseTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, MarketsBase):
+class AssetUniverseTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, ProjectBase):
     """One registered Universe linking a source to its owned category."""
 
     __project_storage_concept__ = "asset_universe"
@@ -42,13 +43,13 @@ class AssetUniverseTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, 
     )
     source_uid: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey(f"{UniverseSourceTable.__table__.fullname}.uid", ondelete="RESTRICT"),
+        ForeignKey(UniverseSourceTable.__table__.c.uid, ondelete="RESTRICT"),
         nullable=False,
         info={"label": "Source UID", "description": "The linked UniverseSource UID."},
     )
     asset_category_uid: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey(f"{AssetCategoryTable.__table__.fullname}.uid", ondelete="RESTRICT"),
+        ForeignKey(AssetCategoryTable.__table__.c.uid, ondelete="RESTRICT"),
         nullable=False,
         info={
             "label": "Asset Category UID",

@@ -85,11 +85,27 @@ def test_a_behind_markets_deployment_blocks_the_run_even_when_ours_is_current(
 
 def test_the_markets_release_is_read_from_the_markets_api_health_route() -> None:
     client = MagicMock()
-    client.request.return_value = {"status": "ok", "service": "markets", "version": "3.0.2"}
+    # The Markets API's own version is `version`; the ms-markets release it runs is apart.
+    client.request.return_value = {
+        "status": "ok",
+        "service": "apps/v1",
+        "version": "1.1.1",
+        "ms_markets_version": "6.6.1",
+    }
     with patch("msm.client.MarketsClient.from_environment", return_value=client):
-        assert markets_api_version() == "3.0.2"
+        assert markets_api_version() == "6.6.1"
 
     client.request.assert_called_once_with("GET", "/health")
+
+
+def test_a_health_route_without_the_markets_release_is_an_error() -> None:
+    client = MagicMock()
+    client.request.return_value = {"status": "ok", "version": "1.1.1"}
+    with (
+        patch("msm.client.MarketsClient.from_environment", return_value=client),
+        pytest.raises(RuntimeError, match="no ms_markets_version"),
+    ):
+        markets_api_version()
 
 
 def test_behind_schema_skips_and_names_only_the_behind_provider() -> None:

@@ -47,11 +47,3 @@ def test_vscode_metatables_migration_commands_select_the_local_runtime() -> None
 
     assert commands
     assert all(args[0] == "--local" for args in commands)
-
-
-def test_dynamic_storage_preparation_runs_metatables_with_local() -> None:
-    source = (PROJECT_ROOT / "src" / "portfolios" / "interpolated_prices_setup.py").read_text(
-        encoding="utf-8"
-    )
-
-    assert re.findall(r'"--local",\s*"migrations",\s*"(\w+)"', source) == ["revision", "upgrade"]

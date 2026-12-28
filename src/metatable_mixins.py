@@ -2,15 +2,15 @@
 
 Project-owned ms-markets extension tables declare an authored
 ``__markets_base_identifier__``. These local abstract mixins set the project namespace and storage app;
-ms-markets then derives the active namespaced ``__metatable_identifier__`` from the authored base,
-including ``MSM_AUTO_REGISTER_NAMESPACE`` overrides used by examples/tests.
+ms-markets then derives the namespaced ``__metatable_identifier__`` from the authored base. The
+namespace is final: nothing in the environment overrides it.
 
 Concrete project tables inherit these instead of the ms-markets mixins directly::
 
-    class Foo(BinanceMarketsMetaTableMixin, MarketsBase):
+    class Foo(BinanceMarketsMetaTableMixin, ProjectBase):
         __markets_base_identifier__ = "Foo"
 
-    class Bar(BinanceMarketsTimeIndexMetaTableMixin, MarketsBase):
+    class Bar(BinanceMarketsTimeIndexMetaTableMixin, ProjectBase):
         __markets_base_identifier__ = "BarTS"
 """
 
@@ -19,7 +19,6 @@ from __future__ import annotations
 from typing import ClassVar
 
 from msm.base import MarketsMetaTableMixin, MarketsTimeIndexMetaTableMixin
-from msm.settings import markets_auto_register_namespace, markets_configured_namespace
 from sqlalchemy.orm import declared_attr
 
 from metatables import schema_table_name
@@ -30,7 +29,7 @@ class BinanceMarketsMetaTableMixin(MarketsMetaTableMixin):
     """Project-owned non-time-index ms-markets MetaTable mixin."""
 
     __abstract__ = True
-    __metatable_namespace__: ClassVar[str] = markets_configured_namespace(PROJECT_NAMESPACE)
+    __metatable_namespace__: ClassVar[str] = PROJECT_NAMESPACE
     __markets_storage_app__: ClassVar[str] = PROJECT_TABLE_APP
 
 
@@ -38,12 +37,12 @@ class BinanceMarketsTimeIndexMetaTableMixin(MarketsTimeIndexMetaTableMixin):
     """Project-owned time-indexed ms-markets MetaTable mixin."""
 
     __abstract__ = True
-    __metatable_namespace__: ClassVar[str] = markets_configured_namespace(PROJECT_NAMESPACE)
+    __metatable_namespace__: ClassVar[str] = PROJECT_NAMESPACE
     __markets_storage_app__: ClassVar[str] = PROJECT_TABLE_APP
 
 
 class ProjectStorageNameMixin:
-    """Short, explicit physical table name: ``<PROJECT_TABLE_APP>__<concept>[_<cadence>]__<namespace>``.
+    """Short, explicit physical table name: ``<PROJECT_TABLE_APP>__<concept>[_<cadence>]``.
 
     This mixin controls only physical storage naming. Logical identity remains the ms-markets
     namespaced identifier derived from ``__markets_base_identifier__``.
@@ -59,11 +58,7 @@ class ProjectStorageNameMixin:
         cadence = getattr(cls, "__cadence__", None)
         if cadence:
             concept = f"{concept}_{cadence}"
-        return schema_table_name(
-            PROJECT_TABLE_APP,
-            concept,
-            suffix=markets_auto_register_namespace(),
-        )
+        return schema_table_name(PROJECT_TABLE_APP, concept)
 
 
 __all__ = [

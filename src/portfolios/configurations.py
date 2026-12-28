@@ -17,7 +17,7 @@ from collections.abc import Sequence
 from typing import Any, ClassVar, Literal
 
 from msm.api.base import MarketsMetaTableRow, operation_result_rows
-from msm.base import MarketsBase, markets_table_args, new_markets_uid
+from msm.base import markets_table_args, new_markets_uid
 from msm.models import AssetTable
 from msm.models.portfolios import PortfolioTable
 from pydantic import ConfigDict
@@ -38,6 +38,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
+from src.base import ProjectBase
 from src.market_data.configurations import BinanceBarsConfigurationTable
 from src.metatable_mixins import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 from src.universes.derived_registry import DerivedUniverseTable
@@ -91,7 +92,7 @@ def _info(label: str, description: str) -> dict[str, str]:
 class BinanceMarketCapSignalConfigurationTable(
     ProjectStorageNameMixin,
     BinanceMarketsMetaTableMixin,
-    MarketsBase,
+    ProjectBase,
 ):
     """One durable definition of a Derived-Universe market-cap signal."""
 
@@ -133,7 +134,7 @@ class BinanceMarketCapSignalConfigurationTable(
     )
     universe_uid: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey(f"{AssetUniverseTable.__table__.fullname}.uid", ondelete="RESTRICT"),
+        ForeignKey(AssetUniverseTable.__table__.c.uid, ondelete="RESTRICT"),
         nullable=False,
         info=_info(
             "Source Universe UID",
@@ -142,7 +143,7 @@ class BinanceMarketCapSignalConfigurationTable(
     )
     derived_universe_uid: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey(f"{DerivedUniverseTable.__table__.fullname}.uid", ondelete="RESTRICT"),
+        ForeignKey(DerivedUniverseTable.__table__.c.uid, ondelete="RESTRICT"),
         nullable=True,
         info=_info(
             "Derived Universe UID",
@@ -199,7 +200,7 @@ class BinanceMarketCapSignalConfigurationTable(
 class PortfolioRebalanceConfigurationTable(
     ProjectStorageNameMixin,
     BinanceMarketsMetaTableMixin,
-    MarketsBase,
+    ProjectBase,
 ):
     """Reusable persisted-calendar rebalance configuration."""
 
@@ -307,7 +308,7 @@ class PortfolioRebalanceConfigurationTable(
 class BinanceMarketCapPortfolioConfigurationTable(
     ProjectStorageNameMixin,
     BinanceMarketsMetaTableMixin,
-    MarketsBase,
+    ProjectBase,
 ):
     """One durable analytical portfolio definition."""
 
@@ -368,19 +369,13 @@ class BinanceMarketCapPortfolioConfigurationTable(
     )
     signal_configuration_uid: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey(
-            f"{BinanceMarketCapSignalConfigurationTable.__table__.fullname}.uid",
-            ondelete="RESTRICT",
-        ),
+        ForeignKey(BinanceMarketCapSignalConfigurationTable.__table__.c.uid, ondelete="RESTRICT"),
         nullable=False,
         info=_info("Signal Configuration", "Universe-backed market-cap signal definition."),
     )
     bars_configuration_uid: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey(
-            f"{BinanceBarsConfigurationTable.__table__.fullname}.uid",
-            ondelete="RESTRICT",
-        ),
+        ForeignKey(BinanceBarsConfigurationTable.__table__.c.uid, ondelete="RESTRICT"),
         nullable=False,
         info=_info(
             "Bars Configuration UID",
@@ -389,16 +384,13 @@ class BinanceMarketCapPortfolioConfigurationTable(
     )
     rebalance_configuration_uid: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey(
-            f"{PortfolioRebalanceConfigurationTable.__table__.fullname}.uid",
-            ondelete="RESTRICT",
-        ),
+        ForeignKey(PortfolioRebalanceConfigurationTable.__table__.c.uid, ondelete="RESTRICT"),
         nullable=False,
         info=_info("Rebalance Configuration", "Persisted-calendar rebalance definition."),
     )
     valuation_quote_asset_uid: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey(f"{AssetTable.__table__.fullname}.uid", ondelete="RESTRICT"),
+        ForeignKey(AssetTable.__table__.c.uid, ondelete="RESTRICT"),
         nullable=False,
         info=_info("Valuation Quote", "Currency Asset used to denominate portfolio valuation."),
     )
@@ -465,7 +457,7 @@ class BinanceMarketCapPortfolioConfigurationTable(
     )
     portfolio_uid: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey(f"{PortfolioTable.__table__.fullname}.uid", ondelete="SET NULL"),
+        ForeignKey(PortfolioTable.__table__.c.uid, ondelete="SET NULL"),
         nullable=True,
         info=_info("Portfolio UID", "Materialized canonical ms-markets Portfolio identity."),
     )
@@ -506,7 +498,7 @@ class BinanceMarketCapSignalConfiguration(MarketsMetaTableRow):
     __table__: ClassVar[type[BinanceMarketCapSignalConfigurationTable]] = (
         BinanceMarketCapSignalConfigurationTable
     )
-    __required_tables__: ClassVar[list[type[MarketsBase]]] = [
+    __required_tables__: ClassVar[list[type[ProjectBase]]] = [
         AssetUniverseTable,
         DerivedUniverseTable,
         BinanceMarketCapSignalConfigurationTable,
@@ -528,7 +520,7 @@ class PortfolioRebalanceConfiguration(MarketsMetaTableRow):
     __table__: ClassVar[type[PortfolioRebalanceConfigurationTable]] = (
         PortfolioRebalanceConfigurationTable
     )
-    __required_tables__: ClassVar[list[type[MarketsBase]]] = [PortfolioRebalanceConfigurationTable]
+    __required_tables__: ClassVar[list[type[ProjectBase]]] = [PortfolioRebalanceConfigurationTable]
 
     name: str
     description: str | None
@@ -549,7 +541,7 @@ class BinanceMarketCapPortfolioConfiguration(MarketsMetaTableRow):
         BinanceMarketCapPortfolioConfigurationTable
     )
     # Own tables only: the quote Asset and the Portfolio it references are Markets registries.
-    __required_tables__: ClassVar[list[type[MarketsBase]]] = [
+    __required_tables__: ClassVar[list[type[ProjectBase]]] = [
         BinanceMarketCapSignalConfigurationTable,
         BinanceBarsConfigurationTable,
         PortfolioRebalanceConfigurationTable,
@@ -773,8 +765,6 @@ def create_signal_configuration(
                 maximum_forward_fill_seconds, label="maximum_forward_fill_seconds"
             ),
             "scheduled": bool(scheduled),
-            # A new signal has no history in the core table: it starts in this connector's
-            # instance (ms-markets ADR 0047).
             "created_at": now,
             "updated_at": now,
         },
@@ -923,6 +913,7 @@ def ensure_signal_metadata(configuration: BinanceMarketCapSignalConfiguration) -
             if configuration.derived_universe_uid is not None
             else f"Market-cap weights for Asset Universe {configuration.universe_uid!s}."
         ),
+        updater=None,
     )
     return signal.signal_uid
 
@@ -1180,8 +1171,6 @@ def create_portfolio_configuration(
             "commission_fee": float(commission_fee),
             "portfolio_uid": None,
             "scheduled": bool(scheduled),
-            # A new portfolio has no history in the core tables: it starts in this connector's
-            # instances (ms-markets ADR 0047).
             "created_at": now,
             "updated_at": now,
         },
@@ -1436,7 +1425,7 @@ def _rows_by_uids(
     return {str(row.uid): row for row in rows}
 
 
-def project_portfolio_configuration_models() -> list[type[MarketsBase]]:
+def project_portfolio_configuration_models() -> list[type[ProjectBase]]:
     return [
         BinanceMarketCapSignalConfigurationTable,
         PortfolioRebalanceConfigurationTable,
@@ -1483,7 +1472,6 @@ __all__ = [
     "update_portfolio_configuration",
     "update_rebalance_configuration",
     "update_signal_configuration",
-    "validate_market_cap_table_uid",
     "validate_portfolio_references",
     "validate_signal_references",
 ]

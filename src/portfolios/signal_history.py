@@ -1,8 +1,4 @@
-"""Bounded reads of market-cap signal observations from this connector's signal instance.
-
-Every signal of this connector lives in ``binance_connectors__signalweightsts__main``
-(ms-markets ADR 0047).
-"""
+"""Bounded reads of market-cap signal observations from this connector's own signal table."""
 
 from __future__ import annotations
 
@@ -11,7 +7,9 @@ from dataclasses import dataclass
 from typing import Any
 
 import pandas as pd
-from msm_portfolios.time_index import ASSET_IDENTIFIER, SIGNAL_UID, SignalWeights
+from msm_portfolios.time_index import ASSET_IDENTIFIER, SIGNAL_UID
+
+from metatables import TimeIndexTableRef
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,13 +46,17 @@ class SignalObservationBounds:
     observation_count: int
 
 
-def _signal_reader() -> SignalWeights:
+def _signal_reader() -> TimeIndexTableRef:
+    """The signal table itself: a reader is no update, so it has none registered to read by."""
+
     from src.assets.msm_runtime import create_portfolio_markets_runtime
 
-    from .series_instances import provider_signal_weights_storage
+    from .series_instances import BinanceSignalWeightsStorage
 
     create_portfolio_markets_runtime()
-    return SignalWeights(output_table=provider_signal_weights_storage())
+    return TimeIndexTableRef.from_uid(
+        str(BinanceSignalWeightsStorage.get_time_index_meta_table().uid)
+    )
 
 
 def _normalize(frame: pd.DataFrame | None) -> pd.DataFrame:

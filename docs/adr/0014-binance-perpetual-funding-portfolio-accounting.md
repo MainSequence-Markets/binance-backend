@@ -4,6 +4,9 @@
 - Date: 2026-09-12
 - Amended: 2026-09-13 — move instrument derivation out of Portfolio Configuration
   into a first-class Derived Universe resource
+- Amended: 2026-12-28 by [ADR 0024](0024-publish-portfolio-series-and-keep-the-engine-tables.md): spot portfolios
+  keep a ledger too, so the legacy spot accounting path and the opt-in described below are gone, and
+  the marks are `BinanceUsdmMarkTS`
 
 ## Context
 

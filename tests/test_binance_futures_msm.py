@@ -12,6 +12,8 @@ from src.assets.binance_asset_characteristics import (
 )
 from src.assets.binance_futures_msm import (
     BinanceFuturesRegistrationResolution,
+    _future_relation_key_from_payload,
+    _future_relation_key_from_row,
     build_binance_underlying_index_definition,
     build_binance_underlying_index_unique_identifier,
     build_future_upsert_payload,
@@ -156,6 +158,28 @@ class BinanceFuturesMsmTests(unittest.TestCase):
         self.assertEqual(payload["contract_unit"], "USD")
         self.assertEqual(payload["quote_unit"], "USD")
 
+    def test_a_registered_contract_size_is_compared_by_value(self) -> None:
+        # The table pads the size to its own scale, which is no change of the contract.
+        terms = {
+            "kind": "PERPETUAL",
+            "underlying_index_uid": uuid.UUID(int=1),
+            "quote_unit": "USDT",
+            "settlement_asset": uuid.UUID(int=2),
+            "margin_asset": uuid.UUID(int=2),
+            "settlement_model": "LINEAR",
+            "settlement_method": "CASH",
+            "contract_size": Decimal("1"),
+            "contract_unit": "BTC",
+        }
+        planned = _future_relation_key_from_payload(terms)
+
+        self.assertEqual(
+            planned, _future_relation_key_from_row({**terms, "contract_size": "1.000000000000"})
+        )
+        self.assertNotEqual(
+            planned, _future_relation_key_from_row({**terms, "contract_size": "10"})
+        )
+
     def test_resolve_registered_futures_assets_rejects_wrong_asset_type(self) -> None:
         with patch(
             "src.assets.binance_futures_msm._query_existing_assets_by_unique_identifier",
@@ -238,6 +262,7 @@ class BinanceFuturesMsmTests(unittest.TestCase):
                 "src.assets.msm_asset_registry._load_msm_index_type_api",
                 return_value=index_type_api,
             ),
+            patch("src.assets.msm_asset_registry._link_trading_calendar") as link_mock,
             patch(
                 "src.assets.binance_asset_characteristics.write_binance_futures_asset_characteristics"
             ) as sidecar_mock,
@@ -285,6 +310,8 @@ class BinanceFuturesMsmTests(unittest.TestCase):
         self.assertEqual(future.current_snapshot.name, "BTCUSDT")
         self.assertEqual(future.current_snapshot.ticker, "BTCUSDT")
         sidecar_mock.assert_called_once()
+        # ms-markets interpolates no prices of an Asset without a trading calendar.
+        link_mock.assert_called_once_with(["BTC/USDT__BINANCE_FUTURES"])
         self.assertEqual(snapshots_mock.call_count, 2)
         currency_snapshot_call = snapshots_mock.call_args_list[0]
         future_snapshot_call = snapshots_mock.call_args_list[1]

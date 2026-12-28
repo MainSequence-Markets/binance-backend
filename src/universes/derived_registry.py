@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from typing import Any, ClassVar, Literal
 
 from msm.api.base import MarketsMetaTableRow, operation_result_rows
-from msm.base import MarketsBase, markets_table_args, new_markets_uid
+from msm.base import markets_table_args, new_markets_uid
 from msm.models.assets import AssetTable
 from msm.models.assets.categories import AssetCategoryTable
 from pydantic import ConfigDict
@@ -25,6 +25,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
+from src.base import ProjectBase
 from src.metatable_mixins import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 from src.universes.registry import AssetUniverseTable
 from src.universes.sources import utc_now
@@ -32,7 +33,7 @@ from src.universes.sources import utc_now
 DerivedUniverseTargetType = Literal["base_currency", "usdm_perpetual"]
 
 
-class DerivedUniverseTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, MarketsBase):
+class DerivedUniverseTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, ProjectBase):
     """One reusable instrument projection of a market-cap Asset Universe."""
 
     __project_storage_concept__ = "derived_universe"
@@ -81,7 +82,7 @@ class DerivedUniverseTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin
     )
     source_universe_uid: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey(f"{AssetUniverseTable.__table__.fullname}.uid", ondelete="RESTRICT"),
+        ForeignKey(AssetUniverseTable.__table__.c.uid, ondelete="RESTRICT"),
         nullable=False,
         info={
             "label": "Source Universe",
@@ -98,7 +99,7 @@ class DerivedUniverseTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin
     )
     valuation_quote_asset_uid: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey(f"{AssetTable.__table__.fullname}.uid", ondelete="RESTRICT"),
+        ForeignKey(AssetTable.__table__.c.uid, ondelete="RESTRICT"),
         nullable=True,
         info={
             "label": "Valuation Quote Asset",
@@ -107,7 +108,7 @@ class DerivedUniverseTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin
     )
     asset_category_uid: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey(f"{AssetCategoryTable.__table__.fullname}.uid", ondelete="RESTRICT"),
+        ForeignKey(AssetCategoryTable.__table__.c.uid, ondelete="RESTRICT"),
         nullable=False,
         info={
             "label": "Target Asset Category",
@@ -146,7 +147,7 @@ class DerivedUniverseTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin
 class DerivedUniverseMappingTable(
     ProjectStorageNameMixin,
     BinanceMarketsMetaTableMixin,
-    MarketsBase,
+    ProjectBase,
 ):
     """One historically retained source-currency to target-Asset mapping."""
 
@@ -173,7 +174,7 @@ class DerivedUniverseMappingTable(
     )
     derived_universe_uid: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey(f"{DerivedUniverseTable.__table__.fullname}.uid", ondelete="CASCADE"),
+        ForeignKey(DerivedUniverseTable.__table__.c.uid, ondelete="CASCADE"),
         nullable=False,
         info={
             "label": "Derived Universe UID",
@@ -182,13 +183,13 @@ class DerivedUniverseMappingTable(
     )
     source_asset_identifier: Mapped[str] = mapped_column(
         String(255),
-        ForeignKey(f"{AssetTable.__table__.fullname}.unique_identifier", ondelete="RESTRICT"),
+        ForeignKey(AssetTable.__table__.c.unique_identifier, ondelete="RESTRICT"),
         nullable=False,
         info={"label": "Source Currency", "description": "Ranked base-currency Asset."},
     )
     target_asset_identifier: Mapped[str] = mapped_column(
         String(255),
-        ForeignKey(f"{AssetTable.__table__.fullname}.unique_identifier", ondelete="RESTRICT"),
+        ForeignKey(AssetTable.__table__.c.unique_identifier, ondelete="RESTRICT"),
         nullable=False,
         info={"label": "Target Asset", "description": "Materialized tradable Asset."},
     )
@@ -225,7 +226,7 @@ class DerivedUniverseMappingTable(
     )
     settlement_asset_identifier: Mapped[str | None] = mapped_column(
         String(255),
-        ForeignKey(f"{AssetTable.__table__.fullname}.unique_identifier", ondelete="RESTRICT"),
+        ForeignKey(AssetTable.__table__.c.unique_identifier, ondelete="RESTRICT"),
         nullable=True,
         info={
             "label": "Settlement Asset",

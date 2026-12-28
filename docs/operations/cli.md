@@ -7,8 +7,7 @@ console scripts in `pyproject.toml`. Run any command with `--help` for full opti
 authenticate with `mainsequence login`, and ensure the project MetaTables are migrated in the
 environment the command uses: the local runtime with
 `metatables --local migrations upgrade --provider src.migrations:migration`, hosted environments
-by the deployment workflow's migration Job (see *Migrations* below). Commands run in the active
-namespace (`MSM_AUTO_REGISTER_NAMESPACE`).
+by the deployment workflow's migration Job (see *Migrations* below).
 
 ## Console scripts (`pyproject.toml`)
 
@@ -126,53 +125,15 @@ binance-connectors portfolio run <PORTFOLIO_CONFIGURATION_UID>
 binance-connectors portfolio runs <PORTFOLIO_CONFIGURATION_UID>
 ```
 
-Prepare persistent interpolated-price storage in the local runtime, or verify it without writes:
-
-```bash
-binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d
-binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d --check-only
-```
-
-Preparation requires the laptop's running local MetaTables API (`metatables serve --local`, started
-from any checkout) in Local mode and runs `metatables --local migrations revision` and `upgrade`.
-When no revision creates the local runtime's table yet, `revision --autogenerate` refuses it
-("cannot see any provider physical tables"). Author that revision with the variables the
-deployment migration Job prints, adding `--sqlalchemy-url sqlite:///<file>` with the local runtime
-file that `metatables --local runtime status` reports, then run the command again
-([Known gaps](index.md#known-gaps)).
-Hosted environments get the storage from the deployment workflow's migration Job once a committed
-revision creates the table. Portfolio preflight and `--check-only` never register assets, publish data, generate a revision, or apply a migration; `--check-only` verifies the environment the process selects. The signal and portfolio Job entry points take only `--configuration-uid <uid>`, one configuration per run; their dispatchers' entry points take only `--scheduled`, the daily scheduled run.
-
-Copy every configuration's history from the ms-markets core tables into this connector's
-instances and register their Markets catalog rows, once per Environment while the schedules are
-held (ms-markets ADR 0047; runbook in [Portfolio series cutover](index.md#portfolio-series-cutover)).
-It runs ms-markets' shared series moves; re-running copies only the gaps. Without `--execute` it
-only counts:
-
-```bash
-binance-connectors portfolio move-series
-binance-connectors portfolio move-series --execute
-```
-
-`--rollback` copies the rows the instances gained back into the core tables, removes each
-portfolio's Markets catalog row (`PortfolioDatasets.unregister`) and clears the moved signals'
-bindings (`PortfolioDatasets.unregister_signal`). Run it from a checkout of this release after
-deploying the previous release, with the schedules held; it is a dry run without `--execute` too:
-
-```bash
-binance-connectors portfolio move-series --rollback
-binance-connectors portfolio move-series --rollback --execute
-```
-
-`msm series move|rollback src.portfolios.series_cutover:series_moves` runs the same moves.
+Preflight never registers assets, publishes data or applies a migration. The signal and portfolio Job
+entry points take only `--configuration-uid <uid>`, one configuration per run; their dispatchers'
+entry points take only `--scheduled`, the daily scheduled run.
 
 The category-based commands below are legacy paths. Like the Jobs, they write this connector's
-signal, portfolio, weights and interpolated-prices instances and register the portfolio's Markets
-catalog row.
+private tables and publish the signal's and the portfolio's series to Markets.
 
-
-Build a market-cap-weighted portfolio for an **existing** category (assumes assets + bars exist; the
-portfolio run drives the whole DataNode graph via `update_tree`):
+Build a market-cap-weighted portfolio for an **existing** category (assumes the assets are
+registered; the command updates their bars and runs the whole graph):
 ```
 portfolio market-cap --asset-category BINANCE__TOP_100_MCAP --frequency-id 1d --quote-asset USDT
 ```
@@ -188,8 +149,8 @@ portfolio mkcap top_50 --refresh        # force re-registering the top-N even if
 
 Generate a **scoped, named** revision — only the tables you select. The default project provider is
 narrow and does not enumerate every Binance bar family/frequency. Scopes: `assets`, `accounts`,
-`portfolio`, `universes`, `market-cap`, `portfolio-series` (the six ms-markets portfolio contract
-instances), `bars` (default `1d` trade-time bars),
+`portfolio`, `universes`, `market-cap`, `portfolio-series` (the private tables of signals and
+portfolios), `bars` (default `1d` trade-time bars),
 `bars:<freq>` / `bars:trade:<freq>` for one
 trade-time bar table, `bars:kline:<freq>` for one kline table, `bars:imbalance`, and `all` for the
 default provider scope; or an explicit table identifier via `--table`. The `--name` becomes the

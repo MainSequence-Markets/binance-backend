@@ -5,19 +5,19 @@ from __future__ import annotations
 import datetime as dt
 from typing import ClassVar
 
-from msm.base import MarketsBase
 from msm.models import AssetTable
 from msm.settings import ASSET_IDENTIFIER_DIMENSION
 from sqlalchemy import DateTime, Float, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
+from src.base import ProjectBase
 from src.metatable_mixins import BinanceMarketsTimeIndexMetaTableMixin, ProjectStorageNameMixin
 
 
 class BinancePerpetualFundingRateStorage(
     ProjectStorageNameMixin,
     BinanceMarketsTimeIndexMetaTableMixin,
-    MarketsBase,
+    ProjectBase,
 ):
     """Observed funding events keyed by their canonical Future Asset.
 
@@ -51,10 +51,7 @@ class BinancePerpetualFundingRateStorage(
     )
     asset_identifier: Mapped[str] = mapped_column(
         String(255),
-        ForeignKey(
-            f"{AssetTable.__table__.fullname}.unique_identifier",
-            ondelete="RESTRICT",
-        ),
+        ForeignKey(AssetTable.__table__.c.unique_identifier, ondelete="RESTRICT"),
         nullable=False,
         info={
             "label": "Future Asset",

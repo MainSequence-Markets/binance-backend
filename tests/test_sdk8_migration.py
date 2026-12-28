@@ -15,15 +15,16 @@ from src.data_nodes.binance_bars import (
 from src.data_nodes.binance_bars_storage import BinanceTradeImbalanceBarsStorage
 from src.migrations.registry import metatable_provider_models
 from src.portfolios.market_cap_series import BinanceMarketCap, BinanceMarketCapStorage
+from src.portfolios.series_instances import provider_series_models
 
 
 def test_runtime_dependency_versions_are_sdk9_targets() -> None:
-    assert Version("9.0.32") <= Version(version("mainsequence")) < Version("10")
-    assert Version("0.1.61") <= Version(version("mainsequence-metatable")) < Version("0.2")
-    # Exactly the release the Environment's MainSequence Markets deployment runs: 3.0.0 brings the
-    # Markets API client and the portfolio contract instances (ms-markets ADR 0047), 3.4.0 the
-    # one-call account registration (ms-markets ADR 0051).
-    assert Version(version("ms-markets")) == Version("3.4.0")
+    assert Version("9.0.53") <= Version(version("mainsequence")) < Version("10")
+    # 0.1.93 is the oldest MetaTables client the MetaTables API accepts.
+    assert Version("0.1.93") <= Version(version("mainsequence-metatable")) < Version("0.2")
+    # Exactly the release the Environment's Markets API runs (`ms_markets_version` of its
+    # `/health`): a Job locked to a newer one waits for it (src/migrations/schema_gate.py).
+    assert Version(version("ms-markets")) == Version("6.6.1")
 
 
 def test_fixed_identity_nodes_use_sdk8_output_table_hook() -> None:
@@ -53,25 +54,20 @@ def test_asset_scope_boundary_normalizes_legacy_asset_rows() -> None:
 
 def test_provider_models_have_sdk8_catalog_metadata() -> None:
     models = metatable_provider_models()
-    # The ms-markets portfolio contract instances (ADR 0047) carry the contract's identifier.
-    instance_identifiers = {
-        model.__metatable_identifier__
-        for model in models
-        if not hasattr(model, "__markets_base_identifier__")
-    }
-    assert instance_identifiers == {
-        "binance-connectors.PortfoliosTS.main",
-        "binance-connectors.PortfolioWeightsTS.main",
+    # An instance of an ms-markets series contract carries the contract's identifier and its key.
+    instances = set(provider_series_models())
+    assert {model.__metatable_identifier__ for model in instances} == {
         "binance-connectors.SignalWeightsTS.main",
-        "binance-connectors.PortfolioRebalanceStateTS.main",
-        "binance-connectors.PortfolioCalendarEventsTS.main",
-        "binance-connectors.PortfolioEventLedgerTS.main",
+        "binance-connectors.PortfolioRebalanceStateTS.engine",
+        "binance-connectors.PortfolioCalendarEventsTS.engine",
+        "binance-connectors.PortfolioEventLedgerTS.engine",
+        "binance-connectors.InterpolatedPricesTS.cbfe79d41bcedb52",
     }
 
     assert {
         model.__markets_base_identifier__
         for model in models
-        if hasattr(model, "__markets_base_identifier__")
+        if model not in instances
     } == {
         "binance_1d_trade_bars",
         "BinanceAssetCharacteristics",
@@ -87,7 +83,7 @@ def test_provider_models_have_sdk8_catalog_metadata() -> None:
         "PortfolioRebalanceConfiguration",
         "BinanceMarketCapPortfolioConfiguration",
         "BinancePerpetualFundingRateTS",
-        "BinancePortfolioMarkTS",
+        "BinanceUsdmMarkTS",
     }
     for model in models:
         assert model.__metatable_description__.strip()

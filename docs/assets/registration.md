@@ -42,10 +42,6 @@ The shared spot workflow is:
    `msm.api.assets.CurrencySpot.upsert(...)`.
 7. Upsert one `BinanceAssetCharacteristics` row per resolved asset.
 
-If the project does not expose a default dynamic table data source, set
-`BINANCE_MARKETS_DATA_SOURCE_UID` to the target dynamic table data source UID before running the
-spot workflow.
-
 The single-asset spot CLI now reports UUID-based results:
 
 - resolved currency UIDs

@@ -5,11 +5,11 @@ out of the generic ms-markets ``AccountTable``, keyed one-to-one by ``account_ui
 
 ms-markets extension-table idiom:
 
-- ``BinanceMarketsMetaTableMixin, MarketsBase``; authored identity via
+- ``BinanceMarketsMetaTableMixin, ProjectBase``; authored identity via
   ``__markets_base_identifier__``. ms-markets derives the active namespaced
   ``__metatable_identifier__`` from the project mixin namespace.
 - ``account_uid`` is the **primary key and the foreign key** to ``AccountTable.uid`` via a plain,
-  auto-named ``sqlalchemy.ForeignKey(f"{AccountTable.__table__.fullname}.uid", ondelete="CASCADE")``
+  auto-named ``sqlalchemy.ForeignKey(AccountTable.__table__.c.uid, ondelete="CASCADE")``
   (no ``MetaTableForeignKey`` — the ``metatables`` client does not export one).
 - indexes via ``markets_table_args(...)`` + auto-named ``Index(None, ...)``.
 
@@ -29,14 +29,15 @@ import datetime as dt
 import uuid
 from typing import ClassVar
 
-from msm.base import MarketsBase, markets_table_args
+from msm.base import markets_table_args
 from msm.models import AccountTable
 from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, String
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, declared_attr, mapped_column
 from sqlalchemy.types import JSON, Uuid
 
 from metatables import EncryptedString
 
+from ..base import ProjectBase
 from ..metatable_mixins import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 from ..settings import BINANCE_CONNECTORS_DATA_KEY_SECRET_NAME, PROJECT_NAMESPACE_SLUG
 
@@ -51,12 +52,10 @@ def _account_uid_column() -> Mapped[uuid.UUID]:
 
     return mapped_column(
         Uuid(as_uuid=True),
-        ForeignKey(
-            f"{AccountTable.__table__.fullname}.uid",
-            ondelete="CASCADE",
-        ),
+        ForeignKey(AccountTable.__table__.c.uid, ondelete="CASCADE"),
         primary_key=True,
         nullable=False,
+        sort_order=-1,
         info={"label": "Account UID", "description": "Canonical AccountTable.uid for this detail row."},
     )
 
@@ -65,10 +64,15 @@ class _BinanceAccountDetailCommon:
     """Shared common columns for both Binance account detail tables.
 
     Plain mixin (no Markets base) so it does not trigger the MetaTable ``__init_subclass__`` identity
-    requirement; the concrete tables below combine it with ``MarketsMetaTableMixin, MarketsBase``.
+    requirement; the concrete tables below combine it with ``MarketsMetaTableMixin, ProjectBase``.
     """
 
-    account_uid: Mapped[uuid.UUID] = _account_uid_column()
+    @declared_attr
+    def account_uid(cls) -> Mapped[uuid.UUID]:
+        # Declared per table: SQLAlchemy copies a mixin's plain column with its key as text, which
+        # ``ProjectBase``'s metadata, without Markets tables, cannot resolve.
+        return _account_uid_column()
+
     account_unique_identifier: Mapped[str] = mapped_column(
         String(255),
         nullable=False,
@@ -182,7 +186,7 @@ class _BinanceAccountDetailCommon:
 
 
 class BinanceSpotAccountDetails(
-    _BinanceAccountDetailCommon, ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, MarketsBase
+    _BinanceAccountDetailCommon, ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, ProjectBase
 ):
     """Binance spot account detail row (``GET /api/v3/account``), keyed by AccountTable.uid."""
 
@@ -228,7 +232,7 @@ class BinanceSpotAccountDetails(
 
 
 class BinanceFuturesAccountDetail(
-    _BinanceAccountDetailCommon, ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, MarketsBase
+    _BinanceAccountDetailCommon, ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, ProjectBase
 ):
     """Binance USD-M futures account detail row (``GET /fapi/v2/account``), keyed by AccountTable.uid."""
 

@@ -16,6 +16,8 @@ Amended on 2026-10-28 by the
 [namespace amendment](#2026-10-28-amendment-the-first-migration-creates-the-namespace): the first
 migration creates the `binance-connectors` namespace, and the Team is granted `editor` on it after
 that migration, not before the push.
+Amended on 2026-12-28 by [ADR 0024](0024-publish-portfolio-series-and-keep-the-engine-tables.md):
+revision 0023 drops tables in the release that stops writing them, a one-time exception to rule 5.
 
 Date: 2026-10-11 (floors raised to `mainsequence` 9.0.24 and `mainsequence-metatable` 0.1.35 on
 2026-10-14)

@@ -15,7 +15,6 @@ from src.portfolios.configurations import (
 )
 from src.portfolios.execution import portfolio_unique_identifier
 from src.portfolios.universe_market_cap_signal import build_market_cap_signal_frame
-from src.portfolios.valuation import PortfolioValuationResolver, PortfolioValuationRoute
 
 BTC = "BTC__BINANCE"
 ETH = "ETH__BINANCE"
@@ -77,10 +76,8 @@ def test_api_rejects_job_settings_and_never_accepts_environment() -> None:
 
 def _bind_signal_storage(monkeypatch) -> None:
     from metatables import TimeIndexMetaTable
-    from src.portfolios.series_instances import provider_signal_weights_storage
+    from src.portfolios.series_instances import BinanceSignalWeightsStorage
 
-    # Signals write this connector's signal weights instance.
-    SignalWeightsStorage = provider_signal_weights_storage()
     metadata = TimeIndexMetaTable(
         uid="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
         data_source_uid="bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
@@ -90,17 +87,17 @@ def _bind_signal_storage(monkeypatch) -> None:
         cadence="1d",
     )
     monkeypatch.setattr(
-        SignalWeightsStorage,
+        BinanceSignalWeightsStorage,
         "get_time_index_meta_table",
         classmethod(lambda cls: metadata),
     )
     monkeypatch.setattr(
-        SignalWeightsStorage,
+        BinanceSignalWeightsStorage,
         "get_meta_table_uid",
         classmethod(lambda cls: metadata.uid),
     )
     monkeypatch.setattr(
-        SignalWeightsStorage,
+        BinanceSignalWeightsStorage,
         "get_data_source_uid",
         classmethod(lambda cls: metadata.data_source_uid),
     )
@@ -225,35 +222,6 @@ def test_market_cap_signal_empty_increment_does_not_republish() -> None:
     )
 
     assert result.empty
-
-
-def test_quote_mapping_keeps_source_pairs_and_adds_in_memory_cash_value() -> None:
-    resolver = PortfolioValuationResolver(
-        [
-            PortfolioValuationRoute(BTC, BTC_USDT),
-            PortfolioValuationRoute(ETH, ETH_USDT),
-        ],
-        quote_asset_identifier=USDT,
-    )
-    source = pd.DataFrame(
-        {"close": [100.0, 20.0]},
-        index=pd.MultiIndex.from_tuples(
-            [(OBSERVED_AT, BTC_USDT), (OBSERVED_AT, ETH_USDT)],
-            names=["time_index", "asset_identifier"],
-        ),
-    )
-
-    mapped = resolver.build_portfolio_valuation_frame(source)
-
-    assert resolver.required_source_asset_identifiers([BTC, ETH, USDT]) == [
-        BTC_USDT,
-        ETH_USDT,
-    ]
-    assert mapped.loc[(OBSERVED_AT, BTC), "close"] == 100.0
-    assert mapped.loc[(OBSERVED_AT, ETH), "close"] == 20.0
-    assert mapped.loc[(OBSERVED_AT, USDT), "close"] == 1.0
-    assert BTC_USDT not in mapped.index.get_level_values("asset_identifier")
-    assert source.loc[(OBSERVED_AT, BTC_USDT), "close"] == 100.0
 
 
 def test_portfolio_identity_is_configuration_owned() -> None:

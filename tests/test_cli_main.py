@@ -3,7 +3,7 @@ from __future__ import annotations
 import io
 import unittest
 import uuid
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr
 from unittest.mock import patch
 
 from src.categories.market_cap import USDM_FUTURE_ASSET_CLASS as CATEGORY_USDM_FUTURE_ASSET_CLASS
@@ -254,64 +254,6 @@ class CliMainTests(unittest.TestCase):
         build_mock.assert_called_once()
         self.assertEqual(build_mock.call_args.args[0], "BINANCE__TOP_20_MCAP")
         self.assertEqual(build_mock.call_args.kwargs["quote_asset"], "USDT")
-
-    def test_portfolio_prepare_interpolated_prices_uses_shared_service(self) -> None:
-        result = type(
-            "Result",
-            (),
-            {
-                "interpolated_table_name": "dynamic_prices",
-                "interpolated_table_uid": "dynamic-uid",
-                "source_table_name": "source_prices",
-                "source_table_uid": "source-uid",
-                "source_cadence": "1d",
-            },
-        )()
-        with patch(
-            "src.portfolios.interpolated_prices_setup.prepare_interpolated_prices_schema",
-            return_value=result,
-        ) as prepare:
-            exit_code = main(
-                [
-                    "portfolio",
-                    "prepare-interpolated-prices",
-                    "--frequency-id",
-                    "1d",
-                    "--revision-message",
-                    "dynamic prices",
-                    "--check-only",
-                ]
-            )
-
-        self.assertEqual(exit_code, 0)
-        prepare.assert_called_once_with(
-            frequency_id="1d",
-            revision_message="dynamic prices",
-            check_only=True,
-            emit=print,
-        )
-
-    def test_portfolio_move_series_rollback_dispatches_to_move_series(self) -> None:
-        from src.portfolios.series_cutover import SeriesCutoverReport
-
-        with (
-            patch(
-                "src.portfolios.series_cutover.move_series",
-                return_value=SeriesCutoverReport(dry_run=False, rollback=True),
-            ) as move_series,
-            redirect_stdout(io.StringIO()),
-        ):
-            exit_code = main(["portfolio", "move-series", "--rollback", "--execute"])
-
-        self.assertEqual(exit_code, 0)
-        move_series.assert_called_once_with(dry_run=False, rollback=True, emit=print)
-        dry_run = build_parser().parse_args(["portfolio", "move-series"])
-        self.assertFalse(dry_run.rollback or dry_run.execute)
-        # A one-off over every configuration: there is no per-configuration selection.
-        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-            build_parser().parse_args(
-                ["portfolio", "move-series", "--portfolio-configuration-uid", str(uuid.uuid4())]
-            )
 
     def test_migrations_revision_local_selects_the_local_api_before_autogenerating(
         self,

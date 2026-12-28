@@ -250,10 +250,9 @@ canonical owner-scoped observable-operation contract but is not restart-safe or 
 API workers. A multi-worker deployment must replace it with a durable shared store implementing the
 same contract.
 
-The repository consumes ms-markets 1.0.16 for position-aware portfolios. Its
-rebalance strategy owns execution sizing and costs, its accounting configuration
-owns valuation and lifecycle models, and `PortfolioEngine` is the only
-coordinated simulation and ledger-publication entry point. The Binance USD-M Job
-composes the engine with persisted execution terms, canonical marks, variation
-margin, and funding. The accounting result route uses the upstream pure ledger
-projections and resolves the canonical ledger internally.
+Every portfolio runs through ms-markets' `run_portfolio`
+([ADR 0024](adr/0024-publish-portfolio-series-and-keep-the-engine-tables.md)). Its rebalance strategy
+owns execution sizing and costs, and its accounting configuration owns valuation and lifecycle
+models. The Binance USD-M Job adds persisted execution terms, canonical marks, variation margin, and
+funding. The accounting result route uses ms-markets' pure ledger projections and resolves this
+connector's ledger table internally.

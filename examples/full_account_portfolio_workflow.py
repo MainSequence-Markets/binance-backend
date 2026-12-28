@@ -9,7 +9,7 @@ the pieces you need:
     2. Create the **top-N market-cap** spot `AssetCategory` (and register the assets it needs).
                                                             -> src.registration.top_market_cap
     3. Build a **market-cap-weighted portfolio** for that category and run its DataNode graph
-       (bars -> market-cap series -> MarketCap signal -> weights -> NAV).
+       (bars -> market-cap series -> MarketCap signal -> ledger), which publishes its weights and values.
                                                             -> src.portfolios.builder.build_market_cap_portfolio
     4. Publish an **account target position** that routes **100% of the account's exposure** to the
        portfolio built in step 3, through the Markets API's add-target-positions route.
@@ -23,20 +23,14 @@ Prerequisites (all real, all required — the script will fail fast with guidanc
   * Authenticate:                       `mainsequence login`
   * Migrate the schema first. This example verifies it and never migrates:
       - PROJECT tables (the spot account detail, the asset-characteristics sidecar, the market-cap
-        series and the trade-time bars) come from the `src.migrations:migration` provider. Local
-        development applies it with
+        series, the trade-time bars and the tables the portfolio run writes) come from the
+        `src.migrations:migration` provider. Local development applies it with
             `metatables --local migrations upgrade --provider src.migrations:migration`
         and hosted environments are migrated by the deployment workflow's migration Job.
-      - DYNAMIC interpolation table: the project-owned `InterpolatedPrices` storage derived from the
-        trade-time bars MetaTable UID. Locally, prepare it with
-            `binance-connectors portfolio prepare-interpolated-prices --frequency-id 1d`
-        In hosted environments the deployment workflow's migration Job registers it once a committed
-        revision creates that environment's table.
       - ms-markets tables (Account, holdings, target positions, Portfolio, AssetCategory,
         CurrencySpot, ...): owned and migrated by the ms-markets deployment, and reached only
         through its Markets API (ms-markets ADR 0047). The process needs `MARKETS_API_URL` locally,
         or a workload whose workflow grants reader on the ms-markets-backend branch.
-    Everything runs under your active namespace (`MSM_AUTO_REGISTER_NAMESPACE`).
   * Provide the Binance API key with `--api-key` and type the secret at the prompt (or pipe it on
     stdin with `--api-secret-stdin`). The script validates both against Binance and stores them in
     the account's detail row as application-encrypted columns (ADR 0021); the process must be able
@@ -47,7 +41,7 @@ Prerequisites (all real, all required — the script will fail fast with guidanc
     resolves. If you have never run bars, run them once for the category, e.g.:
         `run-bars-datanode ohlc --ticker BTC/USDT --frequency-id 1d`
 
-Run it (it first verifies that the project and interpolation tables are registered):
+Run it (it first verifies that the project tables are registered):
     python examples/full_account_portfolio_workflow.py --api-key <KEY>
     python examples/full_account_portfolio_workflow.py --api-key <KEY> --skip-schema-check
     python examples/full_account_portfolio_workflow.py --api-key <KEY> --top-n 20 --quote-asset USDT --frequency-id 1d
@@ -57,7 +51,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -67,10 +60,6 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if __package__ in {None, ""}:
     if str(_PROJECT_ROOT) not in sys.path:
         sys.path.insert(0, str(_PROJECT_ROOT))
-
-# Do not force a namespace from the example. Project models use the project namespace by default;
-# callers may explicitly override it with MSM_AUTO_REGISTER_NAMESPACE before running the script.
-EXAMPLE_NAMESPACE_ENV = "MSM_AUTO_REGISTER_NAMESPACE"
 
 from src.account import BINANCE_SPOT_ACCOUNT_FAMILY
 from src.account.services import BinanceCredentials, register_binance_account
@@ -162,25 +151,6 @@ def _assert_project_tables_registered(models: list[type[Any]]) -> None:
         )
 
 
-def _verify_interpolated_prices_schema(*, frequency_id: str) -> None:
-    """Verify the dynamic ``InterpolatedPrices`` storage for the bar source, without writes."""
-    from src.portfolios.interpolated_prices_setup import (
-        prepare_interpolated_prices_schema,
-    )
-
-    _print_section("Step 0c — Verify the interpolated-prices storage")
-    result = prepare_interpolated_prices_schema(
-        frequency_id=frequency_id,
-        check_only=True,
-        emit=print,
-    )
-    _print_kv("source bars table", result.source_table_name)
-    _print_kv("source bars uid", result.source_table_uid)
-    _print_kv("source bars cadence", result.source_cadence)
-    _print_kv("interpolated table", result.interpolated_table_name)
-    _print_kv("interpolated table uid", result.interpolated_table_uid)
-
-
 def verify_example_schema(*, frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID) -> None:
     """Verify that the **project** tables this example writes are registered.
 
@@ -190,6 +160,8 @@ def verify_example_schema(*, frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID)
         * asset-characteristics      (asset_char)    — step 2 (spot registration always writes it)
         * return-anchored market cap (mktcap)        — step 3
         * trade-time bars            (barstrd_<freq>)— step 3 prices  →  TRADE bars only, NO klines
+        * portfolio run              (signal weights, interpolated prices, rebalance state, calendar
+                                      events and event ledger) — step 3
     The ``src.migrations:migration`` history creates them. Locally, apply it with
     ``metatables --local migrations upgrade --provider src.migrations:migration``; hosted
     environments are migrated by the deployment workflow's migration Job.
@@ -204,6 +176,7 @@ def verify_example_schema(*, frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID)
     )
     from src.data_nodes.binance_bars_storage import trade_time_bars_storage
     from src.portfolios.market_cap_series import BinanceMarketCapStorage
+    from src.portfolios.series_instances import provider_series_models
 
     frequency_id = normalize_market_cap_portfolio_frequency(frequency_id)
     _print_section("Step 0a — Verify the project tables are registered")
@@ -217,9 +190,9 @@ def verify_example_schema(*, frequency_id: str = DEFAULT_PORTFOLIO_FREQUENCY_ID)
         trade_time_bars_storage(
             frequency_id
         ),  # step 3 — trade-time bars the portfolio reads (barstrd)
+        *provider_series_models(),  # step 3 — the tables the portfolio run writes
     ]
     _print_kv("project tables", ", ".join(_model_table_name(m) for m in models))
-    _print_kv("namespace", os.environ.get(EXAMPLE_NAMESPACE_ENV, ""))
     _assert_project_tables_registered(models)
     _print_kv("project tables registered", "yes")
 
@@ -293,11 +266,6 @@ def run_full_account_portfolio_workflow(
     _print_kv("runtime attached", "yes")
     _print_kv("meta tables attached", len(runtime.meta_tables))
 
-    if verify_schema:
-        # Dynamic interpolation depends on the canonical source bars MetaTable UID, which resolves
-        # only after the runtime has attached the migrated bars storage class.
-        _verify_interpolated_prices_schema(frequency_id=frequency_id)
-
     # ── Step 1: snapshot the spot account ────────────────────────────────────────────────────────
     # The credentials are validated against Binance and stored encrypted in the account's detail
     # row (ADR 0021). They are never returned or printed; only the key's fingerprint-derived account
@@ -370,36 +338,31 @@ def run_full_account_portfolio_workflow(
     # target position: 100% (weight_notional_exposure = 1.0) to the portfolio.
     _print_section("Step 4 — Target position: route 100% of the account to the portfolio")
 
-    from msm.client import API_PREFIX
-
     from src.markets_api import markets_client
 
     workflow_time = dt.datetime.now(dt.timezone.utc).replace(microsecond=0)
     _print_kv("target position timestamp", workflow_time.isoformat())
-    snapshot = markets_client().request(
-        "POST",
-        f"{API_PREFIX}/account/{registration.account_uid}/add-target-positions/",
-        json={
-            "target_positions_date": workflow_time.isoformat(),
-            "overwrite": True,
-            "positions": [
-                {
-                    "target_type": "portfolio",
-                    "target_uid": str(build_result.portfolio_uid),
-                    "portfolio_uid": str(build_result.portfolio_uid),
-                    # 100% of the account's exposure → this portfolio
-                    "weight_notional_exposure": 1.0,
-                    "metadata_json": {
-                        "role": "core",
-                        "weight_pct": 100,
-                        "source": WORKFLOW_SOURCE,
-                    },
-                }
-            ],
-        },
+    snapshot = markets_client().add_account_target_positions(
+        registration.account_uid,
+        target_positions_date=workflow_time,
+        overwrite=True,
+        positions=[
+            {
+                "target_type": "portfolio",
+                "target_uid": str(build_result.portfolio_uid),
+                "portfolio_uid": str(build_result.portfolio_uid),
+                # 100% of the account's exposure → this portfolio
+                "weight_notional_exposure": 1.0,
+                "metadata_json": {
+                    "role": "core",
+                    "weight_pct": 100,
+                    "source": WORKFLOW_SOURCE,
+                },
+            }
+        ],
     )
-    positions = list((snapshot or {}).get("positions") or [])
-    _print_kv("position set uid", (snapshot or {}).get("position_set_uid"))
+    positions = list(snapshot.positions)
+    _print_kv("position set uid", snapshot.position_set_uid)
     _print_kv("target-position rows persisted", len(positions))
     _print_kv("exposure routed to portfolio", "100% (weight_notional_exposure=1.0)")
 
@@ -408,7 +371,7 @@ def run_full_account_portfolio_workflow(
     _print_kv("account", registration.account_unique_identifier)
     _print_kv("category", category_unique_identifier)
     _print_kv("portfolio", build_result.portfolio_unique_identifier)
-    _print_kv("position set", (snapshot or {}).get("position_set_uid"))
+    _print_kv("position set", snapshot.position_set_uid)
     print(
         f"\n   The account {registration.account_unique_identifier!r} now targets 100% of its exposure "
         f"to the\n   top-{top_n} market-cap portfolio {build_result.portfolio_unique_identifier!r}."
@@ -420,7 +383,7 @@ def run_full_account_portfolio_workflow(
         "category_unique_identifier": category_unique_identifier,
         "category_members": members,
         "portfolio_build_result": build_result,
-        "position_set_uid": (snapshot or {}).get("position_set_uid"),
+        "position_set_uid": snapshot.position_set_uid,
         "target_positions": positions,
         "workflow_time": workflow_time,
     }
@@ -476,10 +439,10 @@ def main() -> None:
         "--skip-schema-check",
         action="store_true",
         help=(
-            "Skip verifying that the project tables and the interpolated-prices storage are "
-            "registered. The example never migrates: local development runs `metatables --local "
-            "migrations upgrade --provider src.migrations:migration`, and hosted environments are "
-            "migrated by the deployment workflow's migration Job."
+            "Skip verifying that the project tables are registered. The example never migrates: "
+            "local development runs `metatables --local migrations upgrade --provider "
+            "src.migrations:migration`, and hosted environments are migrated by the deployment "
+            "workflow's migration Job."
         ),
     )
     args = parser.parse_args()

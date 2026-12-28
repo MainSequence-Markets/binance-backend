@@ -5,7 +5,10 @@ operational step of [ADR 0006](0006-adopt-sdk-managed-metatable-migration-provid
 is amended by [ADR 0017](0017-single-deployment-workflow.md): the bars Job moved from
 `binance-bars-update.yaml` into `binance-connectors-api.yaml`, still outside the graph. Decision 1
 is amended by [ADR 0020](0020-workload-access-and-table-owning-team.md): `mainsequence`
-9.0.24, `mainsequence-metatable` 0.1.35 and exactly `ms-markets` 2.2.10.
+9.0.24, `mainsequence-metatable` 0.1.35 and exactly `ms-markets` 2.2.10. Decisions 2 and 4 are
+amended by [ADR 0024](0024-publish-portfolio-series-and-keep-the-engine-tables.md): one provider
+applies every table, the dynamic `InterpolatedPrices` provider and `prepare-interpolated-prices` are
+gone.
 
 Date: 2026-10-03 (floors raised to `mainsequence` 9.0.6, `mainsequence-metatable` 0.1.20 and
 `ms-markets` 2.2.5 on 2026-10-04)

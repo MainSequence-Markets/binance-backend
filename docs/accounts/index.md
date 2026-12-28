@@ -88,7 +88,7 @@ metatables --local migrations upgrade --provider src.migrations:migration
 
 Hosted environments are migrated by the deployment workflow's migration Job; never run `upgrade`
 against a hosted runtime from a developer session. If the tables are not migrated, registration
-fails with `CatalogBootstrapError` and the same guidance.
+fails with a `LookupError` that names the missing tables.
 
 ## Credentials (key + secret)
 

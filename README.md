@@ -102,9 +102,7 @@ For USD-M futures, that workflow now resolves or creates shared settlement/margi
 references, Binance underlying `Index` rows, and ms-markets `Future` rows, then replaces the
 category membership with the exact migrated future UUID set.
 
-The selected CodeRepository branch supplies the default dynamic-table data source. Set
-`BINANCE_MARKETS_DATA_SOURCE_UID=<dynamic-table-data-source-uid>` only when intentionally overriding
-that branch context for a controlled validation environment.
+The selected CodeRepository branch supplies the data source.
 
 Single-asset registration is also exposed through the packaged CLI, for example `./.venv/bin/binance-connectors register-asset --asset-class spot --symbol BTC/USDT`. For spot and futures, that path now compares against existing ms-markets rows, detects registration conflicts before writes, and emits resolved, existing, and created UUIDs while preserving the Binance `unique_identifier` wording. Options register generic ms-markets `AssetTable` rows through the same CLI; existing rows are matched by `unique_identifier`, and only an `asset_type` mismatch is reported as a conflict.
 

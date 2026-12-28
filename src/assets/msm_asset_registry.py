@@ -255,6 +255,14 @@ def ensure_msm_assets(
     )
 
 
+def _link_trading_calendar(asset_identifiers: list[str]) -> None:
+    """Put registered instruments on the always-open calendar their price bars follow."""
+
+    from src.portfolios.calendar import link_assets_to_crypto_24_7_calendar
+
+    link_assets_to_crypto_24_7_calendar(asset_identifiers)
+
+
 def _dedupe_currency_spot_definitions(
     definitions: list[MsmCurrencySpotRegistrationDefinition],
 ) -> list[MsmCurrencySpotRegistrationDefinition]:
@@ -331,6 +339,7 @@ def ensure_msm_currency_spot_assets(
         )
         is not None
     }
+    _link_trading_calendar(list(assets))
     if publish_snapshots:
         publish_msm_asset_registration_snapshots(
             [
@@ -410,6 +419,7 @@ def ensure_msm_future_assets(
         )
         is not None
     }
+    _link_trading_calendar(list(assets))
     if publish_snapshots:
         publish_msm_asset_registration_snapshots(
             [

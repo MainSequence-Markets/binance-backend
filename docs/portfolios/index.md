@@ -13,8 +13,8 @@ The existing category-based full account example and legacy portfolio commands r
 4. Publish the return-anchored market-cap series keyed by base currency assets such as
    `BTC__BINANCE`.
 5. Build persistent interpolated prices for the source tradable assets.
-6. Run the ms-markets `MarketCap` signal and `PortfoliosUpdater`; the portfolio updater links the
-   signal, weights, and portfolio table updates onto the registered portfolio row.
+6. Run the ms-markets `MarketCap` signal and the portfolio's ledger, and publish its weights and
+   values to Markets.
 
 The portfolio holds spot base assets such as `BTC__BINANCE` and futures contract assets such as
 `BTC/USDT__BINANCE_FUTURES`. The source price branch may read quoted tradable assets such as
@@ -26,7 +26,7 @@ The portfolio holds spot base assets such as `BTC__BINANCE` and futures contract
 [ADR 0013](../adr/0013-universe-backed-market-cap-portfolios.md) implements the preferred workflow
 based on the Alpaca portfolio lifecycle. It starts from an ADR 0012 `AssetUniverse`, publishes a
 market-cap signal from the project's single `BinanceMarketCapTS` table, and builds a durable
-calendar-event portfolio through canonical ms-markets storage and execution stages.
+calendar-event portfolio with ms-markets' engine.
 
 Signals resolve that canonical market-cap table internally and use a materialized
 Derived Universe to select and key their target-Asset rows. Portfolios select a reusable Binance Bars
@@ -35,8 +35,8 @@ enter MetaTable UIDs in the API, CLI, or monitor.
 
 The portfolio keeps base currencies as holdings while resolving quote-specific Binance spot pairs
 only for valuation. For example, a USDT portfolio stores a weight for `BTC__BINANCE` and reads its
-price from `BTC/USDT__BINANCE`. The Portfolio Job consumes already-published signal and bar
-data; it does not run CoinLore, refresh the Universe, or publish raw bars as hidden side effects.
+price from `BTC/USDT__BINANCE`. The Portfolio Job reads the signal weights and bars other Jobs
+stored; it does not run CoinLore, refresh the Universe, or publish raw bars as hidden side effects.
 
 For a Top-10 currency portfolio valued in USDT, create a Top-10 source Universe, materialize a
 `base_currency` Derived Universe, create its market-cap signal, then create a portfolio whose
@@ -56,25 +56,22 @@ USDT perpetual, it is skipped and the ranked scan continues until ten eligible F
 The persisted Derived Universe mapping—not the Portfolio—owns and explains that decision.
 
 The connector resolves the single `BinancePerpetualFundingRateTS` table internally. Futures
-preflight reports exact currency-to-Future mappings, bars coverage, stored funding-event coverage,
-upstream execution-simulation availability, and Binance Job-composition availability.
+preflight reports exact currency-to-Future mappings, bars coverage and stored funding-event coverage.
 
-In ms-markets 1.0.16, `BacktestingWeightsConfig` owns the signal and rebalance strategy. The
-strategy owns `TargetWeightExecutionModel`, explicit `InstrumentExecutionSpec` terms, and
-optional cost models. `PortfolioAccountingConfiguration` owns initial state, valuation,
-lifecycle cash flows, and accounting policies. `PortfolioEngine` applies pre-execution lifecycle
-events, simulates strategy executions, applies post-execution events, values state, and records the
-canonical ledger.
+Spot and USD-M portfolios run through the same engine
+([ADR 0024](../adr/0024-publish-portfolio-series-and-keep-the-engine-tables.md)). The ledger opens in
+cash with the configuration's `initial_nav`, at the last UTC midnight before the signal's first
+observation. At each configured calendar event the strategy takes the latest valid signal, sizes the
+trades with the last price before it, and each Asset trades at its next observed price. The commission
+is a cost of each fill. The portfolio's value and weights are projections of that ledger.
 
-The USD-M Portfolio Job now composes that upstream engine. Its execution scope includes every
-current or former source-signal constituent, so historical Universe membership changes remain
-replayable. Registration persists `LOT_SIZE.stepSize` and a normalized execution-terms revision in the
-Binance Asset sidecar. `BinancePortfolioMarkTS` supplies revisioned execution
-marks; a pre-execution variation-margin model settles price P&L; the funding
-model settles Binance funding; and the strategy's execution-cost model charges
-commission. `PortfolioEngine` writes the sole authoritative ledger. No quantity
-is inferred from legacy portfolio weights, and spot execution remains
-unchanged.
+A spot portfolio values each currency by its direct pair with the quote Asset. A USD-M portfolio
+adds explicit contract terms (`LOT_SIZE.stepSize` and a normalized terms revision, persisted at
+registration), revisioned marks (`BinanceUsdmMarkTS`), a variation-margin model that settles price
+P&L before same-time executions, and the funding model. Its execution scope includes every current or
+former constituent of the signal, so historical membership changes remain replayable. A Future whose
+gains are settled in cash has no value of its own, so its published weight is 0; its exposure is in
+the ledger.
 
 `GET /v1/portfolio-configurations/{configuration_uid}/accounting` resolves the
 ledger internally and returns pure ledger-derived state, cash flows, current
@@ -83,33 +80,28 @@ does not accept a MetaTable UID.
 
 ## Where The Series Live
 
-ms-markets owns the contracts of the portfolio time series; this connector keeps its own instances
-of them in the `binance-connectors` namespace (ms-markets ADR 0047), created by revision 0019 and
-registered by `src.migrations:migration` (`src/portfolios/series_instances.py`). Every run of
-every configuration, the legacy category builder included, writes and reads only these tables:
+Markets stores what other applications read, and this connector keeps what only it needs
+([ADR 0024](../adr/0024-publish-portfolio-series-and-keep-the-engine-tables.md)). The private tables
+are declared in `src/portfolios/series_instances.py` and `src/portfolios/marks.py`, in the
+`binance-connectors` namespace:
 
-| Contract | Instance table | Written by |
+| Series | Where it lives | Written by |
 |---|---|---|
-| `SignalWeightsTS` | `binance_connectors__signalweightsts__main` | the market-cap signals and the USD-M exposure signal |
-| `PortfoliosTS` | `binance_connectors__portfoliosts__main` | spot portfolio values |
-| `PortfolioWeightsTS` | `binance_connectors__portfolioweightsts__main` | spot executed weights |
-| `PortfolioRebalanceStateTS` | `binance_connectors__portfoliorebalancestatets__main` | spot rebalance intents and fills |
-| `PortfolioCalendarEventsTS` | `binance_connectors__portfoliocalendareventsts__main` | `CRYPTO_24_7` session events |
-| `PortfolioEventLedgerTS` | `binance_connectors__portfolioeventledgerts__main` | the USD-M `PortfolioEngine` ledger |
-| `InterpolatedPricesTS` | `binance_connectors__interpolated_prices__<suffix>` | interpolation of the 1d trade-time bars |
+| Signal weights | `binance_connectors__signalweightsts__main`, and published to Markets | the market-cap signals and the USD-M exposure signal |
+| Portfolio weights and values | published to Markets only | each portfolio run |
+| Rebalance state | `binance_connectors__portfoliorebalancestatets__engine` | each portfolio run |
+| Calendar events | `binance_connectors__portfoliocalendareventsts__engine` | `CRYPTO_24_7` session events, shared by every portfolio |
+| Event ledger | `binance_connectors__portfolioeventledgerts__engine` | each portfolio run |
+| Interpolated prices | `binance_connectors__interpolatedpricests__cbfe79d41bcedb52` | interpolation of the 1d trade-time bars |
+| USD-M marks | `binance_connectors__usdm_mark_1d` | each USD-M portfolio run |
 
-There is no switch to the ms-markets core tables and no fallback to them. The history earlier
-releases wrote there is copied once by `binance-connectors portfolio move-series`
-([Operations](../operations/index.md#portfolio-series-cutover)). The output table never changes a
-signal's `signal_uid` or an updater's update hash, so copied rows keep their identities.
+Markets reads none of these tables and needs no access to them. A run publishes only rows newer than
+the last one Markets holds, and Markets never restates a published row. A failed publication fails
+the run, and the next run publishes what is missing.
 
-After each run the Portfolio Job registers the portfolio's instances in the Markets portfolio
-catalog with `PortfolioDatasets.register` (values; weights for spot portfolios; the signal
-instance) and reconciles it, so Markets reads them by table uid. `register` binds only the signal a
-Portfolio row names, so signals are also bound by uid with `PortfolioDatasets.register_signal`:
-the signal Job binds each signal after its run, and the Portfolio Job binds the portfolio's signal
-(a USD-M Portfolio row names no signal). A refused registration or binding does not fail the run;
-it is reported as `dataset_catalog` in the run summary and retried by the next run.
+ms-markets 6.6.1 has two limits that stop a portfolio from rebalancing after its first run, or from
+taking in a new Asset; see
+[ADR 0024](../adr/0024-publish-portfolio-series-and-keep-the-engine-tables.md#known-limits-in-ms-markets-661).
 
 ## Pages
 

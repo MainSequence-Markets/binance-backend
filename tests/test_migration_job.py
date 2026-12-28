@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import io
-import os
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -10,17 +9,9 @@ from unittest.mock import patch
 import yaml
 
 from src.jobs import migrate_binance_connectors as job
-from src.portfolios.interpolated_prices_setup import DeploymentInterpolatedPricesPlan
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = PROJECT_ROOT / ".mainsequence" / "workflows"
-DYNAMIC_PROVIDER = "src.portfolios.interpolated_prices_migration:migration"
-PROVIDER_ENV = {
-    "BINANCE_PORTFOLIO_SOURCE_TIME_INDEX_META_TABLE_UID": "source-uid",
-    "BINANCE_PORTFOLIO_SOURCE_CADENCE": "1d",
-    "BINANCE_PORTFOLIO_UPSAMPLE_FREQUENCY": "1d",
-    "BINANCE_PORTFOLIO_INTERPOLATION_RULE": "ffill",
-}
 
 
 def _result(revision: str, *, migrated: bool) -> dict:
@@ -28,98 +19,31 @@ def _result(revision: str, *, migrated: bool) -> dict:
 
 
 class MigrationJobTests(unittest.TestCase):
-    def _run(self, plan: DeploymentInterpolatedPricesPlan, upgrade_side_effect):
-        calls: list[tuple[str, str | None]] = []
+    def test_one_provider_applies_every_table(self) -> None:
+        for migrated, state in ((True, "migrated"), (False, "already current")):
+            output = io.StringIO()
+            with (
+                patch.object(
+                    job, "upgrade_application", return_value=_result("0023", migrated=migrated)
+                ) as upgrade,
+                redirect_stdout(output),
+            ):
+                self.assertEqual(job.main(), 0)
 
-        def upgrade(provider: str):
-            calls.append(
-                (provider, os.environ.get("BINANCE_PORTFOLIO_SOURCE_TIME_INDEX_META_TABLE_UID"))
+            upgrade.assert_called_once_with("src.migrations:migration")
+            self.assertEqual(
+                output.getvalue().splitlines(),
+                [f"src.migrations:migration: 0023 ({state}) on data-source-uid"],
             )
-            return upgrade_side_effect(provider)
 
-        output = io.StringIO()
+    def test_a_failed_migration_fails_the_job(self) -> None:
         with (
-            patch.dict(os.environ, {}, clear=False),
-            patch.object(job, "upgrade_application", side_effect=upgrade),
-            patch.object(job, "plan_deployment_interpolated_prices_migration", return_value=plan),
-            redirect_stdout(output),
-        ):
-            for name in PROVIDER_ENV:
-                os.environ.pop(name, None)
-            exit_code = job.main()
-        return exit_code, calls, output.getvalue().splitlines()
-
-    def test_applies_the_project_provider_then_the_configured_dynamic_provider(self) -> None:
-        plan = DeploymentInterpolatedPricesPlan(
-            provider_env=PROVIDER_ENV, table_name="ms_markets__interpolated_prices__t_abc"
-        )
-        exit_code, calls, lines = self._run(
-            plan,
-            lambda provider: _result("0016", migrated=provider == job.PROJECT_PROVIDER),
-        )
-
-        self.assertEqual(exit_code, 0)
-        self.assertEqual(
-            calls,
-            [("src.migrations:migration", None), (DYNAMIC_PROVIDER, "source-uid")],
-        )
-        self.assertEqual(
-            lines,
-            [
-                "src.migrations:migration: 0016 (migrated) on data-source-uid",
-                f"{DYNAMIC_PROVIDER}: 0016 (already current) on data-source-uid",
-            ],
-        )
-
-    def test_skips_the_dynamic_provider_without_a_revision_and_prints_how_to_author_it(
-        self,
-    ) -> None:
-        plan = DeploymentInterpolatedPricesPlan(
-            provider_env=PROVIDER_ENV,
-            table_name="ms_markets__interpolated_prices__t_abc",
-            skip_reason="no committed revision creates ms_markets__interpolated_prices__t_abc",
-        )
-        exit_code, calls, lines = self._run(plan, lambda provider: _result("0016", migrated=False))
-
-        self.assertEqual(exit_code, 0)
-        self.assertEqual(calls, [("src.migrations:migration", None)])
-        self.assertEqual(len(lines), 2)
-        self.assertEqual(
-            lines[0], "src.migrations:migration: 0016 (already current) on data-source-uid"
-        )
-        self.assertTrue(lines[1].startswith(f"{DYNAMIC_PROVIDER}: skipped (no committed revision"))
-        self.assertIn("BINANCE_PORTFOLIO_SOURCE_TIME_INDEX_META_TABLE_UID=source-uid", lines[1])
-        self.assertIn(
-            f"metatables --local migrations revision --provider {DYNAMIC_PROVIDER}", lines[1]
-        )
-
-    def test_skip_without_a_resolved_source_prints_only_the_reason(self) -> None:
-        plan = DeploymentInterpolatedPricesPlan(
-            provider_env={},
-            table_name=None,
-            skip_reason="source bars table binance_connectors__barstrd_1d is not registered",
-        )
-        _, _, lines = self._run(plan, lambda provider: _result("0016", migrated=False))
-
-        self.assertEqual(
-            lines[1],
-            f"{DYNAMIC_PROVIDER}: skipped "
-            "(source bars table binance_connectors__barstrd_1d is not registered)",
-        )
-
-    def test_a_failed_project_migration_fails_the_job_before_the_dynamic_provider(self) -> None:
-        def fail(provider: str):
-            raise RuntimeError("finalization failed")
-
-        with (
-            patch.object(job, "upgrade_application", side_effect=fail) as upgrade,
-            patch.object(job, "plan_deployment_interpolated_prices_migration") as plan,
+            patch.object(
+                job, "upgrade_application", side_effect=RuntimeError("finalization failed")
+            ),
             self.assertRaisesRegex(RuntimeError, "finalization failed"),
         ):
             job.main()
-
-        upgrade.assert_called_once_with("src.migrations:migration")
-        plan.assert_not_called()
 
     def test_job_applies_only_providers_this_repository_owns(self) -> None:
         source = Path(job.__file__).read_text()

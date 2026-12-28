@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pandas as pd
 import pytest
+from ledger_backtest import futures_strategy, run_ledger
 from msm.models import AssetTable
 from msm_portfolios.accounting import (
     AccountingStateView,
@@ -17,12 +18,6 @@ from msm_portfolios.accounting import (
     ValuationResult,
     project_cash_flows,
 )
-from msm_portfolios.rebalance_strategy import (
-    ImmediateSignal,
-    InstrumentExecutionSpec,
-    TargetWeightExecutionModel,
-)
-from msm_portfolios.time_index import PortfolioEngine
 
 from src.funding.accounting import (
     BinanceUsdmPerpetualFundingCashFlowModel,
@@ -123,71 +118,39 @@ def _accounting(
 ) -> PortfolioAccounting:
     prices = pd.DataFrame(
         [
-            {
-                "time_index": "2026-01-02T00:00:00Z",
-                "asset_identifier": BTC_PERPETUAL,
-                "price": 50_000.0,
-                "price_asset_identifier": USDT,
-                "source_revision": "price-1",
-            },
-            {
-                "time_index": FUNDING_TIME,
-                "asset_identifier": BTC_PERPETUAL,
-                "price": 51_000.0,
-                "price_asset_identifier": USDT,
-                "source_revision": "price-2",
-            },
-        ]
-    )
-    signal_rows = [
-        {
-            "time_index": "2026-01-02T00:00:00Z",
-            "signal_uid": "funding-test-signal",
-            "asset_identifier": BTC_PERPETUAL,
-            "signal_weight": quantity * 50_000.0 / 120_000.0,
-        }
-    ]
+            ("2026-01-01T00:00:00Z", 50_000.0, "price-0"),
+            ("2026-01-02T00:00:00Z", 50_000.0, "price-1"),
+            (FUNDING_TIME, 51_000.0, "price-2"),
+        ],
+        columns=["time_index", "price", "source_revision"],
+    ).assign(asset_identifier=BTC_PERPETUAL, price_asset_identifier=USDT)
+    # Each signal fills at the first price after it: the position opens at midnight, and closes
+    # at the funding time.
+    weights = [("2026-01-01T12:00:00Z", quantity * 50_000.0 / 120_000.0)]
     if close_at_funding_time:
-        signal_rows.append(
-            {
-                "time_index": FUNDING_TIME,
-                "signal_uid": "funding-test-signal",
-                "asset_identifier": BTC_PERPETUAL,
-                "signal_weight": 0.0,
-            }
-        )
-    signals = pd.DataFrame(signal_rows).set_index(["time_index", "signal_uid", "asset_identifier"])
+        weights.append(("2026-01-02T04:00:00Z", 0.0))
+    signals = (
+        pd.DataFrame(weights, columns=["time_index", "signal_weight"])
+        .assign(signal_uid="funding-test-signal", asset_identifier=BTC_PERPETUAL)
+        .set_index(["time_index", "signal_uid", "asset_identifier"])
+    )
     funding_model = _model()
-    configuration = PortfolioAccountingConfiguration(
-        valuation_asset_identifier=USDT,
-        initial_nav=120_000.0,
-        initial_state_time_index="2026-01-01T00:00:00Z",
-        position_valuation_model_instance=_VariationMarginValuationModel(),
-        lifecycle_event_model_instances=(funding_model,),
-    )
-    strategy = ImmediateSignal(
-        execution_model_instance=TargetWeightExecutionModel(
-            instrument_specs=(
-                InstrumentExecutionSpec(
-                    asset_identifier=BTC_PERPETUAL,
-                    quantity_unit="BTC",
-                    target_measure="notional_weight",
-                    contract_multiplier=1.0,
-                    quantity_step=1.0,
-                    price_asset_identifier=USDT,
-                    settlement_style="variation_margin",
-                    terms_version="binance-usdm-test-v1",
-                ),
-            )
-        )
-    )
-    return PortfolioEngine.calculate_backtest(
+    return run_ledger(
         portfolio_identifier=f"funding-{quantity}",
-        accounting_configuration=configuration,
-        rebalance_strategy=strategy,
-        signal_observations=signals,
-        rebalance_inputs={},
-        valuation_observations=prices,
+        accounting_configuration=PortfolioAccountingConfiguration(
+            initial_nav=120_000.0,
+            initial_state_time_index="2026-01-01T00:00:00Z",
+            position_valuation_model_instance=_VariationMarginValuationModel(),
+            lifecycle_event_model_instances=(funding_model,),
+        ),
+        valuation_asset_identifier=USDT,
+        strategy=futures_strategy(
+            BTC_PERPETUAL,
+            quote_asset_identifier=USDT,
+            terms_version="binance-usdm-test-v1",
+        ),
+        signals=signals,
+        marks=prices,
         lifecycle_inputs={
             funding_model.model_identifier: {
                 funding_model.dependency_name: (
@@ -246,6 +209,8 @@ def test_binance_history_normalizes_regular_and_special_events() -> None:
     assert set(frame.reset_index()["rate_type"]) == {"Regular", "Special"}
     assert set(frame.reset_index()["observed_at"]) == {FUNDING_TIME}
     assert not frame.index.has_duplicates
+    # MetaTables refuses a time index of another resolution, such as Binance's milliseconds.
+    assert str(frame.reset_index()["time_index"].dtype) == "datetime64[ns, UTC]"
 
 
 def test_binance_history_request_is_scoped_and_inclusive() -> None:
@@ -312,6 +277,50 @@ def test_binance_history_pagination_repeats_and_deduplicates_boundary(
     assert requested_starts == [row["fundingTime"] for row in payloads]
     assert len(frame) == 3
     assert not frame.index.has_duplicates
+
+
+def test_an_update_starts_after_each_futures_latest_event(monkeypatch) -> None:
+    # Funding rows are also indexed by event and revision, so one Future's progress is nested.
+    import metatables.updaters.updaters as updaters_module
+    from metatables import UpdateStatistics
+    from src.funding import data_node
+
+    monkeypatch.setattr(
+        updaters_module, "ensure_registered_output_table", lambda table, context: table
+    )
+    earlier = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+    latest = dt.datetime(2026, 1, 2, 8, tzinfo=dt.UTC)
+    node = data_node.BinancePerpetualFundingRateDataNode(
+        config=data_node.BinancePerpetualFundingRateConfig(
+            asset_list=[BTC_PERPETUAL, "ETH/USDT__BINANCE_FUTURES"]
+        )
+    )
+    node._asset_bindings = {
+        identifier: data_node.BinanceFundingAssetBinding(
+            asset_identifier=identifier, binance_symbol=symbol
+        )
+        for identifier, symbol in (
+            (BTC_PERPETUAL, "BTCUSDT"),
+            ("ETH/USDT__BINANCE_FUTURES", "ETHUSDT"),
+        )
+    }
+    node.update_statistics = UpdateStatistics(
+        index_progress={
+            BTC_PERPETUAL: {"event-2": {"revision-1": latest}, "event-1": {"revision-1": earlier}}
+        }
+    )
+    starts: dict[str, dt.datetime] = {}
+    monkeypatch.setattr(
+        data_node,
+        "fetch_binance_usdm_funding_history",
+        lambda **request: starts.update({request["symbol"]: request["start"]}) or pd.DataFrame(),
+    )
+
+    assert node.update().empty
+    assert starts == {
+        "BTCUSDT": latest + dt.timedelta(milliseconds=1),
+        "ETHUSDT": node.get_offset_start(),
+    }
 
 
 @pytest.mark.parametrize(

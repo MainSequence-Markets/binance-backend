@@ -4,13 +4,9 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
+from ledger_backtest import futures_strategy, run_ledger
 from msm_portfolios.accounting import PortfolioAccountingConfiguration
-from msm_portfolios.rebalance_strategy import (
-    ImmediateSignal,
-    InstrumentExecutionSpec,
-    TargetWeightExecutionModel,
-)
-from msm_portfolios.time_index import PortfolioEngine
+from msm_portfolios.time_index.portfolios.accounting import normalize_portfolio_event_ledger_frame
 
 from src.funding.accounting import (
     BinanceUsdmPerpetualFundingCashFlowModel,
@@ -21,9 +17,12 @@ from src.portfolios.accounting import (
     BinanceUsdmVariationMarginValuationModel,
 )
 from src.portfolios.marks import (
+    BinancePortfolioMarkConfig,
+    BinancePortfolioMarks,
     BinancePortfolioMarkStorage,
     portfolio_mark_source_revision,
 )
+from src.portfolios.series_instances import BinancePortfolioEventLedgerStorage
 
 BTC_PERPETUAL = "BTC/USDT__BINANCE_FUTURES"
 USDT = "USDT__BINANCE"
@@ -59,9 +58,43 @@ def test_portfolio_mark_contract_and_revision_are_stable() -> None:
     ) != portfolio_mark_source_revision(**kwargs)
 
 
+def test_a_carried_forward_price_is_no_mark() -> None:
+    # A Future trades, and settles its margin, at a price Binance reported.
+    prices = pd.DataFrame(
+        [
+            ("2026-01-01T00:00:00Z", BTC_PERPETUAL, 100.0, False),
+            ("2026-01-02T00:00:00Z", BTC_PERPETUAL, 100.0, True),
+            ("2026-01-03T00:00:00Z", BTC_PERPETUAL, 105.0, False),
+        ],
+        columns=["time_index", "asset_identifier", "close", "interpolated"],
+    )
+    prices["time_index"] = pd.to_datetime(prices["time_index"], utc=True)
+    source = SimpleNamespace(
+        get_df_between_dates=lambda **_: prices.set_index(["time_index", "asset_identifier"]),
+        output_metadata=SimpleNamespace(uid="prices"),
+    )
+    marks = object.__new__(BinancePortfolioMarks)
+    marks.mark_config = BinancePortfolioMarkConfig.model_construct(
+        asset_list=[BTC_PERPETUAL],
+        source_price_instance=source,
+        price_asset_identifier=USDT,
+        price_column="close",
+    )
+    marks.get_asset_dimension_range_map_great_or_equal = lambda: []
+    marks.update_statistics = SimpleNamespace(filter_df_by_latest_value=lambda frame: frame)
+
+    written = marks.update().reset_index()
+
+    assert [when.day for when in written["time_index"]] == [1, 3]
+    assert written["price"].tolist() == [100.0, 105.0]
+    prices["interpolated"] = True
+    assert marks.update().empty
+
+
 def test_variation_margin_and_funding_are_each_recognized_once(monkeypatch) -> None:
     marks = pd.DataFrame(
         [
+            ("2025-12-31T00:00:00Z", BTC_PERPETUAL, 100.0, USDT, "mark-0"),
             ("2026-01-01T00:00:00Z", BTC_PERPETUAL, 100.0, USDT, "mark-1"),
             ("2026-01-02T00:00:00Z", BTC_PERPETUAL, 110.0, USDT, "mark-2"),
             ("2026-01-03T00:00:00Z", BTC_PERPETUAL, 105.0, USDT, "mark-3"),
@@ -78,7 +111,7 @@ def test_variation_margin_and_funding_are_each_recognized_once(monkeypatch) -> N
     signals = pd.DataFrame(
         [
             (
-                "2026-01-01T00:00:00Z",
+                "2025-12-31T12:00:00Z",
                 "position-aware-signal",
                 BTC_PERPETUAL,
                 1.0,
@@ -124,40 +157,20 @@ def test_variation_margin_and_funding_are_each_recognized_once(monkeypatch) -> N
         valuation_asset_identifier=USDT,
         terms_by_asset_identifier=terms,
     )
-    configuration = PortfolioAccountingConfiguration(
-        valuation_asset_identifier=USDT,
-        initial_nav=1_000.0,
-        initial_state_time_index="2025-12-31T00:00:00Z",
-        position_valuation_model_instance=(BinanceUsdmVariationMarginValuationModel()),
-        lifecycle_event_model_instances=(
-            variation_margin,
-            funding_model,
-        ),
-    )
-    strategy = ImmediateSignal(
-        execution_model_instance=TargetWeightExecutionModel(
-            instrument_specs=(
-                InstrumentExecutionSpec(
-                    asset_identifier=BTC_PERPETUAL,
-                    quantity_unit="BTC",
-                    target_measure="notional_weight",
-                    contract_multiplier=1.0,
-                    quantity_step=1.0,
-                    price_asset_identifier=USDT,
-                    settlement_style="variation_margin",
-                    terms_version=TERMS_VERSION,
-                ),
-            )
-        )
-    )
-
-    accounting = PortfolioEngine.calculate_backtest(
+    accounting = run_ledger(
         portfolio_identifier="binance-position-aware-test",
-        accounting_configuration=configuration,
-        rebalance_strategy=strategy,
-        signal_observations=signals,
-        rebalance_inputs={},
-        valuation_observations=marks,
+        accounting_configuration=PortfolioAccountingConfiguration(
+            initial_nav=1_000.0,
+            initial_state_time_index="2025-12-31T00:00:00Z",
+            position_valuation_model_instance=BinanceUsdmVariationMarginValuationModel(),
+            lifecycle_event_model_instances=(variation_margin, funding_model),
+        ),
+        valuation_asset_identifier=USDT,
+        strategy=futures_strategy(
+            BTC_PERPETUAL, quote_asset_identifier=USDT, terms_version=TERMS_VERSION
+        ),
+        signals=signals,
+        marks=marks,
         lifecycle_inputs={
             variation_margin.model_identifier: {variation_margin.dependency_name: marks},
             funding_model.model_identifier: {funding_model.dependency_name: funding},
@@ -176,6 +189,15 @@ def test_variation_margin_and_funding_are_each_recognized_once(monkeypatch) -> N
     assert accounting.state.cash["quantity"].sum() == pytest.approx(1_039.0)
     assert accounting.state.positions["quantity"].sum() == pytest.approx(10.0)
 
+    # A stored event is checked against the digest taken before it was stored. The table gives
+    # the state's schema version back as an integer, although cash records have none.
+    normalize_portfolio_event_ledger_frame(
+        accounting.ledger.assign(
+            state_schema_version=accounting.ledger["state_schema_version"].astype("Int64")
+        ),
+        output_table=BinancePortfolioEventLedgerStorage,
+    )
+
     economic = accounting.ledger[
         accounting.ledger["event_type"].isin(["variation_margin", "perpetual_funding", "execution"])
     ]
@@ -185,7 +207,6 @@ def test_variation_margin_and_funding_are_each_recognized_once(monkeypatch) -> N
 
     from metatables import TimeIndexTableRef
     from src.portfolios import execution as execution_module
-    from src.portfolios.series_instances import provider_portfolio_event_ledger_storage
 
     configuration = SimpleNamespace(
         uid="configuration-uid",
@@ -202,9 +223,9 @@ def test_variation_margin_and_funding_are_each_recognized_once(monkeypatch) -> N
         "portfolio_unique_identifier",
         lambda _uid: "binance-position-aware-test",
     )
-    # The ledger is read from this connector's instance.
+    # The ledger is read from this connector's own table.
     monkeypatch.setattr(
-        provider_portfolio_event_ledger_storage(),
+        BinancePortfolioEventLedgerStorage,
         "get_time_index_meta_table",
         classmethod(lambda cls: SimpleNamespace(uid="ledger-table-uid")),
     )

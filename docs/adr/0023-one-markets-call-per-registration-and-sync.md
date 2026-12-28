@@ -9,7 +9,8 @@ adopts ms-markets 3.4.0's account registration call, `POST /api/v1/account/regis
 [ADR 0007](0007-binance-account-registration-and-holdings.md).
 
 The Environment's Markets deployment must run ms-markets 3.4.0 before a release with this change:
-the route does not exist on an older Markets API.
+the route does not exist on an older Markets API. Decision 1's exact pin is replaced by
+[ADR 0024](0024-publish-portfolio-series-and-keep-the-engine-tables.md).
 
 ## Context
 

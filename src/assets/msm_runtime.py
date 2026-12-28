@@ -1,4 +1,4 @@
-"""Process runtime for binance-connectors (ms-markets ADR 0047).
+"""Process runtime for binance-connectors (docs/adr/0024).
 
 Every entrypoint (CLI commands, Job launchers, the API's startup) calls one of the ``create_*``
 helpers below before its first ms-markets call. Each helper:
@@ -21,36 +21,20 @@ own table the process needs; :func:`_ensure_markets_engine` reuses the runtime a
 
 from __future__ import annotations
 
-import os
 from collections.abc import Sequence
 from typing import Any
 
-from ..settings import BINANCE_MARKETS_DATA_SOURCE_UID_ENV
-
-
-def _apply_runtime_data_source_uid(schema_kwargs: dict[str, Any]) -> None:
-    if "data_source_uid" in schema_kwargs:
-        return
-
-    data_source_uid = os.getenv(BINANCE_MARKETS_DATA_SOURCE_UID_ENV)
-    if data_source_uid:
-        schema_kwargs["data_source_uid"] = data_source_uid
-
 
 def _require_own_tables(models: Sequence[Any]) -> None:
-    """Refuse any table outside the connector's namespace (Markets tables in particular)."""
+    """Refuse any table this connector does not own (Markets tables in particular)."""
 
-    from msm.settings import markets_configured_namespace
+    from ..base import ProjectBase
 
-    from ..settings import PROJECT_NAMESPACE
-
-    own_namespace = markets_configured_namespace(PROJECT_NAMESPACE)
-    refused = []
-    for model in models:
-        table = getattr(model, "__table__", None)
-        namespace = (getattr(table, "info", None) or {}).get("namespace")
-        if namespace != own_namespace:
-            refused.append(getattr(model, "__name__", str(model)))
+    refused = [
+        getattr(model, "__name__", str(model))
+        for model in models
+        if not (isinstance(model, type) and issubclass(model, ProjectBase))
+    ]
     if refused:
         raise ValueError(
             "The connector attaches only its own binance-connectors tables; reach Markets "
@@ -83,7 +67,6 @@ def _ensure_markets_engine(models: Sequence[Any], **schema_kwargs: Any) -> Any:
     except RuntimeError:
         pass
 
-    _apply_runtime_data_source_uid(schema_kwargs)
     return msm.start_engine(models=requested_models, **schema_kwargs)
 
 
@@ -157,6 +140,7 @@ def create_api_markets_runtime(**schema_kwargs: Any) -> Any:
     from ..market_data import project_market_data_configuration_models
     from ..portfolios.configurations import project_portfolio_configuration_models
     from ..portfolios.marks import BinancePortfolioMarkStorage
+    from ..portfolios.series_instances import provider_series_models
     from ..universes.derived_registry import (
         DerivedUniverseMappingTable,
         DerivedUniverseTable,
@@ -178,6 +162,7 @@ def create_api_markets_runtime(**schema_kwargs: Any) -> Any:
         BinancePortfolioMarkStorage,
         *project_market_data_configuration_models(),
         *project_portfolio_configuration_models(),
+        *provider_series_models(),
     ]
     deduplicated = list(dict.fromkeys(requested))
     return _ensure_markets_engine(deduplicated, **schema_kwargs)
@@ -190,10 +175,13 @@ def create_portfolio_markets_runtime(
 ) -> Any:
     """Attach the connector-owned portfolio model graph.
 
-    The portfolio updaters bind their output tables themselves, by MetaTables catalog lookup;
-    the Markets registries they touch (Portfolio, SignalMetadata, Calendar) are row calls on the
-    Markets API.
+    It includes the private series a portfolio run reads and writes. The Markets registries it
+    touches (Portfolio, SignalMetadata, Calendar) are row calls on the Markets API, and so is
+    publishing a series. It loads those row classes, so ``msm registry assign-manager --attach``
+    can name this function for a portfolio and for a signal.
     """
+
+    import msm_portfolios.api  # noqa: F401
 
     from ..data_nodes.base_currency_market_cap import BaseCurrencyMarketCapStorage
     from ..data_nodes.binance_bars_storage import trade_time_bars_storage
@@ -201,6 +189,7 @@ def create_portfolio_markets_runtime(
     from ..market_data import project_market_data_configuration_models
     from ..portfolios.configurations import project_portfolio_configuration_models
     from ..portfolios.marks import BinancePortfolioMarkStorage
+    from ..portfolios.series_instances import provider_series_models
     from ..universes.derived_registry import (
         DerivedUniverseMappingTable,
         DerivedUniverseTable,
@@ -220,6 +209,7 @@ def create_portfolio_markets_runtime(
         BinancePortfolioMarkStorage,
         *project_market_data_configuration_models(),
         *project_portfolio_configuration_models(),
+        *provider_series_models(),
         *(models or ()),
     ]
     return _ensure_markets_engine(list(dict.fromkeys(requested)), **schema_kwargs)
@@ -266,7 +256,7 @@ def attach_bars_runtime(
     ``metatables`` migration engine via this project's ``src.migrations:migration`` provider
     (locally ``metatables --local migrations upgrade --provider src.migrations:migration``; hosted
     environments through the deployment workflow's migration Job). If they are not migrated yet,
-    ``start_engine`` raises ``CatalogBootstrapError`` with migrate-first guidance.
+    ``start_engine`` raises a ``LookupError`` that names them.
 
     The bars updater resolves its asset scope through the Markets API (``AssetCategory``,
     ``AssetCategoryMembership``, ``Asset``) and the attached characteristics sidecar. Because
@@ -285,11 +275,6 @@ def attach_bars_runtime(
     return _ensure_markets_engine(list(dict.fromkeys(models)), **schema_kwargs)
 
 
-# Back-compat alias: the helper was named for runtime registration before ADR 0006 made
-# start_engine attach-only.
-register_bars_storage_runtime = attach_bars_runtime
-
-
 __all__ = [
     "attach_bars_runtime",
     "create_futures_markets_runtime",
@@ -297,5 +282,4 @@ __all__ = [
     "create_portfolio_markets_runtime",
     "create_spot_markets_runtime",
     "create_universe_markets_runtime",
-    "register_bars_storage_runtime",
 ]

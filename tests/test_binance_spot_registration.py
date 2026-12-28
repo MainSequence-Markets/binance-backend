@@ -323,6 +323,7 @@ class BinanceSpotRegistrationTests(unittest.TestCase):
                 "src.assets.msm_asset_registry._load_msm_currency_spot_api",
                 return_value=SimpleNamespace(upsert_many=fake_currency_spot_upsert_many),
             ),
+            patch("src.assets.msm_asset_registry._link_trading_calendar") as link_mock,
             patch("msm.api.assets.AssetType.upsert_many") as asset_type_upsert_mock,
             patch("msm.api.assets.Asset.upsert_many", side_effect=fake_asset_upsert_many),
         ):
@@ -394,6 +395,8 @@ class BinanceSpotRegistrationTests(unittest.TestCase):
             "BTCUSDT",
         )
         writer_mock.assert_called_once()
+        # The pair has price bars, which follow its calendar; the currencies have none.
+        link_mock.assert_called_once_with(["BTC/USDT__BINANCE"])
         self.assertEqual(snapshots_mock.call_count, 2)
         currency_snapshot_call = snapshots_mock.call_args_list[0]
         pair_snapshot_call = snapshots_mock.call_args_list[1]

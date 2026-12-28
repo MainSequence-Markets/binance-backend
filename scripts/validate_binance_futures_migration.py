@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import uuid
 from collections.abc import Callable, Iterable, Mapping
 from decimal import Decimal
@@ -32,7 +31,6 @@ from src.registration.top_market_cap import (
     TopMarketCapRegistrationRequest,
     run_top_market_cap_registration,
 )
-from src.settings import BINANCE_MARKETS_DATA_SOURCE_UID_ENV
 
 
 def _coerce_uuid(value: uuid.UUID | str) -> uuid.UUID:
@@ -157,22 +155,6 @@ def _normalize_timestamp(value: Any) -> str | None:
 def _assert_equal(label: str, actual: Any, expected: Any) -> None:
     if actual != expected:
         raise AssertionError(f"{label}: expected {expected!r}, got {actual!r}.")
-
-
-def _create_futures_runtime(*, include_categories: bool = False) -> Any:
-    try:
-        return create_futures_markets_runtime(include_categories=include_categories)
-    except Exception as exc:
-        if (
-            "default data source" in str(exc)
-            and not os.getenv(BINANCE_MARKETS_DATA_SOURCE_UID_ENV)
-        ):
-            raise RuntimeError(
-                "Authenticated futures validation requires a dynamic table data source. "
-                f"Set {BINANCE_MARKETS_DATA_SOURCE_UID_ENV}=<data-source-uid> or run in "
-                "a Main Sequence pod/session that has a default data source."
-            ) from exc
-        raise
 
 
 def _validate_contract_rows(
@@ -324,7 +306,7 @@ def _register_and_validate_plan(
         plan=plan,
         registration_resolution=resolution,
     )
-    futures_runtime = _create_futures_runtime()
+    futures_runtime = create_futures_markets_runtime()
     contracts = _contracts_from_plan(plan)
     validated_contracts = [
         _validate_contract_rows(
@@ -495,7 +477,7 @@ def main(
     emit: Callable[[str], None] = print,
 ) -> None:
     args = build_parser().parse_args(argv)
-    _create_futures_runtime(include_categories=True)
+    create_futures_markets_runtime(include_categories=True)
 
     usdm_plan = build_single_usdm_perpetual_registration_plan(args.usdm_symbol)
     usdm_validation = _register_and_validate_plan(

@@ -179,7 +179,7 @@ def asset_detail(asset_uid: uuid.UUID | str) -> dict[str, Any] | None:
     route returns them as ``current_snapshot``.
     """
 
-    from msm.client import API_PREFIX
+    from msm.client.client import API_PREFIX
 
     try:
         return markets_client().request("GET", f"{API_PREFIX}/asset/{asset_uid}/")

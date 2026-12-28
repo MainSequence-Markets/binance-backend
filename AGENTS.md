@@ -34,15 +34,15 @@ which selects ms-markets' remote row backend and attaches only this repository's
 per row); never import a Markets table class to build a statement or attach one, and keep every own
 row class's `__required_tables__` to this repository's tables.
 
-Signal and portfolio time series live only in this repository's instances of the ms-markets
-contracts (`src/portfolios/series_instances.py`, revisions 0019 and 0020). Bind every signal,
-portfolio, calendar-event, ledger and interpolation updater to them (`output_table=`, or
-`interpolated_prices_storage_arguments()`); never add a switch, setting or fallback that reads or
-writes the core tables. Only the one-off `binance-connectors portfolio move-series`
-(`src/portfolios/series_cutover.py`) reaches the core tables, through ms-markets' shared series
-moves, which keep the copy and the catalog order; `tests/test_markets_api_boundary.py` enforces
-both. Never recompute history into an empty instance, and never change an updater's configuration
-to move it: the output table is not part of the update hash.
+Signals and portfolios (ADR 0024): a portfolio's weights and values are published to Markets by its
+run and have no table here. The signal weights, rebalance state, calendar events, event ledger and
+interpolated prices are this repository's own tables, declared with class statements in
+`src/portfolios/series_instances.py`. Bind every updater that writes one to them (`output_table=`,
+`rebalance_output_table=`, `event_ledger_output_table=`); never name a Markets series storage.
+`tests/test_markets_api_boundary.py` enforces both. Only a signal's own Job computes it: a
+portfolio's run reads the stored weights. Never empty a time-index table to compute it again,
+because MetaTables keeps its progress: create another table. Declare every table on
+`src.base.ProjectBase`.
 
 Binance account credentials are the `api_key` and `api_secret` columns of
 `binance_connectors__acct_spot` and `__acct_usdm`, declared

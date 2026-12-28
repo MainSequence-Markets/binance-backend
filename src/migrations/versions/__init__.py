@@ -1,7 +1,7 @@
 """Alembic revision modules for binance-connectors MetaTable schema revisions.
 
-Revisions are organized into per-namespace subpackages (``<namespace_slug>/``); the active namespace
-is selected by ``MSM_AUTO_REGISTER_NAMESPACE`` via ``migrations.active_namespace_version_slug()``.
+Revisions live in one subpackage, ``binance_connectors/``, the slug of the provider's
+``migration_namespace`` (``src/migrations/__init__.py``).
 """
 
 from __future__ import annotations

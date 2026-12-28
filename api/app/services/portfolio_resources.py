@@ -342,13 +342,6 @@ def delete_portfolio(configuration_uid: str) -> dict[str, Any]:
 
 
 def portfolio_capabilities() -> dict[str, Any]:
-    from src.portfolios.execution import (
-        binance_position_aware_portfolio_job_available,
-        coordinated_execution_simulation_available,
-    )
-
-    upstream_available = coordinated_execution_simulation_available()
-    futures_available = upstream_available and binance_position_aware_portfolio_job_available()
     return {
         "portfolio_exposure_is_inferred": True,
         "derived_universe_target_types": [
@@ -363,26 +356,11 @@ def portfolio_capabilities() -> dict[str, Any]:
             {
                 "value": "usdm_perpetual",
                 "label": "USD-M perpetual",
-                "availability": "available" if futures_available else "blocked",
+                "availability": "available",
                 "requires_initial_nav": True,
                 "held_asset_type": "future",
                 "funding_enabled": True,
                 "funding_dataset_identifier": "BinancePerpetualFundingRateTS",
-                "upstream_execution_simulation_available": upstream_available,
-                "blocker": (
-                    None
-                    if futures_available
-                    else (
-                        "ms-markets coordinated target-weight execution simulation "
-                        "is installed, but the Binance PortfolioEngine Job composition "
-                        "is not yet implemented."
-                        if upstream_available
-                        else (
-                            "The installed ms-markets release does not provide coordinated "
-                            "target-weight execution simulation with signed quantities."
-                        )
-                    )
-                ),
             },
         ],
         "user_supplied_time_index_meta_table_uids": False,
@@ -431,6 +409,7 @@ def portfolio_accounting_results(
 
     from metatables import TimeIndexTableRef
     from src.portfolios.execution import portfolio_unique_identifier
+    from src.portfolios.series_instances import BinancePortfolioEventLedgerStorage
 
     configuration = get_portfolio_configuration(configuration_uid)
     if configuration is None:
@@ -442,14 +421,8 @@ def portfolio_accounting_results(
     if configuration.initial_nav is None:
         raise RuntimeError("USD-M portfolio configuration is missing its initial NAV.")
     identifier = portfolio_unique_identifier(configuration.uid)
-    from src.portfolios.series_instances import (
-        portfolio_series_tables,
-        registered_time_index_meta_table,
-    )
-
-    # The ledger lives in this connector's instance (ms-markets ADR 0047).
     ledger_ref = TimeIndexTableRef.from_uid(
-        str(registered_time_index_meta_table(portfolio_series_tables().event_ledger).uid)
+        str(BinancePortfolioEventLedgerStorage.get_time_index_meta_table().uid)
     )
     ledger = ledger_ref.get_df_between_dates(
         dimension_filters={"portfolio_identifier": [identifier]},
