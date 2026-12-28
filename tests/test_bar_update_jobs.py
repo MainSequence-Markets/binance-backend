@@ -331,6 +331,21 @@ def _crontab_time(resource: dict) -> tuple[int, int]:
     return int(hour), int(minute)
 
 
+def test_api_and_dispatcher_run_the_same_bars_launcher() -> None:
+    workflow = yaml.safe_load((PROJECT_ROOT / BINANCE_BARS_WORKFLOW_PATH).read_text())
+    resources = {resource["key"]: resource for resource in workflow["resources"]}
+    [worker] = [
+        resource
+        for resource in resources.values()
+        if resource["spec"].get("name") == BINANCE_BARS_UPDATE_JOB_NAME
+    ]
+    assert worker["spec"]["execution_path"] == BINANCE_BARS_UPDATE_EXECUTION_PATH
+    assert (PROJECT_ROOT / BINANCE_BARS_UPDATE_EXECUTION_PATH).is_file()
+    for caller in ("binance", "binance-bars-update-dispatcher"):
+        grants = resources[caller]["access"]["resources"]
+        assert {"key": worker["key"], "policy": "runner"} in grants
+
+
 def test_workflow_declares_the_bars_dispatcher_beside_the_bars_job() -> None:
     workflow = yaml.safe_load((PROJECT_ROOT / BINANCE_BARS_WORKFLOW_PATH).read_text())
     resources = {resource["key"]: resource for resource in workflow["resources"]}
