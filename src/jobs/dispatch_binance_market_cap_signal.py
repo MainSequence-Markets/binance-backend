@@ -17,7 +17,7 @@ from src.operations.portfolio_jobs import run_dispatcher_job
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    # The dispatcher declares no MainSequenceMarkets access, so it checks the MetaTables history only.
+    # The dispatcher declares no ms-markets-backend access, so it checks the MetaTables history only.
     if skip_if_schema_behind("Binance market-cap signal dispatcher", markets=False):
         return 0
 

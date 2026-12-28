@@ -5,7 +5,7 @@ name: binance-connectors-api
 # tables, not from this file (ADR 0020). The workloads that reach Markets registries (assets,
 # categories, calendars, accounts, holdings, portfolios, signal metadata) call the Markets API
 # instead of holding grants on mainsequence.markets (ms-markets ADR 0047): each declares `reader`
-# on the MainSequenceMarkets branch, which lets it find the Markets API release. Binance
+# on the ms-markets-backend branch, which lets it find the Markets API release. Binance
 # account credentials are application-encrypted columns sealed under the BINANCE_CONNECTORS_DATA_KEY
 # Secret; the workloads that write or read them declare value_reader on it here, and no workload
 # reads per-account Secrets any more (ADR 0021).
@@ -32,7 +32,7 @@ resources:
       branches:
         - repository: MetaTables
           policy: reader
-        - repository: MainSequenceMarkets
+        - repository: ms-markets-backend
           policy: reader
       # The API stores and reads account credentials in encrypted columns (ADR 0021).
       secrets:
@@ -91,7 +91,7 @@ resources:
       branches:
         - repository: MetaTables
           policy: reader
-        - repository: MainSequenceMarkets
+        - repository: ms-markets-backend
           policy: reader
       secrets:
         - name: BINANCE_CONNECTORS_DATA_KEY
@@ -117,7 +117,7 @@ resources:
       branches:
         - repository: MetaTables
           policy: reader
-        - repository: MainSequenceMarkets
+        - repository: ms-markets-backend
           policy: reader
 
   # One shared Job per configuration kind (ADR 0018). The API, the CLI and the kind's dispatcher
@@ -146,7 +146,7 @@ resources:
       branches:
         - repository: MetaTables
           policy: reader
-        - repository: MainSequenceMarkets
+        - repository: ms-markets-backend
           policy: reader
 
   - key: binance-market-cap-portfolio
@@ -168,7 +168,7 @@ resources:
       branches:
         - repository: MetaTables
           policy: reader
-        - repository: MainSequenceMarkets
+        - repository: ms-markets-backend
           policy: reader
 
   # The kinds' daily scheduled runs (ADR 0018). Each dispatcher's scheduled run (`--scheduled`)
@@ -227,7 +227,7 @@ resources:
       branches:
         - repository: MetaTables
           policy: reader
-        - repository: MainSequenceMarkets
+        - repository: ms-markets-backend
           policy: reader
       resources:
         - key: binance-market-cap-portfolio

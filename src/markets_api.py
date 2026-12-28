@@ -41,7 +41,7 @@ def use_markets_api() -> None:
 
     The Markets API is found in the caller's Environment on the first row call, so a process
     that never touches a Markets registry never needs to see it. The workflow grants every
-    workload that does ``reader`` on the ``MainSequenceMarkets`` branch; ``MARKETS_API_URL``
+    workload that does ``reader`` on the ``ms-markets-backend`` branch; ``MARKETS_API_URL``
     selects a local API. Call it before ``msm.start_engine`` so the connector's foreign keys to
     Markets tables are attached as references, not as tables.
     """

@@ -18,7 +18,7 @@ the SDK's WebSocket identity contract before adding a WebSocket route. See ADR 0
 
 Every workload in `.mainsequence/workflows/binance-connectors-api.yaml` declares
 `access.branches: [{repository: MetaTables, policy: reader}]`, every workload that calls the Markets
-API also declares `{repository: MainSequenceMarkets, policy: reader}`, and the API declares `runner` on
+API also declares `{repository: ms-markets-backend, policy: reader}`, and the API declares `runner` on
 exactly the Jobs it starts runs of. The tables belong to one platform Team per Environment, with
 `editor` on the `binance-connectors` namespace and the workload Users of those resources as members.
 The first migration creates the namespace; an Organization admin then grants the Team `editor` on

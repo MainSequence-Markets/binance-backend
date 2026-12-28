@@ -195,13 +195,13 @@ class DeploymentWorkflowTests(unittest.TestCase):
 
     def test_every_workload_declares_reader_on_the_metatables_branch(self) -> None:
         # Every other workload also calls the Markets API (ms-markets ADR 0047), which it finds
-        # with reader on the MainSequenceMarkets branch. The migration Job applies only this
+        # with reader on the ms-markets-backend branch. The migration Job applies only this
         # repository's providers, and the signal dispatcher reads only its configuration table.
         no_markets = {"migrate-binance-connectors", "binance-market-cap-signal-dispatcher"}
         for key, resource in self.resources.items():
             expected = [{"repository": "MetaTables", "policy": "reader"}]
             if key not in no_markets:
-                expected.append({"repository": "MainSequenceMarkets", "policy": "reader"})
+                expected.append({"repository": "ms-markets-backend", "policy": "reader"})
             self.assertEqual(resource["access"]["branches"], expected, key)
             self.assertNotIn("branch", resource["access"], key)
 

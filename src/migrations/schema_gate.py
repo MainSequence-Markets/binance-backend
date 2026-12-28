@@ -187,7 +187,7 @@ def schema_state(
 
     With ``markets`` the Markets deployment comes first: ``read_markets`` (the module's
     ``markets_api_state`` by default) compares the release the Markets API reports with the one
-    this image runs. A launcher whose workload declares no MainSequenceMarkets access passes
+    this image runs. A launcher whose workload declares no ms-markets-backend access passes
     ``markets=False``: it cannot discover the Markets API and reads no Markets table. The readers
     are resolved when called, so a test may replace the module's functions for every launcher.
     """
@@ -220,7 +220,7 @@ def skip_if_schema_behind(
     """Return ``True`` (after reporting why) when this run must end without doing any work.
 
     ``markets=False`` skips the Markets API check, for a workload that declares no
-    MainSequenceMarkets access (the signal dispatcher, which reads only MetaTables and starts
+    ms-markets-backend access (the signal dispatcher, which reads only MetaTables and starts
     runs; the portfolio dispatcher runs the preflight through the Markets API and keeps it).
     """
 

@@ -685,12 +685,12 @@ def test_workloads_that_call_markets_can_find_the_markets_api() -> None:
     # reads the signal configuration table and starts runs; neither reaches a Markets registry.
     no_markets = {"migrate-binance-connectors", "binance-market-cap-signal-dispatcher"}
     for key, repositories in branches.items():
-        expected = {"MetaTables"} if key in no_markets else {"MetaTables", "MainSequenceMarkets"}
+        expected = {"MetaTables"} if key in no_markets else {"MetaTables", "ms-markets-backend"}
         assert repositories == expected, key
 
 
 def test_signal_dispatch_reaches_no_markets_registry(monkeypatch) -> None:
-    # The signal dispatcher declares no MainSequenceMarkets access: its scheduled run reads the
+    # The signal dispatcher declares no ms-markets-backend access: its scheduled run reads the
     # signal configuration table through MetaTables and starts runs of the signal Job. A Markets
     # call added to this path needs that declaration in the workflow file first.
     import msm
