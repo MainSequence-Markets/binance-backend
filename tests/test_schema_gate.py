@@ -262,14 +262,22 @@ def test_api_deploys_only_after_the_migration_job_in_one_workflow() -> None:
         "image_from": "image",
         "needs": ["migrate"],
     }
-    assert set(steps) == {"image", "migrate", "deploy_api"}
+    # The Agent deploys from its own image, and only after the API whose MCP it uses, so it also
+    # waits for the migration.
+    assert steps["agent_image"] == {"prepare_image": "binance-connectors-agent"}
+    assert steps["deploy_agent"] == {
+        "deploy": "binance-connectors-agent",
+        "image_from": "agent_image",
+        "needs": ["deploy_api", "agent_image"],
+    }
+    assert set(steps) == {"image", "migrate", "deploy_api", "agent_image", "deploy_agent"}
     assert not (root / ".mainsequence/workflows/binance-connectors-migrations.yaml").exists()
 
 
 def test_the_bars_jobs_follow_main_outside_the_graph() -> None:
     """The graph cannot reference another file, so the bars Jobs do not wait for the migration.
 
-    `binance-bars-update` follows main like the API's Jobs (PRs #7 and #8, issue #11), and so does
+    `binance-bars-worker` follows main like the API's Jobs (PRs #7 and #8, issue #11), and so does
     its dispatcher (ADR 0021); their schema gates turn a run in the rollout gap into a skip
     (tests/test_run_binance_bars_update.py, tests/test_bar_update_jobs.py).
     """
@@ -280,8 +288,8 @@ def test_the_bars_jobs_follow_main_outside_the_graph() -> None:
         (root / ".mainsequence/workflows/binance-connectors-api.yaml").read_text()
     )
     resources = {resource["key"]: resource for resource in workflow["resources"]}
-    assert {"binance-bars-update", "binance-bars-update-dispatcher"} <= resources.keys()
-    for resource in [resources["binance-bars-update"], resources["binance-bars-update-dispatcher"]]:
+    assert {"binance-bars-worker", "binance-bars-update-dispatcher"} <= resources.keys()
+    for resource in [resources["binance-bars-worker"], resources["binance-bars-update-dispatcher"]]:
         assert resource["kind"] == "job"
         assert resource["spec"]["automatic_redeployment"] == {"enabled": True, "tag_regex": None}
     assert "execution" in workflow
@@ -307,11 +315,13 @@ def test_every_resource_that_uses_metatables_declares_its_branch() -> None:
             branches = (resource.get("access") or {}).get("branches") or []
             declared[resource["key"]] = {"repository": "MetaTables", "policy": "reader"} in branches
 
+    # The Agent's tools run in the API, so it reads no tables and needs no MetaTables access.
+    assert declared.pop("binance-connectors-agent") is True
     assert declared == {
         "binance": True,
         "binance-connectors-migrate": True,
         "binance-portfolio": True,
         "binance-portfolio-dispatcher": True,
-        "binance-bars-update": True,
+        "binance-bars-worker": True,
         "binance-bars-update-dispatcher": True,
     }

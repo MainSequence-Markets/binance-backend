@@ -22,6 +22,7 @@ from fastapi.responses import JSONResponse
 from binance_connectors.dependencies import is_dependency_starting
 from mainsequence.server.fastapi import install_mcp, install_request_identity
 
+from . import API_VERSION
 from .caller_context import vouching_callers
 from .errors import dependency_starting
 from .identity import bound_acting_user_uid
@@ -162,7 +163,7 @@ def create_app() -> FastAPI:
     vouching_callers()
     app = FastAPI(
         title="Binance Connectors API",
-        version="0.1.38",
+        version=API_VERSION,
         description=(
             "Capability-oriented API for the existing Binance Connectors project behavior."
         ),

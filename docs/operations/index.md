@@ -47,7 +47,10 @@ only for the Jobs they submit. Public prices need no exchange credentials.
 
 ## Scheduling
 
-The bars dispatcher starts a run for each eligible configuration at 00:00 UTC. The portfolio
+The bars dispatcher starts a run for each eligible configuration at 00:00 UTC.
+Its worker, `Binance Bars Update`, uses the workflow key `binance-bars-worker` and runs
+`src/jobs/run_binance_bars_update.py`. The old `binance-bars-update` key was bound to
+a different, immutable execution path. The portfolio
 dispatcher sends a single run at 02:00 UTC with repeated `--configuration-uid` arguments.
 Unscheduled configurations can run manually if enabled. A portfolio run includes its price
 dependencies. Inspect the JobRun and each configuration result.

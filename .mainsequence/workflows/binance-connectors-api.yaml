@@ -10,11 +10,13 @@ resources:
     - repository: ms-markets-backend
       policy: reader
     resources:
+    - key: binance-connectors-agent
+      policy: user
     - key: binance-portfolio
       policy: runner
     - key: binance-portfolio-dispatcher
       policy: viewer
-    - key: binance-bars-update
+    - key: binance-bars-worker
       policy: runner
     - key: binance-bars-update-dispatcher
       policy: viewer
@@ -40,6 +42,39 @@ resources:
       value: https://*.site-dev.main-sequence.app
     - name: BINANCE_CONNECTORS_VOUCHING_CALLERS
       value: '[]'
+- key: binance-connectors-agent
+  kind: harness_agent
+  acts_for_requester: true
+  access:
+    resources:
+    - key: binance
+      policy: user
+    branches:
+    - repository: MetaTables
+      policy: reader
+  spec:
+    source_path: api/agent/main.py
+    llm_provider: openai-codex
+    llm_model: gpt-5.6-luna
+    llm_thinking: medium
+    mcp_applications:
+    - resource: binance
+    env_vars:
+    - name: BINANCE_CONNECTORS_ACCOUNT_FAMILY
+      value: spot
+    - name: BINANCE_CONNECTORS_QUOTE
+      value: USDT
+    - name: TAU_EXCLUDE_BASE_TOOLS
+      value: 'true'
+    - name: TAU_EXCLUDE_MAINSEQUENCE_MCP
+      value: 'true'
+    cpu_request: 250m
+    memory_request: 512Mi
+    automatic_deployment: true
+    automatic_redeployment:
+      enabled: true
+      tag_regex: null
+    revision_retention_count: 3
 - key: binance-connectors-migrate
   kind: job
   access:
@@ -124,7 +159,7 @@ resources:
     automatic_redeployment:
       enabled: true
       tag_regex: null
-- key: binance-bars-update
+- key: binance-bars-worker
   kind: job
   access:
     branches:
@@ -158,7 +193,7 @@ resources:
     - repository: ms-markets-backend
       policy: reader
     resources:
-    - key: binance-bars-update
+    - key: binance-bars-worker
       policy: runner
   spec:
     name: Binance Bars Update Dispatcher
@@ -198,3 +233,11 @@ execution:
       image_from: image
       needs:
       - migrate
+    agent_image:
+      prepare_image: binance-connectors-agent
+    deploy_agent:
+      deploy: binance-connectors-agent
+      image_from: agent_image
+      needs:
+      - deploy_api
+      - agent_image

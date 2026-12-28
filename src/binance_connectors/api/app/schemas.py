@@ -17,6 +17,8 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 from binance_connectors.settings import FAMILY
 
+from . import API_VERSION
+
 
 def _normalize_symbol_list(values: list[str] | None) -> list[str] | None:
     if values is None:
@@ -55,7 +57,7 @@ class CapabilityCatalogResponse(BaseModel):
 
 
 class ProjectConfigurationResponse(BaseModel):
-    api_version: str = "0.1.27"
+    api_version: str = API_VERSION
     migrated_market_data_profiles: list[str]
     organization_environment_uid: str | None = None
     organization_environment_name: str | None = None

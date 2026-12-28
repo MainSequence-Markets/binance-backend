@@ -334,11 +334,11 @@ def _crontab_time(resource: dict) -> tuple[int, int]:
 def test_workflow_declares_the_bars_dispatcher_beside_the_bars_job() -> None:
     workflow = yaml.safe_load((PROJECT_ROOT / BINANCE_BARS_WORKFLOW_PATH).read_text())
     resources = {resource["key"]: resource for resource in workflow["resources"]}
-    job = resources["binance-bars-update"]
+    job = resources["binance-bars-worker"]
     dispatcher = resources["binance-bars-update-dispatcher"]
 
     # `access.resources` names only this file's resources, so the dispatcher lives beside the Job.
-    assert {"binance-bars-update", "binance-bars-update-dispatcher"} <= resources.keys()
+    assert {"binance-bars-worker", "binance-bars-update-dispatcher"} <= resources.keys()
     assert dispatcher["kind"] == "job"
     assert dispatcher["spec"]["name"] == BINANCE_BARS_UPDATE_DISPATCHER_JOB_NAME
     assert dispatcher["spec"]["execution_path"] == BINANCE_BARS_UPDATE_DISPATCHER_EXECUTION_PATH
@@ -353,7 +353,7 @@ def test_workflow_declares_the_bars_dispatcher_beside_the_bars_job() -> None:
             {"repository": "MetaTables", "policy": "reader"},
             {"repository": "ms-markets-backend", "policy": "reader"},
         ],
-        "resources": [{"key": "binance-bars-update", "policy": "runner"}],
+        "resources": [{"key": "binance-bars-worker", "policy": "runner"}],
     }
     # The bars Job keeps manual runs only.
     assert job["spec"].get("task_schedule") is None

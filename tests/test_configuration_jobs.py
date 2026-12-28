@@ -864,6 +864,6 @@ def test_workflow_declares_one_job_and_one_dispatcher_per_kind_outside_the_steps
         "binance-connectors-migrate",
         "binance-portfolio",
         "binance-portfolio-dispatcher",
-        "binance-bars-update",
+        "binance-bars-worker",
         "binance-bars-update-dispatcher",
     }

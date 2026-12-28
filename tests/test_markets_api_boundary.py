@@ -480,4 +480,7 @@ def test_every_workload_that_calls_markets_can_find_the_markets_api() -> None:
 
     # The migration Job applies only this application's provider; the Agent uses the API's MCP.
     assert markets not in declared.pop("binance-connectors-migrate")
+    assert declared.pop("binance-connectors-agent") == [
+        {"repository": "MetaTables", "policy": "reader"}
+    ]
     assert all(markets in branches for branches in declared.values()), declared
