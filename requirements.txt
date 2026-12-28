@@ -128,7 +128,7 @@ mainsequence==9.0.54
     #   binance-connectors
     #   mainsequence-metatable
     #   ms-markets
-mainsequence-metatable==0.1.95
+mainsequence-metatable==0.1.96
     # via
     #   binance-connectors
     #   ms-markets

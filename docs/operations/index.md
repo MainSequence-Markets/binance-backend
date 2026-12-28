@@ -93,7 +93,7 @@ configuration's `portfolio_uid`, and deleting a Derived Universe deletes its map
 0.1.18 and later register these keys and leave write on the tables they reference unchanged.
 
 The repository locks what the Environment runs: `uv.lock` and `requirements.txt` hold `mainsequence`
-9.0.54, `mainsequence-metatable` 0.1.95 and `ms-markets` 6.6.1, and `pyproject.toml` declares the
+9.0.54, `mainsequence-metatable` 0.1.96 and `ms-markets` 6.6.1, and `pyproject.toml` declares the
 oldest releases the code works with. Before you raise ms-markets, check that the Environment's
 Markets API runs at least that release: `ms_markets_version` on its `/health` (`version` there is the
 API's own). The schema gate holds the Jobs until it does, but not the API

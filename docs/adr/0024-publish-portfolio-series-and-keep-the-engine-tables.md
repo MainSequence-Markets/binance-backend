@@ -32,7 +32,7 @@ Three major ms-markets releases lie between 3.4.0 and 6.6. What they change here
 
 ## Decision
 
-1. **Versions.** Require `mainsequence>=9.0.53`, `mainsequence-metatable>=0.1.93` and
+1. **Versions.** Require `mainsequence>=9.0.54`, `mainsequence-metatable>=0.1.96` and
    `ms-markets[portfolios]>=6.6.1`, and declare `pip>=26.2.2`, which ms-markets no longer brings.
    `uv.lock` holds the ms-markets release the Environment's Markets API runs. The schema gate reads
    that release from `ms_markets_version` on `/health`; `version` there is the API's own.
@@ -105,7 +105,7 @@ Both were reproduced with ms-markets alone, and need a release of ms-markets:
 
 On 2026-12-28, with the locked releases:
 
-- A local MetaTables 0.1.95 runtime on SQLite: a database at revision 0022 upgrades to 0023, and an
+- Local MetaTables 0.1.95 and 0.1.96 runtimes on SQLite: a database at revision 0022 upgrades to 0023, and an
   empty one to 0023; a second run reports `already current`. 0023 downgrades to the exact schema of
   0022, upgrades again, and leaves nothing to autogenerate.
 - The portfolio Jobs ran end to end against local MetaTables and Markets APIs, with stand-ins for

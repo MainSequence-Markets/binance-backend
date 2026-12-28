@@ -19,9 +19,8 @@ from src.portfolios.series_instances import provider_series_models
 
 
 def test_runtime_dependency_versions_are_sdk9_targets() -> None:
-    assert Version("9.0.53") <= Version(version("mainsequence")) < Version("10")
-    # 0.1.93 is the oldest MetaTables client the MetaTables API accepts.
-    assert Version("0.1.93") <= Version(version("mainsequence-metatable")) < Version("0.2")
+    assert Version("9.0.54") <= Version(version("mainsequence")) < Version("10")
+    assert Version("0.1.96") <= Version(version("mainsequence-metatable")) < Version("0.2")
     # Exactly the release the Environment's Markets API runs (`ms_markets_version` of its
     # `/health`): a Job locked to a newer one waits for it (src/migrations/schema_gate.py).
     assert Version(version("ms-markets")) == Version("6.6.1")

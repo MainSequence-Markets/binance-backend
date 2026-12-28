@@ -86,8 +86,8 @@ dev = [
 requires-dist = [
     { name = "boto3", specifier = ">=1.42.78" },
     { name = "fastapi", specifier = ">=0.135.3" },
-    { name = "mainsequence", specifier = ">=9.0.53,<10" },
-    { name = "mainsequence-metatable", specifier = ">=0.1.93,<0.2" },
+    { name = "mainsequence", specifier = ">=9.0.54,<10" },
+    { name = "mainsequence-metatable", specifier = ">=0.1.96,<0.2" },
     { name = "ms-markets", extras = ["portfolios"], specifier = ">=6.6.1" },
     { name = "pip", specifier = ">=26.2.2" },
     { name = "setuptools", specifier = ">=82.0.1" },
@@ -591,7 +591,7 @@ mcp = [
 
 [[package]]
 name = "mainsequence-metatable"
-version = "0.1.95"
+version = "0.1.96"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "alembic" },
@@ -622,9 +622,9 @@ dependencies = [
     { name = "urllib3" },
     { name = "uvicorn" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/76/11/e429c3ecb439475b737b2ab28dcbd653818d6d25a8ca3f34266411fbf077/mainsequence_metatable-0.1.95.tar.gz", hash = "sha256:272169f2827b7101a6f0243f86b84798b5a6bb586cfb23771a25f793e9309db0", size = 1643771, upload-time = "2026-12-22T16:05:19.326Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/2a/7a/fe1890b4dca6f23be6e14d3f9dea14a1e92571eed2274a4b861634deed8f/mainsequence_metatable-0.1.96.tar.gz", hash = "sha256:4f3e1028d52f20db54aa371d062ee0ae2762584d65e4b70edffc7a88525bb9d1", size = 1645665, upload-time = "2026-12-28T11:35:24.623Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8e/1b/a577dd491f7d0d12d427dfe26479969b57dbd9c61b461fb8eb58afecace5/mainsequence_metatable-0.1.95-py3-none-any.whl", hash = "sha256:8ebbae522e2b64a8856fa3994c53c3dffffe99440e8aef9b672cfbe1b81c4967", size = 806116, upload-time = "2026-12-22T16:05:17.112Z" },
+    { url = "https://files.pythonhosted.org/packages/43/95/b6c4f710c6cfd399a6d9a33f631d0ef74be539a8ec7c2d6276c9d1f6a60f/mainsequence_metatable-0.1.96-py3-none-any.whl", hash = "sha256:5566448cf19eeaab65f8e3eeec141e0cc2481dc19f9c78f68aac2a3846fb26a8", size = 806115, upload-time = "2026-12-28T11:35:22.841Z" },
 ]
 
 [[package]]
