@@ -1,7 +1,7 @@
 {
   "name": "Binance Agent",
   "description": "Operates this repository's supported Binance asset, account, holdings, market-data, rebalance, and analytical portfolio workflows through verified project tools.",
-  "version": "0.1.40",
+  "version": "0.1.41",
   "capabilities": {
     "extensions": [
       {

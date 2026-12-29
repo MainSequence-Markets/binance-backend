@@ -7,8 +7,10 @@ import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any
 
+from ms_markets_connectors.services.asset_registration import register_batch, write_details
 from pydantic import BaseModel, ConfigDict, Field
 
+from binance_connectors.provider_identity import VENUE
 from binance_connectors.settings import FAMILY, INSTRUMENT_CLASS, QUOTE
 from binance_connectors.venue import TradingClient, instrument_id
 
@@ -505,101 +507,36 @@ def write_binance_asset_details(
     *,
     asset_uids_by_identifier: Mapping[str, Any],
 ) -> None:
-    """Write this project's details row of each asset: one bulk upsert on its own table."""
-    if not binance_assets:
-        return
-
-    from msm.bootstrap import resolve_runtime
-    from msm.repositories.crud import bulk_upsert_model
-
     from binance_connectors.assets.binance_asset_details import (
         BinanceAssetDetailsTable,
         build_binance_unique_identifier,
     )
 
-    refreshed_at = dt.datetime.now(tz=dt.UTC).replace(microsecond=0)
-    runtime = resolve_runtime(
-        models=[BinanceAssetDetailsTable],
-        row_model_name="Binance asset registration batch",
-    )
-    bulk_upsert_model(
-        runtime.context,
-        model=BinanceAssetDetailsTable,
-        values=[
-            _binance_detail_registration_values(
-                binance_asset,
-                asset_uid=str(
-                    asset_uids_by_identifier[
-                        build_binance_unique_identifier(binance_asset.binance_asset_id)
-                    ]
-                ),
-                refreshed_at=refreshed_at,
-            )
-            for binance_asset in binance_assets
-        ],
-        conflict_columns=("asset_uid",),
+    write_details(
+        binance_assets,
+        asset_uids_by_identifier=asset_uids_by_identifier,
+        table=BinanceAssetDetailsTable,
+        venue=VENUE,
+        identifier=lambda asset: build_binance_unique_identifier(asset.binance_asset_id),
+        values=_binance_detail_registration_values,
     )
 
 
 def _register_binance_assets_batch(
     binance_assets: Sequence[BinanceAssetRecord],
 ) -> dict[str, str]:
-    """Register one resolved asset batch with a fixed number of set-based operations.
-
-    Asset types, Assets, OpenFIGI details and asset snapshots go to Markets as one bulk call each
-    (``upsert_many`` / ``AssetSnapshots.publish``); this project's details are one bulk upsert on
-    its own table. Each Asset payload names the trading calendar of its Binance class, so every
-    asset of the batch, new or already registered, is linked to it (ms-markets ADR 0057).
-    """
-    if not binance_assets:
-        return {}
-
-    from msm.api.assets import Asset, AssetSnapshots, AssetType
-
     from binance_connectors.assets.binance_asset_details import build_binance_unique_identifier
 
-    asset_type_values_by_key = {
-        values["asset_type"]: values
-        for values in (_asset_type_registration_values(asset) for asset in binance_assets)
-    }
-    AssetType.upsert_many(list(asset_type_values_by_key.values()))
-    ensure_trading_calendars(binance_assets)
-
-    asset_values = [
-        {
-            "unique_identifier": build_binance_unique_identifier(asset.binance_asset_id),
-            "asset_type": _asset_type_registration_values(asset)["asset_type"],
-            "calendar_identifier": _trading_calendar(asset),
-        }
-        for asset in binance_assets
-    ]
-    asset_rows = Asset.upsert_many(asset_values)
-    asset_uids_by_identifier = {str(row.unique_identifier): str(row.uid) for row in asset_rows}
-    expected_identifiers = {str(values["unique_identifier"]) for values in asset_values}
-    missing_identifiers = sorted(expected_identifiers - asset_uids_by_identifier.keys())
-    if missing_identifiers:
-        raise RuntimeError(
-            "Bulk Binance Asset upsert returned an incomplete result for: "
-            + ", ".join(missing_identifiers)
-        )
-
-    snapshot_time = dt.datetime.now(tz=dt.UTC)
-    snapshot_values = []
-    assets_by_symbol: dict[str, str] = {}
-    for binance_asset in binance_assets:
-        identifier = build_binance_unique_identifier(binance_asset.binance_asset_id)
-        asset_uid = asset_uids_by_identifier[identifier]
-        assets_by_symbol[binance_asset.symbol] = asset_uid
-        snapshot_values.append(
-            _asset_snapshot_registration_values(
-                binance_asset,
-                time_index=snapshot_time,
-            )
-        )
-
-    write_binance_asset_details(binance_assets, asset_uids_by_identifier=asset_uids_by_identifier)
-    AssetSnapshots.publish(snapshot_values)
-    return assets_by_symbol
+    return register_batch(
+        binance_assets,
+        venue=VENUE,
+        identifier=lambda asset: build_binance_unique_identifier(asset.binance_asset_id),
+        asset_type=_asset_type_registration_values,
+        ensure_calendars=ensure_trading_calendars,
+        calendar=_trading_calendar,
+        details=write_binance_asset_details,
+        snapshot=_asset_snapshot_registration_values,
+    )
 
 
 def register_binance_instrument_assets(

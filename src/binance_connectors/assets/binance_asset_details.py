@@ -11,6 +11,7 @@ import datetime as dt
 import uuid
 from typing import Any, ClassVar
 
+from ms_markets_connectors.services import asset_details as _shared_asset_details
 from msm.api.base import MarketsMetaTableRow, operation_result_rows
 from msm.base import markets_table_args
 from msm.models import AssetTable
@@ -21,6 +22,7 @@ from sqlalchemy.types import Uuid
 
 from binance_connectors.base import ProjectBase
 from binance_connectors.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
+from binance_connectors.provider_identity import VENUE
 
 BINANCE_IDENTIFIER_PREFIX = "BINANCE::"
 
@@ -304,36 +306,16 @@ def upsert_binance_asset_details(
     asset_uid: uuid.UUID | str,
     values: dict[str, Any],
 ) -> BinanceAssetDetails:
-    """Create or refresh the required Binance sidecar for an Asset."""
-    from msm.api.assets import Asset
-    from msm.bootstrap import resolve_runtime
-    from msm.repositories.crud import upsert_model
-
-    binance_asset_id = normalize_binance_asset_id(values["binance_asset_id"])
-    asset = Asset.get_by_uid(asset_uid)
-    if asset is None:
-        raise LookupError(f"Main Sequence Asset {asset_uid!s} does not exist.")
-    expected_identifier = build_binance_unique_identifier(binance_asset_id)
-    if asset.unique_identifier != expected_identifier:
-        raise ValueError(
-            "Binance asset detail identity does not match its parent Asset: "
-            f"expected {expected_identifier!r}, got {asset.unique_identifier!r}."
-        )
-
-    runtime = resolve_runtime(
-        models=[BinanceAssetDetailsTable],
-        row_model_name="BinanceAssetDetails",
+    return _shared_asset_details.upsert_asset_details(
+        asset_uid=asset_uid,
+        values=values,
+        AssetDetailsType=BinanceAssetDetails,
+        AssetDetailsTableType=BinanceAssetDetailsTable,
+        build_unique_identifier=build_binance_unique_identifier,
+        normalize_asset_id=normalize_binance_asset_id,
+        operation_result_rows=operation_result_rows,
+        venue=VENUE,
     )
-    result = upsert_model(
-        runtime.context,
-        model=BinanceAssetDetailsTable,
-        values={"asset_uid": asset_uid, **values, "binance_asset_id": binance_asset_id},
-        conflict_columns=("asset_uid",),
-    )
-    rows = operation_result_rows(result)
-    if not rows:
-        raise RuntimeError("Binance asset detail upsert returned no row.")
-    return BinanceAssetDetails.model_validate(rows[0])
 
 
 def project_asset_models() -> list[type]:
