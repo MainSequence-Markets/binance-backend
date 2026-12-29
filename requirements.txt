@@ -71,14 +71,18 @@ cryptography==50.0.2
     #   pyjwt
     #   secretstorage
 empyrical-reloaded==0.7.3
-    # via binance-connectors
+    # via
+    #   binance-connectors
+    #   ms-markets-connectors
 exchange-calendars==4.13.2
     # via pandas-market-calendars
 fastapi==0.136.3
     # via
     #   binance-connectors
+    #   mainsequence-command-center
     #   mainsequence-metatable
     #   ms-markets
+    #   ms-markets-connectors
     #   ms-tau-sdk
 googleapis-common-protos==1.75.0
     # via
@@ -150,6 +154,10 @@ mainsequence==9.0.54
     #   binance-connectors
     #   mainsequence-metatable
     #   ms-markets
+mainsequence-command-center==0.1.0
+    # via
+    #   binance-connectors
+    #   ms-markets-connectors
 mainsequence-metatable==0.1.96
     # via
     #   binance-connectors
@@ -182,6 +190,10 @@ more-itertools==11.1.0
     #   jaraco-classes
     #   jaraco-functools
 ms-markets==6.6.3
+    # via
+    #   binance-connectors
+    #   ms-markets-connectors
+ms-markets-connectors @ https://github.com/MainSequence-Markets/ms-markets-connectors/releases/download/v0.1.0/ms_markets_connectors-0.1.0-py3-none-any.whl
     # via binance-connectors
 ms-tau-sdk==3.0.11
     # via binance-connectors
@@ -194,6 +206,7 @@ numpy==2.4.6
     #   exchange-calendars
     #   mainsequence-metatable
     #   ms-markets
+    #   ms-markets-connectors
     #   pandas
     #   scikit-learn
     #   scipy
@@ -250,6 +263,7 @@ pandas==3.0.3
     #   exchange-calendars
     #   mainsequence-metatable
     #   ms-markets
+    #   ms-markets-connectors
     #   pandas-market-calendars
 pandas-market-calendars==5.4.0
     # via ms-markets
@@ -286,10 +300,12 @@ pydantic==2.13.4
     # via
     #   fastapi
     #   mainsequence
+    #   mainsequence-command-center
     #   mainsequence-metatable
     #   mcp
     #   mcp-types
     #   ms-markets
+    #   ms-markets-connectors
     #   ms-tau-sdk
     #   pydantic-settings
     #   tau-ai

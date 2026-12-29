@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from ms_markets_connectors.contracts.resources import SignalDefinitionCreateRequest
 
 from binance_connectors.api.app import schemas
 from binance_connectors.operations import lifecycle_check as check
@@ -50,9 +51,7 @@ def test_release_driver_uses_existing_registration_and_retires_only_its_own_rows
                 }
             )
         if key == ("POST", "signal-definitions"):
-            assert (
-                schemas.SignalDefinitionCreateRequest.model_validate(payload).account_uid == account
-            )
+            assert SignalDefinitionCreateRequest.model_validate(payload).account_uid == account
             return ok({"uid": definition}, 201)
         if key == ("POST", f"signal-definitions/{definition}/weights"):
             weights = schemas.PortfolioWeightsRequest.model_validate(payload).observations

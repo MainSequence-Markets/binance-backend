@@ -17,7 +17,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
-from msm.api.http import ObservableOperation
+from mainsequence_command_center import ObservableOperation
+from ms_markets_connectors.client import ConnectorClient
+from ms_markets_connectors.contracts.account_sync import (
+    AccountSyncOperation as AccountSyncOperationResponse,
+)
 from test_account_ownership import (  # noqa: F401 - `vouching` is a fixture used by name
     GATEWAY_UID,
     OTHER_PERSON_ID,
@@ -31,17 +35,15 @@ from test_account_ownership import (  # noqa: F401 - `vouching` is a fixture use
 from binance_connectors.account.credentials import BinanceCredentialsRejectedError
 from binance_connectors.account.ownership import AccountOwner
 from binance_connectors.api.app.main import app
-from binance_connectors.api.app.schemas import AccountSyncOperationResponse
 from binance_connectors.holdings.allocation import FundAllocationResult, SizedAccountTarget
 from binance_connectors.holdings.sizing import FundAllocationError, PortfolioRebalancePending
 from binance_connectors.operations import account_sync
 from binance_connectors.operations.account_sync import (
     AccountSyncOperation,
-    AccountSyncOperationTable,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
-ACCOUNT_UID = "account-uid"
+ACCOUNT_UID = "00000000-0000-4000-8000-000000000100"
 HOLDINGS_SET_UID = "99999999-9999-4999-8999-999999999999"
 SNAPSHOT_TIME = dt.datetime(2026, 11, 9, 15, 30, tzinfo=dt.timezone.utc)
 KEY_VALUE = "PKSYNCTESTKEYVALUE"
@@ -57,12 +59,18 @@ POSITION_SET_UID = "77777777-7777-4777-8777-777777777777"
 SIZED = SizedAccountTarget(
     position_set_uid=POSITION_SET_UID,
     valuation_time=SNAPSHOT_TIME,
-    sized_targets=[{"target_type": "portfolio", "target_uid": "portfolio-uid", "positions": []}],
+    sized_targets=[
+        {
+            "target_type": "portfolio",
+            "target_uid": "00000000-0000-4000-8000-000000000101",
+            "positions": [],
+        }
+    ],
 )
 LINE = {
     "owner": "fund",
-    "target_portfolio_uid": "portfolio-uid",
-    "asset_uid": "asset-uid",
+    "target_portfolio_uid": "00000000-0000-4000-8000-000000000101",
+    "asset_uid": "00000000-0000-4000-8000-000000000102",
     "asset_identifier": "BINANCE::A",
     "target": 1200.0,
     "assigned": 1000.0,
@@ -73,7 +81,10 @@ ALLOCATED = FundAllocationResult(
 )
 SERVICE = "binance_connectors.api.app.services.account_sync"
 # The account's target as Markets answers it; the sizing it feeds is replaced.
-TARGET = {"position_set_uid": POSITION_SET_UID, "positions": [{"target_uid": "portfolio-uid"}]}
+TARGET = {
+    "position_set_uid": POSITION_SET_UID,
+    "positions": [{"target_uid": "00000000-0000-4000-8000-000000000101"}],
+}
 
 
 class OperationRows:
@@ -124,6 +135,7 @@ def _replaced(name: str, outcome: Any):
 def _sync(
     client: TestClient,
     *,
+    via_connector: bool = False,
     captured: Any = CAPTURED,
     sized: Any = None,
     allocated: Any = ALLOCATED,
@@ -149,7 +161,11 @@ def _sync(
         _replaced("size_account_target", sized) as size,
         _replaced("allocate_sized_target", allocated) as allocate,
     ):
-        response = client.post(f"/v1/accounts/{ACCOUNT_UID}/actions/sync", **kwargs)
+        response = (
+            ConnectorClient(client).sync_account(ACCOUNT_UID)
+            if via_connector
+            else client.post(f"/v1/accounts/{ACCOUNT_UID}/actions/sync", **kwargs)
+        )
     if steps is not None:
         steps.update(
             size=size,
@@ -276,7 +292,7 @@ def test_a_sync_sizes_the_target_and_allocates_the_snapshot(client, rows) -> Non
     steps["prices"].assert_called_once_with("credentials")
     assert operation.result.position_set_uid == POSITION_SET_UID
     assert operation.result.allocation_applied is True
-    assert operation.result.lines == [LINE]
+    assert operation.result.model_dump(mode="json")["lines"] == [LINE]
 
 
 def test_a_sync_logs_each_steps_duration_and_the_binance_time(client, rows, caplog) -> None:
@@ -332,7 +348,11 @@ def test_a_sync_waiting_for_a_first_rebalance_succeeds_with_its_allocation_defer
 
     first = dt.datetime(2026, 11, 23, 21, tzinfo=dt.timezone.utc)
     waiting = PortfolioRebalancePending(
-        [PendingFirstRebalance(portfolio_uid="portfolio-uid", first_rebalance_at=first)]
+        [
+            PendingFirstRebalance(
+                portfolio_uid="00000000-0000-4000-8000-000000000101", first_rebalance_at=first
+            )
+        ]
     )
     steps: dict[str, Any] = {}
     response, _ = _sync(client, sized=waiting, steps=steps)
@@ -358,7 +378,7 @@ def test_a_sync_waiting_for_a_first_rebalance_succeeds_with_its_allocation_defer
         ),
         "portfolios": [
             {
-                "portfolio_uid": "portfolio-uid",
+                "portfolio_uid": "00000000-0000-4000-8000-000000000101",
                 "first_rebalance_at": "2026-11-23T21:00:00Z",
                 "recorded": False,
             }
@@ -525,3 +545,13 @@ def _revision():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def test_packaged_client_reads_the_exact_persisted_sync(client, rows) -> None:
+    connector = ConnectorClient(client)
+    operation, capture = _sync(client, sized=SIZED, via_connector=True)
+    assert operation.status == "succeeded"
+    assert operation.result.model_dump(mode="json")["lines"] == [LINE]
+    assert connector.operation(operation.operation_uid) == operation
+    assert connector.wait(operation) is operation
+    capture.assert_called_once()

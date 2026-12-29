@@ -4,12 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "binance-connectors"
-version = "0.1.38"
+version = "0.1.39"
 readme = "README.md"
 license = "LicenseRef-PolyForm-Shield-1.0.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.13,<3.14"
 dependencies = [
+    "ms-markets-connectors[fastapi,portfolios]>=0.1.0,<0.2",
+    "mainsequence-command-center[fastapi]>=0.1.0,<0.2",
     "boto3>=1.42.78",
     "fastapi>=0.135.3",
     "mainsequence[mcp]>=9.0.54,<10",
@@ -99,3 +101,7 @@ dev = [
 
 [tool.pytest.ini_options]
 pythonpath = [".", "src"]
+
+# The verified release wheel supplies the same package until PyPI trusted publishing is active.
+[tool.uv.sources]
+ms-markets-connectors = { url = "https://github.com/MainSequence-Markets/ms-markets-connectors/releases/download/v0.1.0/ms_markets_connectors-0.1.0-py3-none-any.whl" }

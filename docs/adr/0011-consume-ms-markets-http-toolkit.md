@@ -1,6 +1,6 @@
 # ADR 0011: Consume The ms-markets HTTP Toolkit
 
-Status: Accepted
+Superseded by [connector ADR 0036](https://github.com/MainSequence-Markets/ms-markets-connectors/blob/main/docs/adrs/0036_ms_markets_connectors.md). Generic types now come from `mainsequence_command_center`. Account sync lives in `ms_markets_connectors.contracts.account_sync`.
 
 Date: 2026-09-09
 

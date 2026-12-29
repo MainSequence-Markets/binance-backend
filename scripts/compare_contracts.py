@@ -108,7 +108,13 @@ def main():
     ]
     if family not in {"spot", "usdm"}:
         raise SystemExit("Unrecognized market family.")
-    expected = operations(venue_adjustments(reference, family))
+    # Providers release independently. Each backend tests its own version against its package.
+    field = "ProjectConfigurationResponse"
+    adjusted = venue_adjustments(reference, family)
+    adjusted["components"]["schemas"][field]["properties"]["api_version"]["default"] = current[
+        "info"
+    ]["version"]
+    expected = operations(adjusted)
     unexpected = []
     print(f"{len(current['paths'])} paths, {len(observed)} operations, {len(actual)} Agent tools")
     for route in sorted(target.keys() | observed.keys()):

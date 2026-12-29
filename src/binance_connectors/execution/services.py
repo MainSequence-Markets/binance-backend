@@ -3,7 +3,7 @@
 Submit, sync and cancel market-order batches on a registered account with that account's stored
 credentials, exactly as the holdings capture does, and keep the ms-markets execution ledger
 (ms-markets ADR 0064): one ``OrderManager`` row per batch, keyed by the caller's ``batch_id``, with
-one Markets ``Order`` row per order, both written by ``OrderManager.create_batch`` in one call; and,
+one Markets ``Order`` row per order, reserved before placement; and,
 in this application's instances, one ``OrdersTS`` state row per order and one ``TradesTS`` row per
 filled order, written by ``write_execution`` in one transaction. No order event is recorded: the
 state row carries the order's status. After fills, a holdings snapshot is published through the
@@ -31,6 +31,15 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import Any, Protocol
+
+from ms_markets_connectors.services.execution import (
+    MarketsOrderReservations,
+    order_identity,
+    reconcile,
+    verify_batch,
+    verify_intent,
+    verify_reservation,
+)
 
 from binance_connectors.execution.orders import (
     SUPPORTED_ORDER_TYPES,
@@ -100,6 +109,12 @@ class ExecutionLedger(Protocol):
 
     def list_batches(self, account_uid: str, *, limit: int = 500) -> list[Any]: ...
 
+    def claim_batch(
+        self, *, batch_id: str, account_uid: str, when: dt.datetime, metadata: dict[str, Any]
+    ) -> Any: ...
+
+    def reserved_orders(self, account_identifier: str, client_ids: list[str]) -> list[Any]: ...
+
     def create_batch(
         self,
         *,
@@ -129,7 +144,7 @@ def _refused(label: str, failed: Sequence[Any]) -> None:
         raise RuntimeError(f"Writing the execution {label} rows failed for {len(failed)} rows.")
 
 
-class MarketsExecutionLedger:
+class MarketsExecutionLedger(MarketsOrderReservations):
     """The real ledger: Markets ``OrderManager`` and ``Order`` rows, and this application's order
     states and trades.
 
@@ -805,6 +820,7 @@ def _place_order(deps: ExecutionDependencies, record: OrderRecord, now: dt.datet
                 deps.client, record.client_order_id, record.venue_symbol or record.symbol
             )
             if existing is not None:
+                verify_intent(record, None, existing)
                 return order_record_from_binance(record, existing)
         if _binance_status_code(exc) >= 500:
             raise
@@ -825,7 +841,7 @@ def _refresh(deps: ExecutionDependencies, records: list[OrderRecord]) -> list[Or
         order = _find_binance_order(
             deps.client, record.client_order_id, record.venue_symbol or record.symbol
         )
-        return order_record_from_binance(record, order) if order is not None else record
+        return reconcile(record, record, order, translate=order_record_from_binance) or record
 
     return each_together(refreshed, records)
 
@@ -949,18 +965,12 @@ def _persist(
     now: dt.datetime,
     warnings: list[str],
     message: str | None = None,
-    create_orders: bool = False,
 ) -> OrderBatchResult:
     """Write the batch, its orders, their states and trades, publish holdings after fills, and
     return the result.
 
-    Two independent pieces run together (issue #46): the ledger, and, after new fills, the
-    holdings snapshot with its allocation. The ledger is two Markets requests (ms-markets ADR
-    0064): ``create_batch`` writes the batch with its ``Order`` rows, on submit (``create_orders``)
-    or for a new batch, alongside the cash asset the fills settle in; then ``write_execution``
-    writes the orders' state rows and fills, which key to those rows, in one transaction. The
-    batch row's final state is written once both pieces have ended. A failure of the capture or
-    of the allocation is a warning on the answer, never an error.
+    Order rows were reserved before placement. Record states and trades alongside
+    post-fill holdings capture, then store the final status and receipt.
     """
     from binance_connectors.markets_api import all_together
 
@@ -976,35 +986,11 @@ def _persist(
         cash_asset_identifier=DEFAULT_CASH_ASSET_IDENTIFIER,
     )
 
-    def create_batch() -> Any:
-        if batch is not None and not create_orders:
-            return batch
-        # A batch sent again keeps its own times and status; its existing orders stay as they are.
-        target_time = getattr(batch, "target_time", None) or now
-        return deps.ledger.create_batch(
-            batch_id=batch_id,
-            account_uid=account_uid,
-            target_time=target_time,
-            received_time=getattr(batch, "order_received_time", None) or target_time,
-            status=getattr(batch, "status", None) or "submitted",
-            metadata=_batch_metadata(
-                registration,
-                records,
-                warnings=warnings,
-                now=now,
-                holdings_set_uid=None,
-                previous=previous_metadata,
-            ),
-            orders=order_rows(records, account_identifier=account_identifier),
-        )
-
     def write_ledger() -> Any:
-        fills = any(entry["trades"] for entry in entries)
-        written, *_ = all_together(
-            create_batch, *([deps.ledger.ensure_cash_asset] if fills else [])
-        )
+        if any(entry["trades"] for entry in entries):
+            deps.ledger.ensure_cash_asset()
         deps.ledger.write_execution(entries)
-        return written
+        return batch
 
     fills = new_fills(previous, records)
     batch, published = all_together(
@@ -1113,9 +1099,15 @@ def submit_order_batch(
     # Each order's Markets uid: the one its batch already holds for it on a retry, else a new one.
     known = {record.client_order_id: record.order_uid for record in previous}
     records = [
-        replace(record, order_uid=known.get(record.client_order_id) or str(uuid.uuid4()))
+        replace(
+            record,
+            order_uid=known.get(record.client_order_id)
+            or order_identity(account_uid, record.client_order_id),
+        )
         for record in records
     ]
+    if batch is not None:
+        verify_batch(previous, records)
     placed: dict[str, OrderRecord] = {}
     pending: list[OrderRecord] = []
     held = each_together(
@@ -1126,54 +1118,38 @@ def submit_order_batch(
     )
     previous_by_id = {item.client_order_id: item for item in previous}
     for record, existing_order in zip(records, held, strict=True):
-        prior = previous_by_id.get(record.client_order_id)
-        if existing_order is not None and (
-            float(existing_order.qty) != float(record.quantity)
-            or (
-                getattr(existing_order, "side", None)
-                and _enum_str(existing_order.side).lower() != record.side
-            )
-            or (
-                getattr(existing_order, "symbol", None)
-                and existing_order.symbol != (record.venue_symbol or record.symbol)
-            )
-            or (
-                prior
-                and prior.broker_order_id
-                and str(existing_order.id) != str(prior.broker_order_id)
-            )
-        ):
-            raise PreTradeCheckError(
-                [
-                    PreTradeCheck(
-                        "client_order_id_in_use",
-                        "The exchange has another order for this client ID.",
-                        record.client_order_id,
-                    )
-                ]
-            )
-        if prior and (prior.symbol, prior.quantity, prior.side) != (
-            record.symbol,
-            record.quantity,
-            record.side,
-        ):
-            raise PreTradeCheckError(
-                [
-                    PreTradeCheck(
-                        "client_order_id_in_use",
-                        "A recorded order has different terms.",
-                        record.client_order_id,
-                    )
-                ]
-            )
-        if existing_order is None and prior and prior.status != "rejected":
-            # Filled client IDs may be reused at the exchange. A missing historical lookup
-            # never authorizes us to place the recorded order again.
-            placed[record.client_order_id] = prior
-        elif existing_order is not None:
-            placed[record.client_order_id] = order_record_from_binance(record, existing_order)
-        else:
+        known_order = reconcile(
+            record,
+            previous_by_id.get(record.client_order_id),
+            existing_order,
+            translate=order_record_from_binance,
+        )
+        if known_order is None:
             pending.append(record)
+        else:
+            placed[record.client_order_id] = known_order
+    # Reserve both a unique batch and immutable account-scoped order rows before placement.
+    # An interrupted submission must be reconciled using these same identifiers.
+    identifier = str(registration["unique_identifier"])
+    if batch is None:
+        metadata = _batch_metadata(
+            registration, records, warnings=warnings, now=now, holdings_set_uid=None, previous=None
+        )
+        batch = deps.ledger.claim_batch(
+            batch_id=submission.batch_id, account_uid=account_uid, when=now, metadata=metadata
+        )
+        batch = deps.ledger.create_batch(
+            batch_id=submission.batch_id,
+            account_uid=account_uid,
+            target_time=now,
+            received_time=now,
+            status="submitting",
+            metadata=metadata,
+            orders=order_rows(records, account_identifier=identifier),
+        )
+    if pending or getattr(batch, "status", None) == "submitting":
+        reserved = deps.ledger.reserved_orders(identifier, [r.client_order_id for r in records])
+        verify_reservation(records, submission.batch_id, reserved)
     sells = [record for record in pending if record.side == "sell"]
     buys = [record for record in pending if record.side == "buy"]
     for record in each_together(lambda record: _place_order(deps, record, now), sells):
@@ -1198,7 +1174,6 @@ def submit_order_batch(
         now=now,
         warnings=warnings,
         message=message,
-        create_orders=True,
     )
 
 

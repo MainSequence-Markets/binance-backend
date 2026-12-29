@@ -16,6 +16,17 @@ outside this reset.
 Read [the implementation decision and differences](docs/adr/0025-binance-connector-backend.md),
 [HTTP guide](docs/api.md) and [operating guide](docs/operations/index.md).
 
+## Shared connector library
+
+This provider uses [ms-markets-connectors](https://github.com/MainSequence-Markets/ms-markets-connectors)
+for the v1 contract, typed client, workflow decisions, bounded Markets access, CLI and Agent
+schema helpers. The provider owns authorization, credentials, venue rules, storage, Jobs, and
+order placement. See the [migration guide](https://github.com/MainSequence-Markets/ms-markets-connectors/blob/main/docs/migration.md).
+
+An order batch reserves its client IDs before placement. Reuse the same batch and terms
+to reconcile an interrupted response. If the broker cannot confirm a pending order,
+investigate that order before taking further action. Never retry under a new ID.
+
 ## Local verification
 
 ```sh

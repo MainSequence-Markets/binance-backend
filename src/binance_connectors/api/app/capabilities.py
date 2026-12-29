@@ -108,7 +108,7 @@ CAPABILITIES: tuple[Capability, ...] = (
         ),
         contents=(
             "order batches keyed by the caller's batch identifier",
-            "market day orders with client order identifiers",
+            "immediate market orders with 1–36 character client IDs and venue quantity filters",
             "pre-trade checks",
             "ms-markets execution ledger (OrderManager, Order, OrdersTS, TradesTS)",
             "holdings snapshot after fills",

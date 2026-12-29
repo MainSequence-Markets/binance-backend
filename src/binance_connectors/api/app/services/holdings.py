@@ -6,14 +6,14 @@ from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Any
 
+from ms_markets_connectors.fastapi.resources import collection_response
+
 from binance_connectors.holdings import (
     capture_binance_account_holdings,
     get_account_holdings_snapshot,
     list_account_holdings,
     plan_binance_account_holdings,
 )
-
-from .common import collection_response
 
 
 def list_holdings(

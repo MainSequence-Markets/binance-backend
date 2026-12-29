@@ -7,17 +7,18 @@ verified. ``CALLER_UID`` is the vouching caller on the allow-list; ``OTHER_CALLE
 
 from __future__ import annotations
 
-import importlib.util
 import json
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 import yaml
 from conftest import CALLER_UID, OTHER_CALLER_UID
 from fastapi.testclient import TestClient
+from ms_markets_connectors.contracts.resources import AccountResponse
+from ms_markets_connectors.fastapi.resources import collection_response
 from test_account_services import (
     MANAGED_INPUT,
     StubTradingClient,
@@ -43,8 +44,6 @@ from binance_connectors.api.app.caller_context import (
 )
 from binance_connectors.api.app.identity import acting_owner
 from binance_connectors.api.app.main import create_app
-from binance_connectors.api.app.schemas import AccountResponse
-from binance_connectors.api.app.services.common import collection_response
 
 ROOT = Path(__file__).resolve().parents[1]
 GATEWAY_UID = "77777777-7777-4777-8777-777777777777"

@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.13.*"
 resolution-markers = [
     "sys_platform == 'win32'",
@@ -62,7 +62,7 @@ wheels = [
 
 [[package]]
 name = "binance-connectors"
-version = "0.1.38"
+version = "0.1.39"
 source = { editable = "." }
 dependencies = [
     { name = "boto3" },
@@ -70,8 +70,10 @@ dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
     { name = "mainsequence", extra = ["mcp"] },
+    { name = "mainsequence-command-center", extra = ["fastapi"] },
     { name = "mainsequence-metatable" },
     { name = "ms-markets", extra = ["portfolios"] },
+    { name = "ms-markets-connectors", extra = ["fastapi", "portfolios"] },
     { name = "ms-tau-sdk" },
     { name = "pip" },
     { name = "requests" },
@@ -93,8 +95,10 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.135.3" },
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "mainsequence", extras = ["mcp"], specifier = ">=9.0.54,<10" },
+    { name = "mainsequence-command-center", extras = ["fastapi"], specifier = ">=0.1.0,<0.2" },
     { name = "mainsequence-metatable", specifier = ">=0.1.96,<0.2" },
     { name = "ms-markets", extras = ["portfolios"], specifier = ">=6.6.3" },
+    { name = "ms-markets-connectors", extras = ["fastapi", "portfolios"], url = "https://github.com/MainSequence-Markets/ms-markets-connectors/releases/download/v0.1.0/ms_markets_connectors-0.1.0-py3-none-any.whl" },
     { name = "ms-tau-sdk", specifier = ">=3.0.8,<4" },
     { name = "pip", specifier = ">=26.2.2" },
     { name = "requests", specifier = ">=2.32" },
@@ -417,8 +421,8 @@ name = "httpcore2"
 version = "2.12.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "h11", marker = "sys_platform != 'emscripten'" },
-    { name = "truststore", marker = "sys_platform != 'emscripten'" },
+    { name = "h11" },
+    { name = "truststore" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/be/ad/f4f0e57345f1870f3e8cb624e058d7eca6e5a27d33bcc3311d9b618734cd/httpcore2-2.12.0.tar.gz", hash = "sha256:9293522bba0aa7c4c8e9e3f040c16575bd8868e155a77fa30c7a9085a5eae648", size = 67548, upload-time = "2026-08-18T13:22:08.211Z" }
 wheels = [
@@ -668,6 +672,23 @@ mcp = [
 ]
 
 [[package]]
+name = "mainsequence-command-center"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pydantic" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/84/9b/e3359d2bfea6238886eabb808744c33521b89f9f48e85ecc90d95643ccad/mainsequence_command_center-0.1.0.tar.gz", hash = "sha256:50487a4add83f498203cf826702b6b163a12fe818dbaa5b175e22468dd017851", size = 25194, upload-time = "2026-12-29T09:24:27.644Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e5/bb/d71e3f3e4216355a1dde6a5fb33a7efe786463d9405420c38f8355ad650e/mainsequence_command_center-0.1.0-py3-none-any.whl", hash = "sha256:677528e707565878db7d0f44a9e055b7eaafdfccfe108e22957b306d1ea35663", size = 35057, upload-time = "2026-12-29T09:24:26.264Z" },
+]
+
+[package.optional-dependencies]
+fastapi = [
+    { name = "fastapi" },
+]
+
+[[package]]
 name = "mainsequence-metatable"
 version = "0.1.96"
 source = { registry = "https://pypi.org/simple" }
@@ -876,6 +897,47 @@ portfolios = [
     { name = "scikit-learn" },
     { name = "tqdm" },
 ]
+
+[[package]]
+name = "ms-markets-connectors"
+version = "0.1.0"
+source = { url = "https://github.com/MainSequence-Markets/ms-markets-connectors/releases/download/v0.1.0/ms_markets_connectors-0.1.0-py3-none-any.whl" }
+dependencies = [
+    { name = "mainsequence-command-center" },
+    { name = "ms-markets" },
+    { name = "pydantic" },
+]
+wheels = [
+    { url = "https://github.com/MainSequence-Markets/ms-markets-connectors/releases/download/v0.1.0/ms_markets_connectors-0.1.0-py3-none-any.whl", hash = "sha256:266873afb5ea970a91489ace481e7d9c9bd67687344936046bc19c74de1bd8bb" },
+]
+
+[package.optional-dependencies]
+fastapi = [
+    { name = "fastapi" },
+    { name = "mainsequence-command-center", extra = ["fastapi"] },
+]
+portfolios = [
+    { name = "empyrical-reloaded" },
+    { name = "ms-markets", extra = ["portfolios"] },
+    { name = "numpy" },
+    { name = "pandas" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "empyrical-reloaded", marker = "extra == 'portfolios'", specifier = ">=0.5.12" },
+    { name = "fastapi", marker = "extra == 'fastapi'", specifier = ">=0.135,<1" },
+    { name = "httpx", marker = "extra == 'testing'", specifier = ">=0.28" },
+    { name = "mainsequence-command-center", specifier = ">=0.1.0,<0.2" },
+    { name = "mainsequence-command-center", extras = ["fastapi"], marker = "extra == 'fastapi'", specifier = ">=0.1.0,<0.2" },
+    { name = "ms-markets", specifier = ">=6.6.0,<7" },
+    { name = "ms-markets", extras = ["portfolios"], marker = "extra == 'portfolios'", specifier = ">=6.6.0,<7" },
+    { name = "numpy", marker = "extra == 'portfolios'", specifier = ">=2" },
+    { name = "pandas", marker = "extra == 'portfolios'", specifier = ">=2" },
+    { name = "pydantic", specifier = ">=2.12.2,<3" },
+    { name = "pytest", marker = "extra == 'testing'", specifier = ">=8" },
+]
+provides-extras = ["fastapi", "portfolios", "testing"]
 
 [[package]]
 name = "ms-tau-sdk"
@@ -1674,8 +1736,8 @@ name = "secretstorage"
 version = "3.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "cryptography", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
-    { name = "jeepney", marker = "sys_platform != 'emscripten' and sys_platform != 'win32'" },
+    { name = "cryptography" },
+    { name = "jeepney" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/1c/03/e834bcd866f2f8a49a85eaff47340affa3bfa391ee9912a952a1faa68c7b/secretstorage-3.5.0.tar.gz", hash = "sha256:f04b8e4689cbce351744d5537bf6b1329c6fc68f91fa666f60a380edddcd11be", size = 19884, upload-time = "2025-11-23T19:02:53.191Z" }
 wheels = [
