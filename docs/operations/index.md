@@ -64,6 +64,15 @@ editor on `binance-connectors` and makes the workload users members. Never grant
 directly to users or run the migration as admin. The API and dispatchers have runner rights
 only for the Jobs they submit. Public prices need no exchange credentials.
 
+## Public daily prices
+
+Both portfolio and bars workers use `BINANCE_UPDATES_SOURCE=vision`. They read monthly
+and daily kline files from [Binance public data](https://github.com/binance/binance-public-data).
+The price workers need no exchange credentials. A final day can become available after
+the scheduled run. Retry the failed update after publication. Missing files must never
+be replaced with synthetic prices. Registration, account sync and order actions still
+require Binance API availability from the application host.
+
 ## Scheduling
 
 The bars dispatcher starts a run for each eligible configuration at 00:00 UTC.

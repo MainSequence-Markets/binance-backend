@@ -199,10 +199,11 @@ def kline_relative_location(
     binance_symbol: str,
     frequency_id: str,
     chunk_date: pd.Timestamp,
+    daily_file: bool = False,
 ) -> BinanceRawLocation:
     symbol = normalize_binance_symbol_input(binance_symbol)
     normalized_frequency = normalize_frequency_id(frequency_id)
-    is_daily = normalized_frequency != "1d"
+    is_daily = daily_file or normalized_frequency != "1d"
     canonical_root = canonical_data_path(source_kind)
     mirror_root = mirror_data_path(source_kind)
     folder = "daily" if is_daily else "monthly"
