@@ -144,6 +144,22 @@ and site integration. Keep application-only actions on the application surface. 
 missing operations, 33 changed contracts, 45 operations to retire and 18 other shared operations
 requiring behavioral tests.
 
+## Binance Demo Trading
+
+The `paper` environment uses [Spot Demo](https://developers.binance.com/en/docs/products/spot/demo-mode/general-info)
+at `demo-api.binance.com` and [USD-M Demo](https://developers.binance.com/en/docs/products/derivatives-trading-usds-futures/general-info)
+at `demo-fapi.binance.com`. This applies to account reads, order operations and the trading
+client’s public quotes and filters. Historical price Jobs continue to use public market
+data without account keys.
+
+A Spot snapshot must confirm a positive Binance UID. For USD-M, the same key must read
+Futures account configuration, positions and balances and verify the paired Spot UID.
+An alias alone cannot establish identity. Failure stops registration without retrying
+on a live host. Existing one-way, single-collateral and quote restrictions apply.
+Demo account numbers include the product and `demo` before the UID. Never open former
+Spot Testnet keys for Demo Trading. Register fresh Demo credentials. Live identifiers
+and routing stay unchanged.
+
 ## Implemented differences from Alpaca
 
 The packaged FastAPI apps expose the same 63 paths and 80 method/path pairs. The
@@ -153,7 +169,7 @@ schema difference. An identical route does not establish identical runtime behav
 | Area | Behavior seen by clients and operators |
 | --- | --- |
 | Credentials | The three account write and preflight requests accept `credentials.source=managed`, `api_key` and `secret_key`. The last field maps to encrypted `api_secret`. [ADR 0021](0021-application-encrypted-account-credentials.md) excludes external Secret-name imports. Agent registration and rotation use site key requests. Only the API workload needs the encryption keyring. |
-| Account | Select one family and one quote per installation. The workflow explicitly chooses `spot` and `USDT`. Change both settings consistently across resources before initialization. Both tables exist. A key change must reproduce the same environment, family and verified account. Spot paper uses Testnet. USD-M demo is refused. Live USD-M requires scope to verify the paired spot UID. |
+| Account | Select one family and one quote per installation. Each API and its workers use a fixed family (`spot` or `usdm`) and `USDT`. Both tables exist. A key change must reproduce the same environment, family and verified account. Paper means Binance Demo Trading. Both live and demo USD-M require permission to read the paired Spot UID in the same environment. |
 | Instruments | Use complete pair symbols. Connector UUIDs derive from product and symbol. The quote currency values at one. Spot values free plus locked balances using direct pairs. Available quote is buying power. USD-M separates wallet, equity, available collateral and signed one-way positions. Multi-collateral balances, hedged positions and indirect quotes are unsupported. |
 | Reference data | `COINM:`, `USDM_DELIVERY:`, `OPTION:`, `INDEX:` and `SPOT_PAIR:` select public catalog records unambiguously. They store metadata as reference assets only. They are excluded from pricing and execution. This does not populate every legacy Markets instrument extension. Unqualified pairs identify active instruments for the installation. |
 | Prices | Public final daily klines, `1d/spot/raw` or `1d/usdm/raw`, UTC midnight, `CRYPTO_24_7` and 365 daily periods. The simulated ledger opens at 1,000,000 quote units. Optional monthly archive reads fall back to REST for missing or incomplete months. Daily portfolio and bars Jobs do not receive account keys. |

@@ -14,7 +14,7 @@ resources, exchange balances, credentials and outstanding exchange orders untouc
    between installations.
 2. A person creates the keyring with `metatables encryption new-keyring` and supplies it as
    `BINANCE_CONNECTORS_DATA_KEY`. Only the API workload gets Secret read access. Enter
-   exchange keys through the managed account form. Use paper Spot Testnet for testing.
+   exchange keys through the managed account form. Use Binance Demo Trading keys with the paper environment. Spot Testnet keys are incompatible.
 3. Run `binance-connectors-migrate` as its workload user against new storage. Revision
    `0001` is the only initial revision. Check the owning Team grants and run again to verify
    the current revision. Other Jobs exit successfully without doing work during schema lag.

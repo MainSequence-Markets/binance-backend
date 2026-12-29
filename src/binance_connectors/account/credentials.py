@@ -243,6 +243,13 @@ def resolve_registered_binance_credentials(
     registration: Mapping[str, Any],
 ) -> ResolvedBinanceCredentials:
     """Open the stored keys of one account registration immediately before building a client."""
+    provider_id = str(registration.get("binance_account_id", ""))
+    if (
+        registration.get("is_paper")
+        and provider_id.startswith("spot-")
+        and not provider_id.startswith("spot-demo-")
+    ):
+        raise StoredCredentialError("Register a new Binance Demo account to replace Spot Testnet.")
     return load_account_credentials(str(registration["account_uid"]))
 
 

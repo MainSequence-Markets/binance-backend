@@ -23,7 +23,7 @@ def get_project_configuration(
     context = get_code_repository_context()
     branch = context.code_repository_branch
     # The site opens its conversation with this pair, so both come from the one Agent lookup.
-    agent = resolve_site_agent()
+    agent = resolve_site_agent() if FAMILY == "spot" else None
     return ProjectConfigurationResponse(
         migrated_market_data_profiles=[
             "/".join(triple)

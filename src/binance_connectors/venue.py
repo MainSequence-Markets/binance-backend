@@ -65,7 +65,7 @@ class MarketDataClient:
         self.timeout = timeout
         self.base = {
             ("spot", False): "https://api.binance.com/api/v3",
-            ("spot", True): "https://testnet.binance.vision/api/v3",
+            ("spot", True): "https://demo-api.binance.com/api/v3",
             ("usdm", False): "https://fapi.binance.com/fapi/v1",
             ("usdm", True): "https://demo-fapi.binance.com/fapi/v1",
         }[family, paper]
@@ -166,11 +166,18 @@ def _order(row):
     )
 
 
+def _verified_spot_uid(payload):
+    uid = payload.get("uid") if isinstance(payload, dict) else None
+    if type(uid) not in (int, str) or not re.fullmatch(r"[1-9][0-9]*", str(uid)):
+        raise ValueError("Binance did not confirm an account UID.")
+    return str(uid)
+
+
 class TradingClient(MarketDataClient):
     """One client per operation. All authenticated snapshots use the chosen environment."""
 
-    def __init__(self, *, api_key, secret_key, paper):
-        super().__init__(paper=paper)
+    def __init__(self, *, api_key, secret_key, paper, family=FAMILY):
+        super().__init__(family=family, paper=paper)
         self._key = api_key
         self._secret = secret_key
         self._catalog = None
@@ -198,12 +205,9 @@ class TradingClient(MarketDataClient):
 
     def snapshot(self):
         if self.family == "usdm":
-            if self.paper:
-                raise ValueError("USD-M demo account identity is not supported.")
             return self._futures_snapshot()
         payload = self._signed("GET", "/account")
-        if not payload.get("uid"):
-            raise ValueError("Binance did not confirm an account UID.")
+        uid = _verified_spot_uid(payload)
         amounts = {
             b["asset"]: (_decimal(b["free"]), _decimal(b["locked"])) for b in payload["balances"]
         }
@@ -234,11 +238,12 @@ class TradingClient(MarketDataClient):
             position.current_price = price
             equity += position.qty * _decimal(price)
         return self._account(
-            payload["uid"], free + locked, free, equity, payload["canTrade"]
+            uid, free + locked, free, equity, payload["canTrade"] is True
         ), positions
 
     def _account(self, uid, cash, buying_power, equity, can_trade):
-        number = f"{self.family}-{uid}"
+        # Keep former Spot Testnet registrations distinct even if a numeric UID recurs.
+        number = f"{self.family}-demo-{uid}" if self.paper else f"{self.family}-{uid}"
         return SimpleNamespace(
             id=f"{number}-{'paper' if self.paper else 'live'}",
             account_number=number,
@@ -264,12 +269,12 @@ class TradingClient(MarketDataClient):
         if len(aliases) != 1:
             raise ValueError("Cannot verify USD-M account identity.")
         # An alias alone is too short to identify a customer across registrations.
-        # Verify the same key on the paired spot account before claiming a live identity.
-        spot = TradingClient(api_key=self._key, secret_key=self._secret, paper=False)
-        spot.base = MarketDataClient(family="spot").base
-        uid = spot._signed("GET", "/account").get("uid")
-        if not uid:
-            raise ValueError("Cannot verify USD-M account identity.")
+        # Verify ownership with the same key on the paired Spot endpoint. Never
+        # probe another environment if the key lacks permission or the UID is absent.
+        spot = TradingClient(
+            api_key=self._key, secret_key=self._secret, paper=self.paper, family="spot"
+        )
+        uid = _verified_spot_uid(spot._signed("GET", "/account"))
         assets = {a["asset"]: a for a in payload["assets"]}
         if any(_decimal(a["walletBalance"]) for c, a in assets.items() if c != QUOTE):
             raise ValueError("Multi-collateral USD-M accounts are unsupported.")
@@ -317,7 +322,7 @@ class TradingClient(MarketDataClient):
             (
                 v
                 for sym, v in self.catalog().items()
-                if str(instrument_id(sym)) == key or sym == key
+                if str(instrument_id(sym, self.family)) == key or sym == key
             ),
             None,
         )

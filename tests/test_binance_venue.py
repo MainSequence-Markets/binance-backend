@@ -30,7 +30,7 @@ def client(paper=True):
     return venue.TradingClient(api_key="mock-key", secret_key="mock-secret", paper=paper)
 
 
-def test_signed_paper_request_uses_testnet_and_redacts_provider_errors(monkeypatch):
+def test_signed_paper_request_uses_demo_and_redacts_provider_errors(monkeypatch):
     attempted = Mock(
         return_value=Mock(status_code=400, json=lambda: dict(code=-2015, msg="mock-secret"))
     )
@@ -38,7 +38,7 @@ def test_signed_paper_request_uses_testnet_and_redacts_provider_errors(monkeypat
     with pytest.raises(venue.APIError) as exc:
         client().get_account()
     assert exc.value.status_code == 401 and "mock" not in repr(exc.value)
-    assert attempted.call_args.args == ("GET", "https://testnet.binance.vision/api/v3/account")
+    assert attempted.call_args.args == ("GET", "https://demo-api.binance.com/api/v3/account")
     assert "signature=" in attempted.call_args.kwargs["params"]
     assert not attempted.call_args.kwargs["allow_redirects"]
     attempted.side_effect = requests.Timeout("mock-secret")
@@ -62,7 +62,7 @@ def test_spot_uses_stable_uid_locked_assets_and_free_buying_power():
     api.prices = Mock(return_value={"BTCUSDT": 100})
     account, positions = api.snapshot()
     assert (account.cash, account.equity, account.buying_power) == (13, 19, 11)
-    assert account.id == "spot-234-paper" and len(positions) == 1
+    assert account.id == "spot-demo-234-paper" and len(positions) == 1
     assert positions[0].qty == Decimal(".06")
     assert (
         positions[0].asset_id
@@ -75,14 +75,9 @@ def test_spot_uses_stable_uid_locked_assets_and_free_buying_power():
 
 
 def test_usdm_verifies_paired_uid_and_captures_open_short(monkeypatch):
-    demo = client()
-    demo.family = "usdm"
-    demo._signed = Mock()
-    with pytest.raises(ValueError, match="demo"):
-        demo.snapshot()
-    demo._signed.assert_not_called()
-    api = client(False)
-    api.family = "usdm"
+    api = venue.TradingClient(
+        api_key="mock-key", secret_key="mock-secret", paper=False, family="usdm"
+    )
     api._catalog = {"BTCUSDT": PAIR}
     balance = dict(asset="USDT", walletBalance="25", marginBalance="24", availableBalance="10")
     position = dict(symbol="BTCUSDT", positionSide="BOTH", positionAmt="-0.1")
@@ -316,3 +311,84 @@ def test_asset_registration_runs_the_service_and_emits_the_reference_fields(monk
     )
     response = assets.execute_asset_registration(request)
     assert response.registered_assets[0].symbol == "BTCUSDT"
+
+
+@pytest.mark.parametrize("paper", [True, False])
+def test_futures_requests_stay_in_the_chosen_environment(monkeypatch, paper):
+    api = venue.TradingClient(
+        api_key="mock-key", secret_key="mock-secret", family="usdm", paper=paper
+    )
+    host = "https://demo-fapi.binance.com" if paper else "https://fapi.binance.com"
+    spot = "https://demo-api.binance.com" if paper else "https://api.binance.com"
+    paths = []
+
+    def request(method, url, **kwargs):
+        assert not kwargs["allow_redirects"]
+        assert kwargs["headers"]["X-MBX-APIKEY"] == "mock-key"
+        assert "signature=" in kwargs["params"]
+        paths.append((method, url))
+        data = {
+            host + "/fapi/v1/accountConfig": dict(
+                dualSidePosition=False, multiAssetsMargin=False, canTrade=True
+            ),
+            host + "/fapi/v3/account": dict(
+                assets=[
+                    dict(
+                        asset="USDT", walletBalance="25", marginBalance="24", availableBalance="10"
+                    )
+                ],
+                positions=[],
+            ),
+            host + "/fapi/v3/balance": [dict(accountAlias="sample")],
+            spot + "/api/v3/account": dict(uid=234),
+            host + "/fapi/v1/order": {},
+        }[url]
+        return Mock(status_code=200, json=lambda: data)
+
+    monkeypatch.setattr(requests, "request", request)
+    account, positions = api.snapshot()
+    assert account.id == ("usdm-demo-234-paper" if paper else "usdm-234-live")
+    assert not positions and not account.trading_blocked
+    api.cancel_order_by_id("42", symbol="BTCUSDT")
+    assert paths == [
+        ("GET", host + "/fapi/v1/accountConfig"),
+        ("GET", host + "/fapi/v3/account"),
+        ("GET", host + "/fapi/v3/balance"),
+        ("GET", spot + "/api/v3/account"),
+        ("DELETE", host + "/fapi/v1/order"),
+    ]
+
+
+@pytest.mark.parametrize("uid", [None, "", 0, "0", -1, True, "unknown"])
+def test_demo_futures_never_falls_back_to_an_alias_or_live_uid(monkeypatch, uid):
+    calls = []
+
+    def signed(self, method, path):
+        calls.append(self.base)
+        return {
+            "/fapi/v1/accountConfig": dict(dualSidePosition=False, multiAssetsMargin=False),
+            "/fapi/v3/account": {},
+            "/fapi/v3/balance": [dict(accountAlias="alias")],
+            "/account": {"uid": uid},
+        }[path]
+
+    monkeypatch.setattr(venue.TradingClient, "_signed", signed)
+    with pytest.raises(ValueError, match="UID"):
+        venue.TradingClient(
+            api_key="mock-key", secret_key="mock-secret", family="usdm", paper=True
+        ).snapshot()
+    assert calls == ["https://demo-fapi.binance.com/fapi/v1"] * 3 + [
+        "https://demo-api.binance.com/api/v3"
+    ]
+
+
+def test_testnet_registration_never_opens_old_keys(monkeypatch):
+    from binance_connectors.account import credentials
+
+    read = Mock()
+    monkeypatch.setattr(credentials, "load_account_credentials", read)
+    with pytest.raises(credentials.StoredCredentialError, match="Testnet"):
+        credentials.resolve_registered_binance_credentials(
+            {"binance_account_id": "spot-234-paper", "is_paper": True}
+        )
+    read.assert_not_called()

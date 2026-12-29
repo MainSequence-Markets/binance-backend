@@ -523,12 +523,12 @@ def test_spot_snapshot_registers_the_actual_currency_pair_and_quote(
     api._catalog = {
         "BTCUSDT": dict(symbol="BTCUSDT", quoteAsset="USDT", baseAsset="BTC", status="TRADING")
     }
-    _register(api, account_name="Testnet")
+    _register(api, account_name="Demo")
     [request] = markets.requests
     [asset] = request.assets
     assert asset.snapshot.ticker == "BTCUSDT"
     assert asset.asset_type.asset_type == "currency"
-    assert request.account.unique_identifier == "spot-431__BINANCE_PAPER"
+    assert request.account.unique_identifier == "spot-demo-431__BINANCE_PAPER"
     positions = {p.asset_identifier: p.quantity for p in request.positions}
     assert positions == {
         "BINANCE::" + str(instrument_id("BTCUSDT")): Decimal("0.6"),

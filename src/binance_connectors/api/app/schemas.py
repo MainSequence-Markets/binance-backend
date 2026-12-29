@@ -39,6 +39,8 @@ def _normalize_symbol_list(values: list[str] | None) -> list[str] | None:
 
 class ProjectConfigurationResponse(BaseModel):
     api_version: str = API_VERSION
+    account_family: Literal["spot", "usdm"] = FAMILY
+    paper_environment: Literal["binance_demo"] = "binance_demo"
     migrated_market_data_profiles: list[str]
     organization_environment_uid: str | None = None
     organization_environment_name: str | None = None
