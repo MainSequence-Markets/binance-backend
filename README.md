@@ -41,6 +41,12 @@ paper for registration. Account key entry uses the managed credential form. Neve
 exchange keys through environment variables, CLI arguments or chat. The local suite uses
 test doubles. Release verification against isolated platform services remains separate.
 
+Keep tests here when they exercise Binance behavior or its integration with the shared
+library. For example, verify that Binance selects 365 days for annualization and that the
+running API, CLI and Agent expose the Binance contract in `tests/test_connector_contract.py`.
+Test the annualization calculation, paging and other provider-independent behavior once
+in `ms-markets-connectors` using provider-neutral fixtures.
+
 To check a trusted Alpaca checkout with its own installed environment, run
 `uv run python scripts/compare_contracts.py /path/to/alpaca`. The comparison checks the
 HTTP contracts, CLI commands and flags, and Agent tool names against the explicit exceptions in ADR 0025.
