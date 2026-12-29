@@ -74,7 +74,13 @@ class Lifecycle:
         return uid
 
     def execute(self):
-        check(FAMILY == "spot", "This check requires a Spot installation")
+        profile = self.request("GET", "project-state/configuration")
+        check(
+            profile.get("account_family") == FAMILY
+            and profile.get("paper_environment") == "binance_demo"
+            and f"1d/{FAMILY}/raw" in profile.get("migrated_market_data_profiles", []),
+            "Expected the selected Binance Demo market and daily bars profile",
+        )
         account_path = f"accounts/{self.account}"
         account = self.request("GET", account_path)
         check(
@@ -95,7 +101,7 @@ class Lifecycle:
         identifiers = {row["symbol"]: row["unique_identifier"] for row in records}
         check(
             set(identifiers) == set(symbols) and len(set(identifiers.values())) == 2,
-            "Expected both spot pairs",
+            "Expected both instruments",
         )
         self.stage = "definition"
         definition = self.request(
@@ -132,7 +138,7 @@ class Lifecycle:
                     "signal_definition_uid": definition["uid"],
                     "rebalance_configuration_uid": rule_uid,
                     "scheduled": False,
-                    "bars": {"scheduled": False},
+                    "bars": {"feed": FAMILY, "scheduled": False},
                 },
                 status=201,
             )

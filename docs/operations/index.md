@@ -79,15 +79,16 @@ dependencies. Inspect the JobRun and each configuration result.
 
 ## Check an isolated release
 
-Use an isolated Spot installation, a dedicated active paper registration, and a signed-in
+Use a dedicated active Demo registration in either market and a signed-in
 Main Sequence caller who owns it. Match the local family and quote to the deployed settings.
 The check writes to the selected release and its Markets environment.
 
 ```sh
-uv run python scripts/lifecycle_check.py --release-uid RELEASE_UUID --account-uid PAPER_ACCOUNT_UUID
+BINANCE_CONNECTORS_ACCOUNT_FAMILY=spot uv run python scripts/lifecycle_check.py --release-uid SPOT_RELEASE_UUID --account-uid SPOT_DEMO_ACCOUNT_UUID
+BINANCE_CONNECTORS_ACCOUNT_FAMILY=usdm uv run python scripts/lifecycle_check.py --release-uid USDM_RELEASE_UUID --account-uid USDM_DEMO_ACCOUNT_UUID
 ```
 
-The driver resolves the release through the SDK. It rejects live accounts before writes,
+The driver resolves the release through the SDK. It checks the family, Demo mode and bars feed, rejects live accounts before writes,
 syncs the paper account, plans and registers BTC and ETH against the configured quote,
 publishes two dated observations, then creates two unscheduled portfolios with one signal
 and separate bars. It polls both JobRuns, checks recorded weights and published values,

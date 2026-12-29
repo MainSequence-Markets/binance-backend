@@ -11,8 +11,19 @@ from binance_connectors.api.app import schemas
 from binance_connectors.operations import lifecycle_check as check
 
 
-def test_release_driver_uses_existing_registration_and_retires_only_its_own_rows(monkeypatch):
-    monkeypatch.setattr(check, "FAMILY", "spot")
+def profile(family):
+    return {
+        "account_family": family,
+        "paper_environment": "binance_demo",
+        "migrated_market_data_profiles": [f"1d/{family}/raw"],
+    }
+
+
+@pytest.mark.parametrize("family", ["spot", "usdm"])
+def test_release_driver_uses_existing_registration_and_retires_only_its_own_rows(
+    monkeypatch, family
+):
+    monkeypatch.setattr(check, "FAMILY", family)
     monkeypatch.setattr(check.time, "sleep", lambda delay: None)
     account, definition, rule = [str(uuid4()) for _ in range(3)]
     created = []
@@ -28,6 +39,8 @@ def test_release_driver_uses_existing_registration_and_retires_only_its_own_rows
         def ok(data, status=200):
             return httpx.Response(status, json=data)
 
+        if key == ("GET", "project-state/configuration"):
+            return ok(profile(family))
         if key == ("GET", f"accounts/{account}"):
             return ok(
                 dict(
@@ -64,6 +77,7 @@ def test_release_driver_uses_existing_registration_and_retires_only_its_own_rows
             config = schemas.PortfolioCreateRequest.model_validate(payload)
             assert config.signal_definition_uid == definition
             assert not config.scheduled and not config.bars.scheduled
+            assert config.bars.feed == family
             created.append(str(uuid4()))
             return ok(
                 {"configuration": {"uid": created[-1]}, "bars_configuration_uid": str(uuid4())}, 201
@@ -119,6 +133,8 @@ def test_release_driver_rejects_live_registration_before_writing(monkeypatch):
 
     def respond(request):
         assert request.method == "GET"
+        if request.url.path.endswith("/project-state/configuration"):
+            return httpx.Response(200, json=profile("spot"))
         return httpx.Response(200, json=dict(account_uid=uid, is_paper=False))
 
     with httpx.Client(
@@ -126,3 +142,25 @@ def test_release_driver_rejects_live_registration_before_writing(monkeypatch):
     ) as client:
         with pytest.raises(check.CheckFailed, match="paper"):
             check.Lifecycle(client, uid).execute()
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"account_family": "spot"},
+        {"paper_environment": "testnet"},
+        {"migrated_market_data_profiles": ["1d/spot/raw"]},
+    ],
+)
+def test_driver_stops_before_touching_an_unconfirmed_account(monkeypatch, override):
+    monkeypatch.setattr(check, "FAMILY", "usdm")
+
+    def respond(request):
+        assert request.method == "GET" and request.url.path == "/v1/project-state/configuration"
+        return httpx.Response(200, json={**profile("usdm"), **override})
+
+    with httpx.Client(
+        base_url="https://check.invalid", transport=httpx.MockTransport(respond)
+    ) as client:
+        with pytest.raises(check.CheckFailed, match="Demo market"):
+            check.Lifecycle(client, uuid4()).execute()
