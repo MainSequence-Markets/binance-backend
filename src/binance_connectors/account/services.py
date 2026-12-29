@@ -221,11 +221,13 @@ def read_binance_account(
     refresh use: a holdings capture needs the account and its positions alone.
     """
     from binance_connectors.markets_api import all_together
-    from binance_connectors.venue import TradingClient
 
-    if isinstance(client, TradingClient):
+    # The shared sync service wraps the venue client to time each call. The wrapper
+    # forwards snapshot(), which returns the account and its positions in one read.
+    snapshot = getattr(client, "snapshot", None)
+    if callable(snapshot):
         try:
-            account, positions = client.snapshot()
+            account, positions = snapshot()
         except Exception as exc:
             if getattr(exc, "status_code", 0) in (401, 403):
                 from binance_connectors.account.credentials import BinanceCredentialsRejectedError

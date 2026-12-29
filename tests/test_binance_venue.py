@@ -419,3 +419,18 @@ def test_upstream_diagnostics_omit_signed_data(monkeypatch, caplog, error, expec
     assert expected in caplog.text
     assert "private-" not in caplog.text
     assert "signature" not in caplog.text
+
+
+@pytest.mark.parametrize("family", ["spot", "usdm"])
+def test_account_sync_uses_one_snapshot_through_the_timed_client(family):
+    from binance_connectors.account.services import read_binance_account
+    from ms_markets_connectors.services.sync import TimedClient, VenueTime
+
+    api = venue.TradingClient(
+        api_key="mock-key", secret_key="mock-secret", paper=True, family=family
+    )
+    account, positions = object(), [object()]
+    api.snapshot = Mock(return_value=(account, positions))
+    result = read_binance_account(TimedClient(api, VenueTime()), include_details=False)
+    assert result.account is account and result.positions == positions
+    api.snapshot.assert_called_once_with()
