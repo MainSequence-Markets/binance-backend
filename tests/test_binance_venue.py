@@ -392,3 +392,30 @@ def test_testnet_registration_never_opens_old_keys(monkeypatch):
             {"binance_account_id": "spot-234-paper", "is_paper": True}
         )
     read.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "error,expected",
+    [
+        (
+            Mock(status_code=451, json=lambda: dict(msg="private-body", code=-1000)),
+            "status=451 provider_code=-1000",
+        ),
+        (Mock(status_code=502, json=Mock(side_effect=ValueError("private-body"))), "status=502"),
+        (requests.Timeout("private-body"), "kind=Timeout"),
+    ],
+)
+def test_upstream_diagnostics_omit_signed_data(monkeypatch, caplog, error, expected):
+    monkeypatch.setattr(requests, "request", Mock(side_effect=[error]))
+    with pytest.raises(venue.APIError):
+        venue._get(
+            "GET",
+            "https://demo-api.binance.com/api/v3/account?signature=private-url",
+            "signature=private-param",
+            {"X-MBX-APIKEY": "private-header"},
+            10,
+        )
+    assert "host=demo-api.binance.com" in caplog.text
+    assert expected in caplog.text
+    assert "private-" not in caplog.text
+    assert "signature" not in caplog.text

@@ -5,17 +5,20 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import hmac
+import logging
 import re
 import time
 import uuid
 from dataclasses import dataclass
 from decimal import Decimal
 from types import SimpleNamespace
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import requests
 
 from binance_connectors.settings import FAMILY, QUOTE
+
+logger = logging.getLogger(__name__)
 
 
 class APIError(RuntimeError):
@@ -44,15 +47,34 @@ def _get(method, url, params, headers, timeout):
         response = requests.request(
             method, url, params=params, headers=headers, timeout=timeout, allow_redirects=False
         )
+    except requests.RequestException as exc:
+        # Never log a request, a response body or exception text. Signed URLs contain credentials.
+        logger.warning(
+            "Binance transport failure host=%s kind=%s", urlsplit(url).hostname, type(exc).__name__
+        )
+        raise APIError(503) from None
+    try:
         data = response.json()
-    except (requests.RequestException, ValueError):
+    except ValueError:
+        logger.warning(
+            "Binance non-JSON response host=%s status=%d",
+            urlsplit(url).hostname,
+            response.status_code,
+        )
         raise APIError(503) from None
     if not 200 <= response.status_code < 300:
         code = data.get("code") if isinstance(data, dict) else None
+        code = code if type(code) is int else None
+        logger.warning(
+            "Binance upstream refusal host=%s status=%d provider_code=%s",
+            urlsplit(url).hostname,
+            response.status_code,
+            code,
+        )
         status = {-2013: 404, -2015: 401, -2014: 401, -1022: 401, -1002: 403}.get(
             code, response.status_code
         )
-        raise APIError(status, code if isinstance(code, int) else None)
+        raise APIError(status, code)
     return data
 
 
