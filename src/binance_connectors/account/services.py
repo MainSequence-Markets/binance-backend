@@ -2,8 +2,8 @@
 
 Managed credentials are sealed in this project's account tables (ADR 0021).
 Account registration always
-resolves held assets and creates the initial holdings snapshot, in one Markets ``registerAccount``
-call (ms-markets ADR 0051); later holdings captures remain an independent lifecycle operation.
+resolves held assets and creates the initial holdings snapshot. Nonempty reports use
+``registerAccount`` (ms-markets ADR 0051). Flat accounts get a verified empty holdings set.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ from ms_markets_connectors.services.accounts import (
     _listing_values,
     _registration_row,  # noqa: F401
 )
+from ms_markets_connectors.services.holdings import publish_flat
 
 from binance_connectors.account import (
     api_key_fingerprint,
@@ -257,7 +258,7 @@ def read_binance_account(
 
     reads = [
         lambda: read_binance_account_or_reject(client),
-        (lambda: list(client.get_all_positions())) if include_positions else (lambda: []),
+        client.get_all_positions if include_positions else (lambda: []),
     ]
     if include_details:
         reads += [configuration_or_none, lambda: _safe_raw_get(client, "/account")]
@@ -462,6 +463,7 @@ def register_binance_account(
         cash_asset_identifier=cash_asset_identifier,
         ports=_shared_accounts.RegisterAccountPorts(
             save_details=save_details,
+            publish_flat=publish_flat,
             register_account_holdings=register_account_holdings,
             resolve_account_registration_holdings=resolve_account_registration_holdings,
             AccountInUseError=AccountInUseError,

@@ -29,6 +29,10 @@ differs. It is idempotent on the account's `unique_identifier` and `holdings_dat
 
 ## Decision
 
+**Amendment for `ms-markets-connectors` 0.1.3.** Steps 5–8 describe the current capture
+contract. The original dependency versions and single registration call below describe
+the nonempty path when this decision was adopted.
+
 1. **Pin ms-markets 3.4.0.** `pyproject.toml` requires exactly the release the Environment's Markets
    deployment runs, and `mainsequence-metatable` 0.1.61 or later, as ms-markets 3.4.0 does.
 2. **Registration is one Markets call plus the detail row.** `register_binance_account` reads
@@ -48,21 +52,21 @@ differs. It is idempotent on the account's `unique_identifier` and `holdings_dat
    `currency` type and its snapshot values (name, ticker, exchange code, ticker group). Markets
    creates the missing ones and writes a snapshot only when it is new or changed. No asset type is
    upserted and no snapshot is published by the connector on a registration or a sync.
-5. **No cash currency.** A Binance account's balances are all currency assets, sent in `assets`;
-   there is no separate cash balance, so the request sends no `cash_currency`.
-6. **Holdings overwrite as before.** The request sends `overwrite: true`, as the holdings publish
-   always did, so holdings already recorded at the same second are replaced. Markets' remaining 409,
-   an existing asset of another type, becomes `AccountRegistrationConflictError`, answered as
-   `409 account_registration_conflict` with a fixed message that never carries Markets' text.
-7. **Repeats succeed.** The Markets call is idempotent on the account and the holdings date; the
-   detail write is an upsert on registration and an update of the changed columns on a sync, so a
-   repeated or concurrent sync of the same account succeeds and converges.
-8. **An account without balances.** `registerAccount` needs at least one position. A sync of such an
-   account records an empty holdings set (`AccountHoldingsSet.upsert`, one Markets call); its
-   registration upserts the `Account` first.
+5. **Quote cash.** A nonzero quote balance uses `cash_currency`. Spot cash includes locked
+   amounts and USD-M uses the wallet balance. Other positions use the venue instrument identity.
+6. **Preserve observations.** Since `ms-markets-connectors` 0.1.3 the provider passes
+   `overwrite=false`. A conflicting publication at the same observation time fails.
+7. **Repeats.** Registration upserts account details. Repeating an identical observation
+   can reuse its existing holdings set.
+8. **An account without balances.** `registerAccount` needs at least one position.
+   For a complete report with no cash or positions, registration first upserts the account.
+   Registration and sync both use the shared publisher to create a dated `AccountHoldingsSet`
+   if absent and verify the exact set and empty rows before returning its UID.
 9. **New accounts carry no metadata.** The registration request has no `metadata_json`, so an
    account it creates has none. `is_binance_account_row` and `account_family_from_row` already fall
    back to the identifier's `__BINANCE` / `__BINANCE_FUTURES` suffix; existing accounts keep theirs.
+
+The call counts below apply to nonempty observations.
 
 | Operation | Before | After |
 | --- | --- | --- |
@@ -72,7 +76,7 @@ differs. It is idempotent on the account's `unique_identifier` and `holdings_dat
 
 ## Consequences
 
-- A sync of a known account costs one Markets call. A USDⓈ-M futures account's detail row usually
+- A nonempty sync of a known account uses one Markets registration call. A USDⓈ-M futures account's detail row usually
   changes on every sync, since Binance's account payload carries its wallet and margin totals, so
   its sync usually adds the detail update; a spot account's rarely does.
 - The schema gate stops the Jobs until the Environment's Markets API reports 3.4.0, but not the API:

@@ -1,1 +1,1 @@
-API_VERSION = "0.1.41"
+API_VERSION = "0.1.42"

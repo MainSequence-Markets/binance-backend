@@ -47,6 +47,19 @@ def test_signed_paper_request_uses_demo_and_redacts_provider_errors(monkeypatch)
     assert exc.value.status_code == 503 and "mock" not in repr(exc.value)
 
 
+def test_zero_spot_balance_is_distinct_from_an_invalid_report():
+    api = client()
+    balance = dict(asset="USDT", free="0", locked="0")
+    payload = dict(uid=234, canTrade=True, balances=[balance])
+    api._signed = Mock(return_value=payload)
+    account, positions = api.snapshot()
+    assert account.cash == 0 and positions == []
+    for malformed in ({}, None, [balance, balance]):
+        payload["balances"] = malformed
+        with pytest.raises(ValueError, match="balance"):
+            api.snapshot()
+
+
 def test_spot_uses_stable_uid_locked_assets_and_free_buying_power():
     api = client()
     api._signed = Mock(
@@ -106,6 +119,13 @@ def test_usdm_verifies_paired_uid_and_captures_open_short(monkeypatch):
     position["positionSide"] = "SHORT"
     with pytest.raises(ValueError, match="one-way"):
         api.snapshot()
+    balance.update(walletBalance="0", marginBalance="0", availableBalance="0")
+    payload["positions"] = {}
+    with pytest.raises(ValueError, match="Incomplete"):
+        api.snapshot()
+    payload["positions"] = []
+    account, positions = api.snapshot()
+    assert account.cash == 0 and positions == []
     payload["assets"].append(dict(asset="USDC", walletBalance="1"))
     with pytest.raises(ValueError, match="Multi-collateral"):
         api.snapshot()

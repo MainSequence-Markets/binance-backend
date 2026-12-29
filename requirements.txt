@@ -194,7 +194,7 @@ ms-markets==6.6.3
     # via
     #   binance-connectors
     #   ms-markets-connectors
-ms-markets-connectors==0.1.2
+ms-markets-connectors==0.1.3
     # via binance-connectors
 ms-tau-sdk==3.0.11
     # via binance-connectors

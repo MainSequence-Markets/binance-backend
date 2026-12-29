@@ -195,6 +195,19 @@ def _verified_spot_uid(payload):
     return str(uid)
 
 
+def _balance_rows(rows):
+    """Check completeness before folding Spot balances or futures collateral by asset."""
+    if not isinstance(rows, list):
+        raise ValueError("Missing Binance balance list.")
+    assets = {}
+    for row in rows:
+        asset = row.get("asset") if isinstance(row, dict) else None
+        if not isinstance(asset, str) or not asset.strip() or asset in assets:
+            raise ValueError("Invalid or duplicate Binance balance asset.")
+        assets[asset] = row
+    return assets
+
+
 class TradingClient(MarketDataClient):
     """One client per operation. All authenticated snapshots use the chosen environment."""
 
@@ -231,7 +244,8 @@ class TradingClient(MarketDataClient):
         payload = self._signed("GET", "/account")
         uid = _verified_spot_uid(payload)
         amounts = {
-            b["asset"]: (_decimal(b["free"]), _decimal(b["locked"])) for b in payload["balances"]
+            asset: (_decimal(b["free"]), _decimal(b["locked"]))
+            for asset, b in _balance_rows(payload.get("balances")).items()
         }
         free, locked = amounts.get(QUOTE, (Decimal(0), Decimal(0)))
         positions = []
@@ -297,7 +311,9 @@ class TradingClient(MarketDataClient):
             api_key=self._key, secret_key=self._secret, paper=self.paper, family="spot"
         )
         uid = _verified_spot_uid(spot._signed("GET", "/account"))
-        assets = {a["asset"]: a for a in payload["assets"]}
+        assets = _balance_rows(payload.get("assets"))
+        if QUOTE not in assets or not isinstance(payload.get("positions"), list):
+            raise ValueError("Incomplete USD-M account snapshot.")
         if any(_decimal(a["walletBalance"]) for c, a in assets.items() if c != QUOTE):
             raise ValueError("Multi-collateral USD-M accounts are unsupported.")
         balance = assets[QUOTE]
