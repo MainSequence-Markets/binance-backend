@@ -41,6 +41,7 @@ from binance_connectors.metatables import (
     BinanceMarketsMetaTableMixin,
     ProjectStorageNameMixin,
 )
+from binance_connectors.settings import FAMILY
 from metatables import schema_table_name
 
 # A bars feed's sources; a portfolio's own configuration prices its portfolio (`portfolios`).
@@ -363,7 +364,9 @@ def portfolio_bar_configuration(
 
     start_markets_engine(models=account_runtime_models())
     rows = BinanceBarsConfiguration.filter(
-        portfolio_configuration_uid=uuid.UUID(str(portfolio_configuration_uid)), limit=1
+        portfolio_configuration_uid=uuid.UUID(str(portfolio_configuration_uid)),
+        feed=FAMILY,
+        limit=1,
     )
     return _with_memberships(rows[0]) if rows else None
 
@@ -381,7 +384,7 @@ def portfolio_bar_configurations(
     start_markets_engine(models=account_runtime_models())
     rows = read_in_batches(
         lambda batch: BinanceBarsConfiguration.filter(
-            portfolio_configuration_uid__in=batch, limit=len(batch)
+            portfolio_configuration_uid__in=batch, feed=FAMILY, limit=len(batch)
         ),
         uids,
     )
@@ -403,7 +406,7 @@ def bar_configuration_rows_by_uids(
         return {}
     start_markets_engine(models=account_runtime_models())
     rows = read_in_batches(
-        lambda batch: BinanceBarsConfiguration.filter(uid__in=batch, limit=len(batch)),
+        lambda batch: BinanceBarsConfiguration.filter(uid__in=batch, feed=FAMILY, limit=len(batch)),
         uids,
     )
     return {str(row.uid): row for row in rows}
@@ -417,7 +420,7 @@ def bar_configurations_for_account(
 
     start_markets_engine(models=account_runtime_models())
     return sorted(
-        BinanceBarsConfiguration.filter(account_uid=str(account_uid), limit=10_000),
+        BinanceBarsConfiguration.filter(account_uid=str(account_uid), feed=FAMILY, limit=10_000),
         key=lambda configuration: (configuration.name, str(configuration.uid)),
     )
 
@@ -718,7 +721,7 @@ def get_bar_configuration(
 
     start_markets_engine(models=account_runtime_models())
     row = BinanceBarsConfiguration.get_by_uid(configuration_uid)
-    return _with_memberships(row) if row is not None else None
+    return _with_memberships(row) if row is not None and row.feed == FAMILY else None
 
 
 def list_bar_configurations(
@@ -746,7 +749,9 @@ def list_bar_configurations(
         models=[BinanceBarsConfigurationTable, BinanceBarsConfigurationAssetTable],
         row_model_name="BinanceBarsConfiguration",
     )
-    statement = select(BinanceBarsConfigurationTable)
+    statement = select(BinanceBarsConfigurationTable).where(
+        BinanceBarsConfigurationTable.feed == FAMILY
+    )
     if enabled is not None:
         statement = statement.where(BinanceBarsConfigurationTable.enabled == enabled)
     if scheduled is not None:
@@ -835,7 +840,7 @@ def scheduled_bar_configuration_uids() -> list[uuid.UUID]:
     runtime = resolve_runtime(models=[table], row_model_name="BinanceBarsConfiguration")
     operation = compile_markets_statement(
         select(table.uid)
-        .where(table.enabled.is_(True), table.scheduled.is_(True))
+        .where(table.feed == FAMILY, table.enabled.is_(True), table.scheduled.is_(True))
         .order_by(table.name.asc(), table.uid.asc()),
         context=runtime.context,
         operation="select",

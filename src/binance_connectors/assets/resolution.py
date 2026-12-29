@@ -17,6 +17,8 @@ import uuid
 from collections.abc import Sequence
 from typing import Any
 
+from binance_connectors.settings import INSTRUMENT_CLASS
+
 
 def get_asset_by_unique_identifier(unique_identifier: str) -> Any | None:
     """Return the typed ``Asset`` row for a unique identifier, or ``None``."""
@@ -54,7 +56,7 @@ def _binance_details_rows(where: Any) -> list[dict[str, Any]]:
         BinanceAssetDetailsTable.binance_asset_id,
         BinanceAssetDetailsTable.symbol,
         BinanceAssetDetailsTable.name,
-    ).where(where)
+    ).where(where, BinanceAssetDetailsTable.asset_class == INSTRUMENT_CLASS)
     operation = compile_markets_statement(statement, context=runtime.context, operation="select")
     return operation_result_rows(execute_markets_operation(operation, context=runtime.context))
 
@@ -100,7 +102,7 @@ def binance_details_by_identifier(unique_identifiers: Sequence[str]) -> dict[str
             details.tradable,
             details.fractionable,
             details.raw_payload,
-        ).where(details.binance_asset_id.in_(batch))
+        ).where(details.binance_asset_id.in_(batch), details.asset_class == INSTRUMENT_CLASS)
         operation = compile_markets_statement(
             statement, context=runtime.context, operation="select"
         )

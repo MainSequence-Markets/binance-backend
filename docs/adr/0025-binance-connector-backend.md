@@ -160,6 +160,22 @@ Demo account numbers include the product and `demo` before the UID. Never open f
 Spot Testnet keys for Demo Trading. Register fresh Demo credentials. Live identifiers
 and routing stay unchanged.
 
+### Deployment and account selection
+
+One branch deploys two instances of the same application. The Spot API (`binance`) and
+USD-M API (`binance-usdm`, entry point `api/usdm/main.py`) each have a portfolio worker,
+a bars worker and their dispatchers. Both wait for one migration. The two sets of Jobs
+use distinct names, grants and fixed family settings. Each API alone can read its
+credential keyring. No Job receives Binance credentials. One Spot Agent handles Spot
+key requests. The Futures form sends managed credentials directly to its API.
+
+The monitor selects the API by market and verifies `account_family` and
+`paper_environment=binance_demo` before offering registration. Switching markets clears
+the form. The account field `environment` defaults to `paper`. Neither credentials nor a
+caller-provided URL can change the market. Each family has its own account table.
+Signals, portfolios and their schedules are restricted by account membership, bars by
+feed, and tradable pairs by instrument class. Public reference instruments are shared.
+
 ## Implemented differences from Alpaca
 
 The packaged FastAPI apps expose the same 63 paths and 80 method/path pairs. The
@@ -168,8 +184,8 @@ schema difference. An identical route does not establish identical runtime behav
 
 | Area | Behavior seen by clients and operators |
 | --- | --- |
-| Credentials | The three account write and preflight requests accept `credentials.source=managed`, `api_key` and `secret_key`. The last field maps to encrypted `api_secret`. [ADR 0021](0021-application-encrypted-account-credentials.md) excludes external Secret-name imports. Agent registration and rotation use site key requests. Only the API workload needs the encryption keyring. |
-| Account | Select one family and one quote per installation. Each API and its workers use a fixed family (`spot` or `usdm`) and `USDT`. Both tables exist. A key change must reproduce the same environment, family and verified account. Paper means Binance Demo Trading. Both live and demo USD-M require permission to read the paired Spot UID in the same environment. |
+| Credentials | The three account write and preflight requests accept `credentials.source=managed`, `api_key` and `secret_key`. The last field maps to encrypted `api_secret`. [ADR 0021](0021-application-encrypted-account-credentials.md) excludes external Secret-name imports. Agent registration and rotation use site key requests. Only the API workloads need the encryption keyring. |
+| Account | Each API and its workers use a fixed family (`spot` or `usdm`) and `USDT`. Both tables exist. A key change must reproduce the same environment, family and verified account. Paper means Binance Demo Trading. Both live and demo USD-M require permission to read the paired Spot UID in the same environment. |
 | Instruments | Use complete pair symbols. Connector UUIDs derive from product and symbol. The quote currency values at one. Spot values free plus locked balances using direct pairs. Available quote is buying power. USD-M separates wallet, equity, available collateral and signed one-way positions. Multi-collateral balances, hedged positions and indirect quotes are unsupported. |
 | Reference data | `COINM:`, `USDM_DELIVERY:`, `OPTION:`, `INDEX:` and `SPOT_PAIR:` select public catalog records unambiguously. They store metadata as reference assets only. They are excluded from pricing and execution. This does not populate every legacy Markets instrument extension. Unqualified pairs identify active instruments for the installation. |
 | Prices | Public final daily klines, `1d/spot/raw` or `1d/usdm/raw`, UTC midnight, `CRYPTO_24_7` and 365 daily periods. The simulated ledger opens at 1,000,000 quote units. Optional monthly archive reads fall back to REST for missing or incomplete months. Daily portfolio and bars Jobs do not receive account keys. |

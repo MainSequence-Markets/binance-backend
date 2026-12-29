@@ -24,7 +24,11 @@ from binance_connectors.metatables import BinanceMarketsMetaTableMixin, ProjectS
 
 BINANCE_IDENTIFIER_PREFIX = "BINANCE::"
 
+from binance_connectors.settings import INSTRUMENT_CLASS
+
 from .reference import REFERENCE_TYPES
+
+VISIBLE_ASSET_CLASSES = (INSTRUMENT_CLASS, *REFERENCE_TYPES)
 
 ASSET_TYPE_BY_BINANCE_CLASS = {"crypto": "currency", "crypto_perp": "future", **REFERENCE_TYPES}
 TRADING_CALENDAR_BY_BINANCE_CLASS = dict.fromkeys(ASSET_TYPE_BY_BINANCE_CLASS, "CRYPTO_24_7")
@@ -279,7 +283,9 @@ class BinanceAssetDetails(MarketsMetaTableRow):
 
 def binance_details_for_asset_uid(asset_uid: uuid.UUID | str) -> BinanceAssetDetails | None:
     """Return the required Binance detail row for one Asset UID."""
-    rows = BinanceAssetDetails.filter(asset_uid=str(asset_uid), limit=1)
+    rows = BinanceAssetDetails.filter(
+        asset_uid=str(asset_uid), asset_class__in=list(VISIBLE_ASSET_CLASSES), limit=1
+    )
     return rows[0] if rows else None
 
 
@@ -287,6 +293,7 @@ def binance_details_for_asset_id(binance_asset_id: uuid.UUID | str) -> BinanceAs
     """Return the Binance detail row for one immutable provider UUID."""
     rows = BinanceAssetDetails.filter(
         binance_asset_id=str(normalize_binance_asset_id(binance_asset_id)),
+        asset_class__in=list(VISIBLE_ASSET_CLASSES),
         limit=1,
     )
     return rows[0] if rows else None

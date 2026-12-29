@@ -8,12 +8,12 @@ The `binance_connectors__` tables from earlier releases stay outside this provid
 before cutover. Never truncate time-index tables to reset progress. Leave shared Markets
 resources, exchange balances, credentials and outstanding exchange orders untouched.
 
-1. Choose one immutable account family and quote for the environment. The workflow declares
-   `BINANCE_CONNECTORS_ACCOUNT_FAMILY=spot` and `BINANCE_CONNECTORS_QUOTE=USDT`. USD-M uses
-   `usdm`. Apply the same values to all workloads. Do not mix existing tables or progress
-   between installations.
+1. Keep the two API families fixed in the workflow. `binance` runs Spot and
+   `binance-usdm` runs USD-M Futures. Each set of workers and dispatchers uses the
+   corresponding `BINANCE_CONNECTORS_ACCOUNT_FAMILY` and `BINANCE_CONNECTORS_QUOTE=USDT`.
+   Both use the same schema and migration Job.
 2. A person creates the keyring with `metatables encryption new-keyring` and supplies it as
-   `BINANCE_CONNECTORS_DATA_KEY`. Only the API workload gets Secret read access. Enter
+   `BINANCE_CONNECTORS_DATA_KEY`. Only the two API workloads get Secret read access. Enter
    exchange keys through the managed account form. Use Binance Demo Trading keys with the paper environment. Spot Testnet keys are incompatible.
 3. Run `binance-connectors-migrate` as its workload user against new storage. Revision
    `0001` is the only initial revision. Check the owning Team grants and run again to verify
@@ -22,6 +22,25 @@ resources, exchange balances, credentials and outstanding exchange orders untouc
    accounts and assets afresh. Have the application publish the initial weights.
 5. Check the release criteria in [ADR 0025](../adr/0025-binance-connector-backend.md#release-verification)
    before enabling production operations.
+
+## Register Demo accounts
+
+Create system-generated keys in [Binance Demo Trading](https://demo.binance.com/en/my/settings/api-management).
+In the Binance Connectors monitor, choose Spot or USD-M Futures, open Accounts, register
+an account and leave Binance Demo selected. Repeat in the other market. USD-M requires
+one-way mode, single-asset USDT collateral and permission to read the paired Spot UID.
+Do not enter live keys. Registration reads balances and validates the account without placing orders.
+
+From the signed-in Binance backend checkout, an interactive alternative for each market is
+
+```sh
+.venv/bin/python scripts/register_demo_account.py spot
+.venv/bin/python scripts/register_demo_account.py usdm
+```
+
+Check the displayed Main Sequence environment before typing. Both prompts hide input.
+The script uses the deployed API only, always sends `environment=paper` and prints only the
+new account UID on success. Never put key values in command arguments, files or chat.
 
 ## Markets version and ledger checks
 

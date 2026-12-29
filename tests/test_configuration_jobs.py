@@ -343,6 +343,31 @@ def test_workflow_declares_one_job_and_one_dispatcher_per_kind_outside_the_steps
         assert {"key": spec.workflow_key, "policy": "runner"} in api_entries
         assert {"key": spec.dispatcher_workflow_key, "policy": "viewer"} in api_entries
     # No other configuration Job is declared any more (ADR 0027).
+    for suffix in (
+        "",
+        "-portfolio",
+        "-portfolio-dispatcher",
+        "-bars-worker",
+        "-bars-update-dispatcher",
+    ):
+        spot = resources["binance" + suffix]
+        futures = resources.pop("binance-usdm" + suffix)
+        for family, resource in (("spot", spot), ("usdm", futures)):
+            env = {item["name"]: item["value"] for item in resource["spec"]["env_vars"]}
+            assert env["BINANCE_CONNECTORS_ACCOUNT_FAMILY"] == family
+        if suffix:
+            assert futures["spec"]["execution_path"] == spot["spec"]["execution_path"]
+            assert futures["spec"]["name"] == spot["spec"]["name"].replace(
+                "Binance ", "Binance USD-M "
+            )
+        else:
+            assert futures["spec"]["source_path"] == "api/usdm/main.py"
+            assert futures["spec"]["mcp_enabled"] is False
+        assert futures["access"].get("resources", []) == [
+            {**entry, "key": entry["key"].replace("binance-", "binance-usdm-", 1)}
+            for entry in spot["access"].get("resources", [])
+            if entry["key"] != "binance-connectors-agent"
+        ]
     assert {key for key in resources if key not in {"binance", "binance-connectors-agent"}} == {
         "binance-connectors-migrate",
         "binance-portfolio",

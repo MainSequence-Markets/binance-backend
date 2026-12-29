@@ -30,6 +30,7 @@ from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, Tex
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
+from binance_connectors.account.provider_account_details import family_account_filter
 from binance_connectors.base import ProjectBase
 from binance_connectors.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 
@@ -258,8 +259,8 @@ def _start_runtime() -> None:
 
 
 def get_signal_definition(definition_uid: Any) -> SignalDefinition | None:
-    _start_runtime()
-    return SignalDefinition.get_by_uid(definition_uid)
+    key = str(uuid.UUID(str(definition_uid)))
+    return signal_definitions_by_uids([key]).get(key)
 
 
 def signal_definitions_by_uids(definition_uids: Any) -> dict[str, SignalDefinition]:
@@ -269,10 +270,27 @@ def signal_definitions_by_uids(definition_uids: Any) -> dict[str, SignalDefiniti
     uids = sorted({str(uuid.UUID(str(uid))) for uid in definition_uids if uid is not None})
     if not uids:
         return {}
+    from msm.api.base import operation_result_rows
+    from msm.bootstrap import resolve_runtime
+    from msm.repositories.base import compile_markets_statement, execute_markets_operation
+    from sqlalchemy import select
+
     _start_runtime()
-    rows = read_in_batches(
-        lambda batch: SignalDefinition.filter(uid__in=batch, limit=len(batch)), uids
-    )
+    table = SignalDefinitionTable
+    runtime = resolve_runtime(models=[table], row_model_name="SignalDefinition")
+
+    def read(batch):
+        statement = select(table).where(
+            table.uid.in_([uuid.UUID(uid) for uid in batch]),
+            family_account_filter(table.account_uid),
+        )
+        operation = compile_markets_statement(
+            statement, context=runtime.context, operation="select"
+        )
+        result = execute_markets_operation(operation, context=runtime.context)
+        return [SignalDefinition.model_validate(row) for row in operation_result_rows(result)]
+
+    rows = read_in_batches(read, uids)
     return {str(row.uid): row for row in rows}
 
 
@@ -301,7 +319,7 @@ def list_signal_definitions(
     table = SignalDefinitionTable
     _start_runtime()
     runtime = resolve_runtime(models=[table], row_model_name="SignalDefinition")
-    statement = select(table)
+    statement = select(table).where(family_account_filter(table.account_uid))
     if account_uids is not None:
         accounts = [uuid.UUID(str(uid)) for uid in account_uids]
         if not accounts:

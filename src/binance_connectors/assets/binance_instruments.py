@@ -9,7 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from binance_connectors.settings import FAMILY, QUOTE
+from binance_connectors.settings import FAMILY, INSTRUMENT_CLASS, QUOTE
 from binance_connectors.venue import TradingClient, instrument_id
 
 logger = logging.getLogger(__name__)
@@ -127,7 +127,7 @@ def record(row):
         symbol=symbol,
         name=row["baseAsset"] if FAMILY == "spot" else symbol,
         exchange="BINANCE",
-        asset_class="crypto" if FAMILY == "spot" else "crypto_perp",
+        asset_class=INSTRUMENT_CLASS,
         status=row["status"],
         tradable=row["status"] == "TRADING",
         fractionable=True,
@@ -314,7 +314,10 @@ def _query_registered_assets_by_symbols(
         BinanceAssetDetailsTable.name,
         BinanceAssetDetailsTable.tradable,
         BinanceAssetDetailsTable.fractionable,
-    ).where(BinanceAssetDetailsTable.symbol.in_(candidate_symbols))
+    ).where(
+        BinanceAssetDetailsTable.symbol.in_(candidate_symbols),
+        BinanceAssetDetailsTable.asset_class == INSTRUMENT_CLASS,
+    )
     operation = compile_markets_statement(
         statement,
         context=runtime.context,

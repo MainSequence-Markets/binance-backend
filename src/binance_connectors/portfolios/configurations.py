@@ -36,6 +36,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
+from binance_connectors.account.provider_account_details import family_account_filter
 from binance_connectors.base import ProjectBase
 from binance_connectors.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
 from binance_connectors.portfolios.signal_definitions import SignalDefinitionTable
@@ -1083,8 +1084,8 @@ def create_portfolio_configuration_row(
 def get_portfolio_configuration(
     configuration_uid: uuid.UUID | str,
 ) -> BinancePortfolioConfiguration | None:
-    _start_runtime()
-    return BinancePortfolioConfiguration.get_by_uid(configuration_uid)
+    key = str(uuid.UUID(str(configuration_uid)))
+    return portfolio_configurations_by_uids([key]).get(key)
 
 
 def list_portfolio_configurations(
@@ -1109,7 +1110,9 @@ def list_portfolio_configurations(
         models=[BinancePortfolioConfigurationTable],
         row_model_name="BinancePortfolioConfiguration",
     )
-    statement = select(BinancePortfolioConfigurationTable)
+    statement = select(BinancePortfolioConfigurationTable).where(
+        family_account_filter(BinancePortfolioConfigurationTable.account_uid)
+    )
     if account_uids is not None:
         accounts = [uuid.UUID(str(uid)) for uid in account_uids]
         if not accounts:
@@ -1275,7 +1278,7 @@ def update_portfolio_configuration(
 def scheduled_portfolio_configurations() -> list[BinancePortfolioConfiguration]:
     """Return every portfolio configuration the portfolio Job's scheduled run includes.
 
-    A portfolio without an account runs as every other one does (ADR 0028, as amended).
+    Each deployment schedules only the portfolios registered to its family.
     """
     from msm.bootstrap import resolve_runtime
     from msm.repositories.base import compile_markets_statement, execute_markets_operation
@@ -1285,7 +1288,9 @@ def scheduled_portfolio_configurations() -> list[BinancePortfolioConfiguration]:
     _start_runtime()
     runtime = resolve_runtime(models=[table], row_model_name="BinancePortfolioConfiguration")
     operation = compile_markets_statement(
-        select(table).where(table.scheduled.is_(True)).order_by(table.name.asc(), table.uid.asc()),
+        select(table)
+        .where(table.scheduled.is_(True), family_account_filter(table.account_uid))
+        .order_by(table.name.asc(), table.uid.asc()),
         context=runtime.context,
         operation="select",
     )
@@ -1315,7 +1320,7 @@ def portfolio_configurations_by_uids(
     _start_runtime()
     runtime = resolve_runtime(models=[table], row_model_name="BinancePortfolioConfiguration")
     operation = compile_markets_statement(
-        select(table).where(table.uid.in_(uids)),
+        select(table).where(table.uid.in_(uids), family_account_filter(table.account_uid)),
         context=runtime.context,
         operation="select",
     )

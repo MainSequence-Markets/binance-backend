@@ -48,13 +48,14 @@ from binance_connectors.portfolios.configurations import (
     get_portfolio_configuration,
     scheduled_portfolio_configurations,
 )
+from binance_connectors.settings import JOB_NAME_PREFIX, WORKFLOW_KEY_PREFIX
 
 ConfigurationKind = Literal["portfolio"]
 
 WORKFLOW_PATH = ".mainsequence/workflows/binance-connectors-api.yaml"
-PORTFOLIO_JOB_NAME = "Binance Portfolio"
+PORTFOLIO_JOB_NAME = f"{JOB_NAME_PREFIX} Portfolio"
 BINANCE_PORTFOLIO_EXECUTION_PATH = "src/jobs/run_binance_portfolio.py"
-PORTFOLIO_DISPATCHER_JOB_NAME = "Binance Portfolio Dispatcher"
+PORTFOLIO_DISPATCHER_JOB_NAME = f"{JOB_NAME_PREFIX} Portfolio Dispatcher"
 BINANCE_PORTFOLIO_DISPATCHER_EXECUTION_PATH = "src/jobs/dispatch_binance_portfolio.py"
 from ms_markets_connectors.operations.jobs import CONFIGURATION_UID_ARGUMENT
 
@@ -67,10 +68,10 @@ RUN_SCAN_LIMIT = 500
 JOB_SPECS: dict[str, ConfigurationJobSpec] = {
     "portfolio": ConfigurationJobSpec(
         "portfolio",
-        "binance-portfolio",
+        f"{WORKFLOW_KEY_PREFIX}-portfolio",
         PORTFOLIO_JOB_NAME,
         BINANCE_PORTFOLIO_EXECUTION_PATH,
-        "binance-portfolio-dispatcher",
+        f"{WORKFLOW_KEY_PREFIX}-portfolio-dispatcher",
         PORTFOLIO_DISPATCHER_JOB_NAME,
         BINANCE_PORTFOLIO_DISPATCHER_EXECUTION_PATH,
     ),

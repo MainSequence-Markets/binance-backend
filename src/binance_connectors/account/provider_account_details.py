@@ -606,6 +606,14 @@ class UsdmAccountDetails(
 
 ProviderAccountDetails = SpotAccountDetails if FAMILY == "spot" else UsdmAccountDetails
 
+
+def family_account_filter(account_uid_column):
+    """Match only registrations of this API or Job's family, in the same SQL statement."""
+    from sqlalchemy import select
+
+    return account_uid_column.in_(select(ProviderAccountDetails.account_uid))
+
+
 for _account_table in (SpotAccountDetails, UsdmAccountDetails):
     for _balance_column in ACCOUNT_BALANCE_NUMERIC_COLUMNS:
         setattr(

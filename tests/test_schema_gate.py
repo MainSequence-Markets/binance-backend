@@ -184,7 +184,21 @@ def test_api_deploys_only_after_the_migration_job_in_one_workflow() -> None:
         "image_from": "agent_image",
         "needs": ["deploy_api", "agent_image"],
     }
-    assert set(steps) == {"image", "migrate", "deploy_api", "agent_image", "deploy_agent"}
+    assert steps["usdm_image"] == {"prepare_image": "binance-usdm"}
+    assert steps["deploy_usdm"] == {
+        "deploy": "binance-usdm",
+        "image_from": "usdm_image",
+        "needs": ["migrate", "usdm_image"],
+    }
+    assert set(steps) == {
+        "image",
+        "migrate",
+        "deploy_api",
+        "agent_image",
+        "deploy_agent",
+        "usdm_image",
+        "deploy_usdm",
+    }
     assert not (root / ".mainsequence/workflows/binance-connectors-migrations.yaml").exists()
 
 
@@ -231,6 +245,17 @@ def test_every_resource_that_uses_metatables_declares_its_branch() -> None:
 
     # The Agent's tools run in the API, so it reads no tables and needs no MetaTables access.
     assert declared.pop("binance-connectors-agent") is True
+    assert {
+        k.removeprefix("binance-usdm"): declared.pop(k)
+        for k in list(declared)
+        if k.startswith("binance-usdm")
+    } == {
+        "": True,
+        "-portfolio": True,
+        "-portfolio-dispatcher": True,
+        "-bars-worker": True,
+        "-bars-update-dispatcher": True,
+    }
     assert declared == {
         "binance": True,
         "binance-connectors-migrate": True,

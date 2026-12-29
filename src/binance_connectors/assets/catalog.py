@@ -61,6 +61,7 @@ def list_assets(
 
     from binance_connectors.assets.binance_asset_details import (
         BINANCE_IDENTIFIER_PREFIX,
+        VISIBLE_ASSET_CLASSES,
         BinanceAssetDetailsTable,
     )
     from binance_connectors.markets_api import (
@@ -82,7 +83,7 @@ def list_assets(
         details.exchange,
         details.status,
         details.tradable,
-    )
+    ).where(details.asset_class.in_(VISIBLE_ASSET_CLASSES))
     if category_uid is not None:
         member_uids = [uuid.UUID(value) for value in category_member_asset_uids(category_uid)]
         if not member_uids:

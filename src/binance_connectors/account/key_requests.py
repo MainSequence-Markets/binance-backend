@@ -31,6 +31,7 @@ from sqlalchemy.types import Uuid
 from binance_connectors.account import BINANCE_ENVIRONMENTS
 from binance_connectors.base import ProjectBase
 from binance_connectors.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
+from binance_connectors.settings import FAMILY
 
 KeyRequestAction = Literal["register", "rotate"]
 KeyRequestStatus = Literal["pending", "completed", "cancelled", "expired"]
@@ -190,6 +191,8 @@ def create_account_key_request(
     now: dt.datetime | None = None,
 ) -> AccountKeyRequest:
     """Store a pending request for ``requester_uid`` to enter keys on the Binance site."""
+    if FAMILY != "spot":
+        raise ValueError("Agent key requests are available only for Spot.")
     if not requester_uid:
         raise ValueError("A key request needs the person it belongs to.")
     if action not in KEY_REQUEST_ACTIONS:
@@ -219,6 +222,8 @@ def create_account_key_request(
 
 
 def get_account_key_request(request_uid: uuid.UUID | str) -> AccountKeyRequest | None:
+    if FAMILY != "spot":
+        return None
     _start_engine()
     return AccountKeyRequest.get_by_uid(request_uid)
 
@@ -244,6 +249,8 @@ def list_pending_account_key_requests(
     now: dt.datetime | None = None,
 ) -> list[AccountKeyRequest]:
     """The person's pending, unexpired requests, newest first."""
+    if FAMILY != "spot":
+        return []
     _start_engine()
     current = now or utc_now()
     rows = AccountKeyRequest.filter(requester_uid=requester_uid, status="pending")

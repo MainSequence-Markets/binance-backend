@@ -13,6 +13,9 @@ QUOTE = os.getenv("BINANCE_CONNECTORS_QUOTE", "USDT").strip().upper()
 if not QUOTE or not QUOTE.isalnum():
     raise ValueError("A Binance quote symbol is required.")
 BINANCE_VENUE = "BINANCE"
+JOB_NAME_PREFIX = "Binance" if FAMILY == "spot" else "Binance USD-M"
+WORKFLOW_KEY_PREFIX = "binance" if FAMILY == "spot" else "binance-usdm"
+INSTRUMENT_CLASS = "crypto" if FAMILY == "spot" else "crypto_perp"
 
 BINANCE_USDM_FUTURES_API_ROOT_URL = "https://fapi.binance.com"
 BINANCE_FUTURES_TYPE = "U_MARGINED"

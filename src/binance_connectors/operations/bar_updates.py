@@ -26,10 +26,11 @@ from binance_connectors.operations.configuration_jobs import (
     SCHEDULED_ARGUMENT,
     configuration_uid_from_command_args,
 )
+from binance_connectors.settings import JOB_NAME_PREFIX
 
-BINANCE_BARS_UPDATE_JOB_NAME = "Binance Bars Update"
+BINANCE_BARS_UPDATE_JOB_NAME = f"{JOB_NAME_PREFIX} Bars Update"
 BINANCE_BARS_UPDATE_EXECUTION_PATH = "src/jobs/run_binance_bars_update.py"
-BINANCE_BARS_UPDATE_DISPATCHER_JOB_NAME = "Binance Bars Update Dispatcher"
+BINANCE_BARS_UPDATE_DISPATCHER_JOB_NAME = f"{JOB_NAME_PREFIX} Bars Update Dispatcher"
 BINANCE_BARS_UPDATE_DISPATCHER_EXECUTION_PATH = "src/jobs/dispatch_binance_bars_update.py"
 BINANCE_BARS_WORKFLOW_PATH = ".mainsequence/workflows/binance-connectors-api.yaml"
 

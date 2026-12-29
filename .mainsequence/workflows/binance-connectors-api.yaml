@@ -219,6 +219,166 @@ resources:
     automatic_redeployment:
       enabled: true
       tag_regex: null
+- key: binance-usdm
+  kind: fastapi
+  access:
+    branches:
+    - repository: MetaTables
+      policy: reader
+    - repository: ms-markets-backend
+      policy: reader
+    resources:
+    - key: binance-usdm-portfolio
+      policy: runner
+    - key: binance-usdm-portfolio-dispatcher
+      policy: viewer
+    - key: binance-usdm-bars-worker
+      policy: runner
+    - key: binance-usdm-bars-update-dispatcher
+      policy: viewer
+    secrets:
+    - name: BINANCE_CONNECTORS_DATA_KEY
+      policy: value_reader
+  spec:
+    source_path: api/usdm/main.py
+    automatic_deployment: true
+    automatic_redeployment:
+      enabled: true
+      tag_regex: null
+    revision_retention_count: 3
+    mcp_enabled: false
+    cors_allowed_origins:
+    - https://*.site-dev.main-sequence.app
+    env_vars:
+    - name: BINANCE_CONNECTORS_ACCOUNT_FAMILY
+      value: usdm
+    - name: BINANCE_CONNECTORS_QUOTE
+      value: USDT
+    - name: BINANCE_CONNECTORS_CORS_ORIGINS
+      value: https://*.site-dev.main-sequence.app
+    - name: BINANCE_CONNECTORS_VOUCHING_CALLERS
+      value: '[]'
+- key: binance-usdm-portfolio
+  kind: job
+  access:
+    branches:
+    - repository: MetaTables
+      policy: reader
+    - repository: ms-markets-backend
+      policy: reader
+  spec:
+    name: Binance USD-M Portfolio
+    description: Run portfolio configurations (--configuration-uid, once each).
+    env_vars:
+    - name: BINANCE_CONNECTORS_ACCOUNT_FAMILY
+      value: usdm
+    - name: BINANCE_CONNECTORS_QUOTE
+      value: USDT
+    execution_path: src/jobs/run_binance_portfolio.py
+    cpu_request: '1'
+    memory_request: '1'
+    max_runtime_seconds: 3600
+    spot: false
+    task_schedule: null
+    scheduled_command_args: []
+    automatic_redeployment:
+      enabled: true
+      tag_regex: null
+- key: binance-usdm-portfolio-dispatcher
+  kind: job
+  access:
+    branches:
+    - repository: MetaTables
+      policy: reader
+    - repository: ms-markets-backend
+      policy: reader
+    resources:
+    - key: binance-usdm-portfolio
+      policy: runner
+  spec:
+    name: Binance USD-M Portfolio Dispatcher
+    description: Start one Binance USD-M Portfolio run for every scheduled portfolio
+      configuration (--scheduled).
+    env_vars:
+    - name: BINANCE_CONNECTORS_ACCOUNT_FAMILY
+      value: usdm
+    - name: BINANCE_CONNECTORS_QUOTE
+      value: USDT
+    execution_path: src/jobs/dispatch_binance_portfolio.py
+    cpu_request: '1'
+    memory_request: '1'
+    max_runtime_seconds: 3600
+    spot: false
+    task_schedule:
+      schedule:
+        type: crontab
+        expression: 0 2 * * *
+        timezone: UTC
+    scheduled_command_args:
+    - --scheduled
+    automatic_redeployment:
+      enabled: true
+      tag_regex: null
+- key: binance-usdm-bars-worker
+  kind: job
+  access:
+    branches:
+    - repository: MetaTables
+      policy: reader
+    - repository: ms-markets-backend
+      policy: reader
+  spec:
+    name: Binance USD-M Bars Update
+    description: Execute one enabled stored Binance USD-M bar configuration selected
+      by a per-run configuration_uid argument.
+    env_vars:
+    - name: BINANCE_CONNECTORS_ACCOUNT_FAMILY
+      value: usdm
+    - name: BINANCE_CONNECTORS_QUOTE
+      value: USDT
+    execution_path: src/jobs/run_binance_bars_update.py
+    cpu_request: '0.25'
+    memory_request: '0.5'
+    max_runtime_seconds: 3600
+    spot: false
+    automatic_redeployment:
+      enabled: true
+      tag_regex: null
+- key: binance-usdm-bars-update-dispatcher
+  kind: job
+  access:
+    branches:
+    - repository: MetaTables
+      policy: reader
+    - repository: ms-markets-backend
+      policy: reader
+    resources:
+    - key: binance-usdm-bars-worker
+      policy: runner
+  spec:
+    name: Binance USD-M Bars Update Dispatcher
+    description: Start one Binance USD-M Bars Update run per enabled, scheduled stored
+      bar configuration (--scheduled).
+    env_vars:
+    - name: BINANCE_CONNECTORS_ACCOUNT_FAMILY
+      value: usdm
+    - name: BINANCE_CONNECTORS_QUOTE
+      value: USDT
+    execution_path: src/jobs/dispatch_binance_bars_update.py
+    cpu_request: '0.25'
+    memory_request: '0.5'
+    max_runtime_seconds: 3600
+    spot: false
+    task_schedule:
+      schedule:
+        type: crontab
+        expression: 0 0 * * *
+        timezone: UTC
+    scheduled_command_args:
+    - --scheduled
+    automatic_redeployment:
+      enabled: true
+      tag_regex: null
 execution:
   steps:
     image:
@@ -241,3 +401,11 @@ execution:
       needs:
       - deploy_api
       - agent_image
+    usdm_image:
+      prepare_image: binance-usdm
+    deploy_usdm:
+      deploy: binance-usdm
+      image_from: usdm_image
+      needs:
+      - migrate
+      - usdm_image
