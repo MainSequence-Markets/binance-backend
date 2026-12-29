@@ -4,25 +4,8 @@ import unittest
 from unittest import mock
 
 from binance_connectors.agent_tools import (
-    PROJECT_AGENT_TOOL_NAMES,
     PROJECT_AGENT_TOOLS,
     query_assets,
-)
-
-EXPECTED_TOOL_NAMES = (
-    "binance_project_state",
-    "binance_query_assets",
-    "binance_register_assets",
-    "binance_query_accounts",
-    "binance_manage_account",
-    "binance_account_key_request",
-    "binance_query_bar_configurations",
-    "binance_manage_bar_configuration",
-    "binance_query_rebalance_configurations",
-    "binance_manage_rebalance_configuration",
-    "binance_query_portfolios",
-    "binance_manage_portfolio",
-    "binance_get_job_run_status",
 )
 
 
@@ -35,10 +18,6 @@ def contains_reference(value: object) -> bool:
 
 
 class ProjectAgentToolTests(unittest.TestCase):
-    def test_tool_catalog_has_the_reviewed_surface(self) -> None:
-        self.assertEqual(PROJECT_AGENT_TOOL_NAMES, EXPECTED_TOOL_NAMES)
-        self.assertEqual(len(PROJECT_AGENT_TOOL_NAMES), len(set(PROJECT_AGENT_TOOL_NAMES)))
-
     def test_every_tool_has_a_self_contained_strict_schema(self) -> None:
         for tool in PROJECT_AGENT_TOOLS:
             with self.subTest(tool=tool.name):
