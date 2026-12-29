@@ -381,3 +381,35 @@ def test_multiple_funding_revisions_block_until_upstream_correction_replay() -> 
             2.0,
             funding_frame=pd.concat([old, corrected], ignore_index=True),
         )
+
+
+def test_usdm_rejects_signals_before_settlement_mark_coverage():
+    from binance_connectors.funding.data_node import BinancePerpetualFundingRateDataNode
+    from binance_connectors.portfolios.perpetuals import perpetual_accounting
+
+    start = BinancePerpetualFundingRateDataNode.OFFSET_START
+    assert start == dt.datetime(2023, 10, 31, 8, tzinfo=dt.UTC)
+    early = SimpleNamespace(signal_start_time=start - dt.timedelta(milliseconds=1))
+    with pytest.raises(ValueError, match="settled funding mark coverage"):
+        perpetual_accounting(early, None, dt.timedelta(days=1))
+
+
+def test_usdm_missing_mark_in_covered_window_still_fails():
+    def fetcher(url, *, source_name):
+        return [
+            {
+                "symbol": "BTCUSDT",
+                "fundingTime": int(FUNDING_TIME.timestamp() * 1000),
+                "fundingRate": "0.001",
+                "markPrice": "",
+            }
+        ]
+
+    with pytest.raises(ValueError, match="Invalid Binance funding row"):
+        fetch_binance_usdm_funding_history(
+            symbol="BTCUSDT",
+            asset_identifier=BTC_PERPETUAL,
+            start=FUNDING_TIME,
+            end=FUNDING_TIME,
+            fetcher=fetcher,
+        )

@@ -133,7 +133,10 @@ assets of its active portfolios, including paused ones and excluding retired one
 physical profile data. Resolve and update through the configuration. Offer dataset discovery,
 bounded observations and asynchronous update with JobRun polling.
 
-Match Alpaca's daily dispatch at 00:00 UTC for bars and 02:00 UTC for portfolios. Dispatch
+Keep Alpaca's daily dispatch structure. Allow time for Binance Vision file publication by
+running Spot bars at 05:00 UTC and portfolios at 07:00 UTC. Run USD-M bars at 13:00 UTC
+and portfolios at 15:00 UTC. These windows reflect observed publication times and are
+not a guarantee from Binance. Dispatch
 one bars run per eligible configuration and one portfolio run with repeated configuration
 UIDs. Manual and scheduled runs use the same planner, readiness checks and per-configuration
 results. Portfolio runs include fresh bars in their own dependency graph.
@@ -189,7 +192,7 @@ schema difference. An identical route does not establish identical runtime behav
 | Instruments | Use complete pair symbols. Connector UUIDs derive from product and symbol. The quote currency values at one. Spot values free plus locked balances using direct pairs. Available quote is buying power. USD-M separates wallet, equity, available collateral and signed one-way positions. Multi-collateral balances, hedged positions and indirect quotes are unsupported. |
 | Reference data | `COINM:`, `USDM_DELIVERY:`, `OPTION:`, `INDEX:` and `SPOT_PAIR:` select public catalog records unambiguously. They store metadata as reference assets only. They are excluded from pricing and execution. This does not populate every legacy Markets instrument extension. Unqualified pairs identify active instruments for the installation. |
 | Prices | Public final daily klines, `1d/spot/raw` or `1d/usdm/raw`, UTC midnight, `CRYPTO_24_7` and 365 daily periods. The simulated ledger opens at 1,000,000 quote units. The hosted workers read Binance Vision monthly and daily files. They fail on gaps after the first available observation and never send keys to the archive. Local configurations may also use REST. Daily portfolio and bars Jobs do not receive account keys. |
-| USD-M | Quote-margined perpetual terms, increments, observed marks, signed quantities, variation margin and funding use the shared planner. Allocation uses open contracts per unit of NAV. A zero fair value after settlement does not imply a flat position. The exchange evaluates margin at submission. |
+| USD-M | Quote-margined perpetual terms, increments, observed marks, signed quantities, variation margin and funding use the shared planner. Allocation uses open contracts per unit of NAV. A zero fair value after settlement does not imply a flat position. The exchange evaluates margin at submission. Funding requires settled REST marks. Reject signals before 2023-10-31 08:00 UTC because earlier BTC and ETH settlements lack marks. |
 | Orders | Only explicit order actions place or cancel orders. Market orders are immediate. The shared `day` field does not cause a session queue. Lookup and cancellation require the stored symbol. Client IDs have a 36-character limit. Lot and notional filters apply. The API uses a generic refusal to avoid returning signed request data. |
 | Ownership | Check named feeds as well as inline accounts. Every portfolio requires a same-account signal definition and its own bars. `adopted` is true. No adoption CLI, historical import, accountless portfolio or scheduled signal producer ships. |
 | CLI | The same five command groups remain. Omit the rollout commands `account backfill-listing-fields` and `portfolio adopt`. Account registration and update omit the two Secret-name flags and use a managed key prompt. |

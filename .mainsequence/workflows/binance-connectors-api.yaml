@@ -154,7 +154,7 @@ resources:
     task_schedule:
       schedule:
         type: crontab
-        expression: 0 2 * * *
+        expression: 0 7 * * *
         timezone: UTC
     scheduled_command_args:
     - --scheduled
@@ -216,7 +216,7 @@ resources:
     task_schedule:
       schedule:
         type: crontab
-        expression: 0 0 * * *
+        expression: 0 5 * * *
         timezone: UTC
     scheduled_command_args:
     - --scheduled
@@ -318,7 +318,7 @@ resources:
     task_schedule:
       schedule:
         type: crontab
-        expression: 0 2 * * *
+        expression: 0 15 * * *
         timezone: UTC
     scheduled_command_args:
     - --scheduled
@@ -380,7 +380,7 @@ resources:
     task_schedule:
       schedule:
         type: crontab
-        expression: 0 0 * * *
+        expression: 0 13 * * *
         timezone: UTC
     scheduled_command_args:
     - --scheduled

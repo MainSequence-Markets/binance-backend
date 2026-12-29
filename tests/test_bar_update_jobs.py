@@ -117,9 +117,11 @@ def test_bars_dispatch_runs_after_utc_midnight_and_before_the_portfolio() -> Non
     )
     by_key = {resource["key"]: resource for resource in [*bars["resources"], *api["resources"]]}
 
-    # The daily updater takes only bars that start before the current UTC midnight, so 00:00 UTC
-    # is the first run that includes the session closed at 20:00 or 21:00 UTC.
-    assert _crontab_time(by_key["binance-bars-update-dispatcher"]) == (0, 0)
-    assert _crontab_time(by_key["binance-bars-update-dispatcher"]) < _crontab_time(
-        by_key["binance-portfolio-dispatcher"]
-    )
+    # Wait for the exchange's daily files and keep two hours between each pair.
+    for prefix, hour in (("binance", 5), ("binance-usdm", 13)):
+        prices = by_key[f"{prefix}-bars-update-dispatcher"]
+        portfolios = by_key[f"{prefix}-portfolio-dispatcher"]
+        assert _crontab_time(prices) == (hour, 0)
+        assert _crontab_time(portfolios) == (hour + 2, 0)
+        for dispatcher in (prices, portfolios):
+            assert dispatcher["spec"]["scheduled_command_args"] == ["--scheduled"]

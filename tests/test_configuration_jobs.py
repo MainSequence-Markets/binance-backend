@@ -295,7 +295,7 @@ def test_workflow_declares_one_job_and_one_dispatcher_per_kind_outside_the_steps
     ]
     api_entries = resources["binance"]["access"]["resources"]
 
-    for kind, expression in (("portfolio", "0 2 * * *"),):
+    for kind, expression in (("portfolio", "0 7 * * *"),):
         spec = JOB_SPECS[kind]
         resource = resources[spec.workflow_key]
         dispatcher = resources[spec.dispatcher_workflow_key]

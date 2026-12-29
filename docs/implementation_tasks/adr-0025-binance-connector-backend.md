@@ -160,7 +160,7 @@ a paused portfolio still contributes and a retired one drops out. Share underlyi
 rows without letting one account change another's configuration.
 
 Implement read-only preflight, `202` update, polling and the bars dispatcher. Use one
-`--configuration-uid` per run at 00:00 UTC. Skip unscheduled configurations in daily dispatch.
+`--configuration-uid` per run at 05:00 UTC for Spot and 13:00 UTC for USD-M. Skip unscheduled configurations in daily dispatch.
 Allow enabled ones manually. Avoid a fetch when all final data is present. Fail affected graphs
 on a fetch error.
 
@@ -209,7 +209,7 @@ a retained signal produce the reference errors. No request depends on a Universe
 - Provide list/detail, update, pause, run and history. Compare `observation_limit`, returned
   windows, truncation and statistics. Test `first_rebalance_at`, `first_rebalance_recorded`,
   `weights_effective_at` and `weights_effective_recorded` before and after the relevant events.
-- Have the 02:00 UTC dispatcher launch one portfolio Job with repeated `--configuration-uid`
+- Have the portfolio dispatcher (07:00 UTC for Spot, 15:00 UTC for USD-M) launch one portfolio Job with repeated `--configuration-uid`
   arguments for eligible configurations. Reuse the planner for a manual single run. Batch
   preflight and shared reads, recheck readiness in the worker, skip active configurations and
   attribute history to each UID. Test mixed success, blocked and failed configurations, a

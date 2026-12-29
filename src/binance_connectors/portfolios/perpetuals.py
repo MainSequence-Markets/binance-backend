@@ -9,6 +9,7 @@ from binance_connectors.funding import (
     BinanceUsdmPerpetualFundingCashFlowModel,
     BinanceUsdmPerpetualFundingTerms,
 )
+from binance_connectors.funding.data_node import FUNDING_OFFSET_START
 from binance_connectors.portfolios.accounting import (
     BinanceUsdmVariationMarginCashFlowModel,
     BinanceUsdmVariationMarginValuationModel,
@@ -21,6 +22,11 @@ from binance_connectors.settings import QUOTE
 def perpetual_accounting(resolved, prices, staleness):
     from binance_connectors.market_data.binance_bars import BinanceInstrumentBarsFetch
 
+    if resolved.signal_start_time < FUNDING_OFFSET_START:
+        raise ValueError(
+            "USD-M signals must start at or after "
+            f"{FUNDING_OFFSET_START.isoformat()} for settled funding mark coverage."
+        )
     ids = list(resolved.asset_identifiers)
     contracts = perpetual_terms(ids)
     terms = {

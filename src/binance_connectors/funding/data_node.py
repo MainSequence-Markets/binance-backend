@@ -29,7 +29,9 @@ from .storage import BinancePerpetualFundingRateStorage
 UTC = dt.timezone.utc
 FUNDING_HISTORY_PATH = "/fapi/v1/fundingRate"
 FUNDING_HISTORY_LIMIT = 1000
-FUNDING_OFFSET_START = dt.datetime(2019, 9, 1, tzinfo=UTC)
+# Earlier BTCUSDT and ETHUSDT settlements have an empty markPrice. Keep the
+# validation below strict for every event in the supported funding window.
+FUNDING_OFFSET_START = dt.datetime(2023, 10, 31, 8, tzinfo=UTC)
 
 
 def _utc_timestamp(value: dt.datetime) -> pd.Timestamp:

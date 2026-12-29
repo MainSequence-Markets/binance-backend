@@ -75,16 +75,22 @@ require Binance API availability from the application host.
 
 ## Scheduling
 
-The bars dispatcher starts a run for each eligible configuration at 00:00 UTC.
+The bars dispatcher starts a run for each eligible configuration at 05:00 UTC for
+Spot and 13:00 UTC for USD-M. These times allow for delayed daily archive publication.
 Its worker, `Binance Bars Update`, uses the workflow key `binance-bars-worker` and runs
 `src/jobs/run_binance_bars_update.py`. The old `binance-bars-update` key was bound to
 a different, immutable execution path. After replacing a worker, check the deployed
 Job's access list for the API and dispatcher workload users. Both need the declared
 `runner` binding on the new UID. Verify that all four Jobs use the expected commit
 and wait for their images before dispatching. The portfolio
-dispatcher sends a single run at 02:00 UTC with repeated `--configuration-uid` arguments.
+dispatcher sends a single run at 07:00 UTC for Spot and 15:00 UTC for USD-M with repeated `--configuration-uid` arguments.
 Unscheduled configurations can run manually if enabled. A portfolio run includes its price
 dependencies. Inspect the JobRun and each configuration result.
+
+USD-M portfolios require settled funding marks. The first supported signal time is
+2023-10-31 08:00 UTC. Binance returns empty marks in earlier BTC and ETH history.
+Invalid marks during the supported period still fail the run. Funding requires
+access to the Binance Futures REST API even when candles come from public files.
 
 ## Check an isolated release
 
