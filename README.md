@@ -23,6 +23,16 @@ for the v1 contract, typed client, workflow decisions, bounded Markets access, C
 schema helpers. The provider owns authorization, credentials, venue rules, storage, Jobs, and
 order placement. See the [migration guide](https://github.com/MainSequence-Markets/ms-markets-connectors/blob/main/docs/migration.md).
 
+The [shared connector suite](https://github.com/MainSequence-Markets/ms-markets-connectors/tree/development/conformance) checks request identity, HTTP and MCP behavior,
+Job dispatch and portfolio workflows against each installed provider. Keep tests here for
+Binance decisions such as Spot and USD-M feeds, exchange permissions and 365-day annualization,
+as well as migrations, workflow declarations and the venue adapter. From this checkout,
+run the common suite with the provider's virtual environment and a sibling library checkout.
+
+```sh
+.venv/bin/python -I -m pytest -q -o pythonpath= ../ms-markets-connectors/conformance
+```
+
 An order batch reserves its client IDs before placement. Reuse the same batch and terms
 to reconcile an interrupted response. If the broker cannot confirm a pending order,
 investigate that order before taking further action. Never retry under a new ID.
@@ -40,12 +50,6 @@ Python 3.13 is required. The default installation selects Spot and USDT. The API
 paper for registration. Account key entry uses the managed credential form. Never supply
 exchange keys through environment variables, CLI arguments or chat. The local suite uses
 test doubles. Release verification against isolated platform services remains separate.
-
-Keep tests here when they exercise Binance behavior or its integration with the shared
-library. For example, verify that Binance selects 365 days for annualization and that the
-running API, CLI and Agent expose the Binance contract in `tests/test_connector_contract.py`.
-Test the annualization calculation, paging and other provider-independent behavior once
-in `ms-markets-connectors` using provider-neutral fixtures.
 
 To check a trusted Alpaca checkout with its own installed environment, run
 `uv run python scripts/compare_contracts.py /path/to/alpaca`. The comparison checks the
