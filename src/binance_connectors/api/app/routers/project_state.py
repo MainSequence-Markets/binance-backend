@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from fastapi import APIRouter
-from ms_markets_connectors.contracts.resources import CapabilityCatalogResponse, HealthResponse
+from ms_markets_connectors.contracts.explorer import AccountCapabilities, ExplorerCatalog
+from ms_markets_connectors.contracts.resources import HealthResponse
+
+from binance_connectors.settings import FAMILY
 
 from ..capabilities import capability_features, capability_summaries
 from ..identity import acting_user_uid
@@ -25,13 +28,15 @@ def health() -> HealthResponse:
 
 @router.get(
     "/v1/project-state/capabilities",
-    response_model=CapabilityCatalogResponse,
+    response_model=ExplorerCatalog,
     summary="Implemented capabilities",
     description="Return the repository capabilities and their currently available surfaces.",
 )
-def capabilities() -> CapabilityCatalogResponse:
-    return CapabilityCatalogResponse(
-        capabilities=capability_summaries(), features=capability_features()
+def capabilities() -> ExplorerCatalog:
+    return ExplorerCatalog(
+        capabilities=capability_summaries(),
+        features=capability_features(),
+        accounts=AccountCapabilities.managed(key_requests=FAMILY == "spot", bulk=True),
     )
 
 

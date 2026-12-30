@@ -12,10 +12,22 @@ Baggage and only for configured `BINANCE_CONNECTORS_VOUCHING_CALLERS`. Other peo
 are hidden from external callers. The workflow declares no public ingress. The same app mounts
 the authenticated MCP server at `/mcp`.
 
+## Account capabilities
+
+Read `accounts` from `GET /v1/project-state/capabilities` before displaying account actions.
+A missing switch means that action is unavailable. The API checks authorization on every call.
+Only Spot enables key requests. USD-M accepts direct managed credential entry.
+
+Send only changed fields to `PATCH /v1/accounts/{account_uid}`. Use JSON booleans for
+`account_is_active` and omit unchanged fields, including credentials. Registration preflight
+returns `binance_asset_ids_to_register` and `unresolved_symbols`. Resolve any missing symbols
+before submitting. A completed registration key request includes the newly created `account_uid`.
+For history and latest holdings, repeat `asset_identifier` once per desired asset.
+
 ## Application flow
 
-1. Read `GET /v1/project-state/configuration` for profiles, Environment and Agent. Use account
-   key requests for a user-facing key entry link, or preflight and create a managed account.
+1. Read `GET /v1/project-state/configuration` for profiles, Environment and Agent. When `accounts.key_requests`
+   is enabled, offer a key entry link. Otherwise preflight and create a managed account directly.
    Paper is the default. The API accepts `api_key` and `secret_key` inside `credentials` with
    `source` equal to `managed`. Never log the body.
 2. Plan and execute `POST /v1/assets/registration/plan` and `/v1/assets/registration/execute`

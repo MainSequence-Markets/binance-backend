@@ -14,7 +14,14 @@ def test_published_surface():
 
 
 def test_client_can_discover_capabilities(local_caller):
-    assert ConnectorClient(TestClient(app, headers=local_caller.headers)).capabilities()
+    from binance_connectors.settings import FAMILY
+
+    catalog = ConnectorClient(TestClient(app, headers=local_caller.headers)).capabilities()
+    actions = catalog.accounts
+    assert actions.registration and actions.rotate and actions.remove_keys and actions.delete
+    assert actions.bulk_capture and actions.bulk_remove_keys
+    assert actions.key_requests is (FAMILY == "spot")
+    assert not actions.recover
 
 
 def test_configuration_and_openapi_report_package_version():

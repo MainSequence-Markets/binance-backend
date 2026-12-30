@@ -10,6 +10,12 @@ from mainsequence_command_center import (
     OperationError,
     OperationStep,
 )
+from ms_markets_connectors.contracts.account_management import (
+    AccountPatch,
+    ManagedCredentials,
+    ManagedRegistration,
+)
+from ms_markets_connectors.contracts.explorer import RegistrationReview
 from ms_markets_connectors.contracts.orders import (
     OrderBatchSubmitRequest as OrderBatchSubmitRequest,
 )
@@ -23,7 +29,7 @@ from ms_markets_connectors.contracts.resources import (
     PortfolioProvidedWeightsResponse,
     PublishedWeightsResponse,
 )
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from binance_connectors.settings import FAMILY
 
@@ -157,17 +163,8 @@ class AssetRegistrationOperationResponse(
     error: AssetRegistrationOperationError | None = None
 
 
-class ManagedBinanceCredentials(BaseModel):
-    """Credential values the API stores encrypted on the account row (ADR 0017).
-
-    Both values are write-only: they are never returned, logged, or echoed in validation errors.
-    """
-
-    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
-
-    source: Literal["managed"]
-    api_key: SecretStr = Field(description="Binance API key ID. Write-only.")
-    secret_key: SecretStr = Field(description="Binance secret key. Write-only.")
+class ManagedBinanceCredentials(ManagedCredentials):
+    """Apply Binance credential constraints at the HTTP boundary."""
 
     @model_validator(mode="after")
     def validate_values(self) -> "ManagedBinanceCredentials":
@@ -183,53 +180,21 @@ class ManagedBinanceCredentials(BaseModel):
 BinanceCredentials = ManagedBinanceCredentials
 
 
-KEY_REQUEST_UID_DESCRIPTION = (
-    "The account key request this submission completes (ADR 0015). Only the person the request "
-    "belongs to may submit it, while it is pending."
-)
-
-
-class AccountRegistrationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
-
-    account_name: str | None = Field(default=None, max_length=255)
+class AccountRegistrationRequest(ManagedRegistration):
+    # Preserve the defaults used by existing clients and pending key requests.
+    account_name: str | None = Field(default=None, min_length=1, max_length=255)
     environment: Literal["paper", "live"] = "paper"
     credentials: BinanceCredentials
-    key_request_uid: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=64,
-        description=KEY_REQUEST_UID_DESCRIPTION,
-    )
 
 
-class AccountUpdateRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+class AccountRegistrationReview(RegistrationReview):
+    binance_asset_ids_to_register: list[str] = Field(default_factory=list)
 
-    account_name: str | None = Field(default=None, min_length=1, max_length=255)
-    account_is_active: bool | None = None
+
+class AccountUpdateRequest(AccountPatch):
     credentials: BinanceCredentials | None = Field(
-        default=None,
-        description="Replacement credentials; omitted for name or active-state changes.",
+        default=None, description="Replacement credentials for key rotation."
     )
-    key_request_uid: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=64,
-        description=KEY_REQUEST_UID_DESCRIPTION,
-    )
-
-    @model_validator(mode="after")
-    def require_change(self) -> "AccountUpdateRequest":
-        if all(
-            getattr(self, field_name) is None
-            for field_name in self.__class__.model_fields
-            if field_name != "key_request_uid"
-        ):
-            raise ValueError("At least one mutable account field must be provided.")
-        if self.key_request_uid is not None and self.credentials is None:
-            raise ValueError("A key request is completed only by submitting credentials.")
-        return self
 
 
 class AgentAccountUpdateRequest(BaseModel):
@@ -242,28 +207,6 @@ class AgentAccountUpdateRequest(BaseModel):
         if self.account_name is None and self.account_is_active is None:
             raise ValueError("An account name or active flag is required.")
         return self
-
-
-class AccountKeyRequestResponse(BaseModel):
-    """A request for the signed-in person to enter Binance keys on the site (ADR 0015)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    uid: str
-    action: Literal["register", "rotate"]
-    account_name: str | None
-    environment: Literal["paper", "live"]
-    account_uid: str | None
-    status: Literal["pending", "completed", "cancelled", "expired"]
-    created_at: str
-    expires_at: str
-    completed_at: str | None
-
-
-class AccountKeyRequestCollectionResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    items: list[AccountKeyRequestResponse]
 
 
 class BulkSelection(BulkActionExplicitSelection):
