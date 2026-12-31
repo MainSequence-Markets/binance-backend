@@ -22,7 +22,8 @@ from sqlalchemy import DateTime, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from binance_connectors.base import ProjectBase
-from binance_connectors.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
+from binance_connectors.metatables import PROJECT_TABLE_APP, BinanceMarketsMetaTableMixin
+from metatables import schema_table_name
 
 UTC = dt.timezone.utc
 
@@ -31,10 +32,10 @@ def utc_now() -> dt.datetime:
     return dt.datetime.now(UTC).replace(microsecond=0)
 
 
-class SignalAssetTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, ProjectBase):
+class SignalAssetTable(BinanceMarketsMetaTableMixin, ProjectBase):
     """One row per signal and asset the signal has ever published."""
 
-    __project_storage_concept__ = "signal_asset"
+    __tablename__ = schema_table_name(PROJECT_TABLE_APP, "signal_asset")
     __markets_base_identifier__ = "SignalAsset"
     __metatable_description__ = (
         "One row per weight signal and asset it has ever published. Which spot and perpetual markets and "

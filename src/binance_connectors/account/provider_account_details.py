@@ -25,9 +25,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
 from binance_connectors.base import ProjectBase
-from binance_connectors.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
+from binance_connectors.metatables import PROJECT_TABLE_APP, BinanceMarketsMetaTableMixin
 from binance_connectors.settings import CREDENTIAL_SECRET_NAME
-from metatables import EncryptedString
+from metatables import EncryptedString, schema_table_name
 
 # Money precision. Binance returns money as strings to preserve precision; store as Numeric.
 _MONEY = Numeric(38, 12)
@@ -582,10 +582,8 @@ def _indexes(name):
     )
 
 
-class SpotAccountDetails(
-    _AccountColumns, ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, ProjectBase
-):
-    __project_storage_concept__ = "acct_spot"
+class SpotAccountDetails(_AccountColumns, BinanceMarketsMetaTableMixin, ProjectBase):
+    __tablename__ = schema_table_name(PROJECT_TABLE_APP, "acct_spot")
     __metatable_identifier__ = "BinanceSpotAccountDetailsV2"
     __metatable_description__ = (
         "Registered Binance spot accounts, encrypted keys and current balances."
@@ -593,10 +591,8 @@ class SpotAccountDetails(
     __table_args__ = _indexes(__metatable_identifier__)
 
 
-class UsdmAccountDetails(
-    _AccountColumns, ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, ProjectBase
-):
-    __project_storage_concept__ = "acct_usdm"
+class UsdmAccountDetails(_AccountColumns, BinanceMarketsMetaTableMixin, ProjectBase):
+    __tablename__ = schema_table_name(PROJECT_TABLE_APP, "acct_usdm")
     __metatable_identifier__ = "BinanceUsdmAccountDetails"
     __metatable_description__ = (
         "Registered Binance USD-M accounts, encrypted keys and current balances."

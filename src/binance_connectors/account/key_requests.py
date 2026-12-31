@@ -35,8 +35,9 @@ from sqlalchemy.types import Uuid
 
 from binance_connectors.account import BINANCE_ENVIRONMENTS
 from binance_connectors.base import ProjectBase
-from binance_connectors.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
+from binance_connectors.metatables import PROJECT_TABLE_APP, BinanceMarketsMetaTableMixin
 from binance_connectors.settings import FAMILY
+from metatables import schema_table_name
 
 UTC = dt.timezone.utc
 # How long the person has to enter the keys on the site.
@@ -46,10 +47,10 @@ def utc_now() -> dt.datetime:
     return dt.datetime.now(UTC).replace(microsecond=0)
 
 
-class AccountKeyRequestTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, ProjectBase):
+class AccountKeyRequestTable(BinanceMarketsMetaTableMixin, ProjectBase):
     """One request for one person to enter Binance keys for a new or an existing account."""
 
-    __project_storage_concept__ = "account_key_request"
+    __tablename__ = schema_table_name(PROJECT_TABLE_APP, "account_key_request")
     __markets_base_identifier__ = "AccountKeyRequest"
     __metatable_description__ = (
         "One row per request for a person to enter Binance API keys on the Binance Connectors "

@@ -38,11 +38,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
 from binance_connectors.base import ProjectBase
-from binance_connectors.metatables import (
-    PROJECT_TABLE_APP,
-    BinanceMarketsMetaTableMixin,
-    ProjectStorageNameMixin,
-)
+from binance_connectors.metatables import PROJECT_TABLE_APP, BinanceMarketsMetaTableMixin
 from binance_connectors.provider_identity import VENUE
 from binance_connectors.settings import FAMILY
 from metatables import schema_table_name
@@ -59,14 +55,10 @@ def utc_now() -> dt.datetime:
     return dt.datetime.now(UTC).replace(microsecond=0)
 
 
-class BinanceBarsConfigurationTable(
-    ProjectStorageNameMixin,
-    BinanceMarketsMetaTableMixin,
-    ProjectBase,
-):
+class BinanceBarsConfigurationTable(BinanceMarketsMetaTableMixin, ProjectBase):
     """An account feed or a portfolio's own daily price configuration."""
 
-    __project_storage_concept__ = "bars_configuration"
+    __tablename__ = schema_table_name(PROJECT_TABLE_APP, "bars_configuration")
     __markets_base_identifier__ = "BinanceBarsConfigurationV2"
     __metatable_description__ = (
         "One Binance price configuration for a registered account or a portfolio. "
@@ -231,14 +223,10 @@ class BinanceBarsConfigurationTable(
     )
 
 
-class BinanceBarsConfigurationAssetTable(
-    ProjectStorageNameMixin,
-    BinanceMarketsMetaTableMixin,
-    ProjectBase,
-):
+class BinanceBarsConfigurationAssetTable(BinanceMarketsMetaTableMixin, ProjectBase):
     """Explicit Asset membership for configurations whose source is ``assets``."""
 
-    __project_storage_concept__ = "bars_configuration_asset"
+    __tablename__ = schema_table_name(PROJECT_TABLE_APP, "bars_configuration_asset")
     __markets_base_identifier__ = "BinanceBarsConfigurationAsset"
     __metatable_description__ = (
         "One row per asset per instrument price-update configuration. The explicit list of spot and perpetual markets "

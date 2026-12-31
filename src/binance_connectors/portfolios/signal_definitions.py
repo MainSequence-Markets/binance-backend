@@ -42,7 +42,8 @@ from sqlalchemy.types import Uuid
 
 from binance_connectors.account.provider_account_details import family_account_filter
 from binance_connectors.base import ProjectBase
-from binance_connectors.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
+from binance_connectors.metatables import PROJECT_TABLE_APP, BinanceMarketsMetaTableMixin
+from metatables import schema_table_name
 
 UTC = dt.timezone.utc
 
@@ -51,10 +52,10 @@ def utc_now() -> dt.datetime:
     return dt.datetime.now(UTC).replace(microsecond=0)
 
 
-class SignalDefinitionTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, ProjectBase):
+class SignalDefinitionTable(BinanceMarketsMetaTableMixin, ProjectBase):
     """One signal an account's application provides weights for (ADR 0028, decision 5)."""
 
-    __project_storage_concept__ = "signal_definition"
+    __tablename__ = schema_table_name(PROJECT_TABLE_APP, "signal_definition")
     __markets_base_identifier__ = "BinanceSignalDefinition"
     __metatable_description__ = (
         "One row per weights signal an application provides for one registered Binance account. "

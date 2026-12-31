@@ -44,6 +44,14 @@ PHYSICAL_TABLES = {
         "binance_v2__portfolio_configuration",
         "BinancePortfolioConfiguration",
     ),
+    "SignalDefinitionTable": ("binance_v2__signal_definition", "BinanceSignalDefinition"),
+    "SignalAssetTable": ("binance_v2__signal_asset", "SignalAsset"),
+    "EndedPortfolioTable": ("binance_v2__ended_portfolio", "BinanceEndedPortfolio"),
+    "BinancePortfolioMarkStorage": ("binance_v2__usdm_mark_1d", "BinanceUsdmMarkTS"),
+    "BinancePerpetualFundingRateStorage": (
+        "binance_v2__perpetual_funding_rate",
+        "BinancePerpetualFundingRateTSV2",
+    ),
 }
 
 

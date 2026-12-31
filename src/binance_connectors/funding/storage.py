@@ -11,17 +11,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from binance_connectors.base import ProjectBase
 from binance_connectors.market_data.storage import _ASSET_IDENTIFIER_FK
-from binance_connectors.metatables import (
-    BinanceMarketsTimeIndexMetaTableMixin,
-    ProjectStorageNameMixin,
-)
+from binance_connectors.metatables import PROJECT_TABLE_APP, BinanceMarketsTimeIndexMetaTableMixin
+from metatables import schema_table_name
 
 
-class BinancePerpetualFundingRateStorage(
-    ProjectStorageNameMixin,
-    BinanceMarketsTimeIndexMetaTableMixin,
-    ProjectBase,
-):
+class BinancePerpetualFundingRateStorage(BinanceMarketsTimeIndexMetaTableMixin, ProjectBase):
     """Observed funding events keyed by their canonical Future Asset.
 
     ``source_event_identifier`` distinguishes Binance Regular and Special
@@ -30,7 +24,7 @@ class BinancePerpetualFundingRateStorage(
     ledger can identify an immutable source revision explicitly.
     """
 
-    __project_storage_concept__: ClassVar[str] = "perpetual_funding_rate"
+    __tablename__ = schema_table_name(PROJECT_TABLE_APP, "perpetual_funding_rate")
     __markets_base_identifier__: ClassVar[str] = "BinancePerpetualFundingRateTSV2"
     __metatable_description__ = (
         "Observed Binance USD-M perpetual funding events keyed by registered Future Asset, "

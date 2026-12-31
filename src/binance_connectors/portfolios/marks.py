@@ -17,21 +17,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from binance_connectors.base import ProjectBase
 from binance_connectors.market_data.storage import _ASSET_IDENTIFIER_FK
-from binance_connectors.metatables import (
-    BinanceMarketsTimeIndexMetaTableMixin,
-    ProjectStorageNameMixin,
-)
-from metatables import TimeIndexTableRef, TimeIndexTableUpdater
+from binance_connectors.metatables import PROJECT_TABLE_APP, BinanceMarketsTimeIndexMetaTableMixin
+from metatables import TimeIndexTableRef, TimeIndexTableUpdater, schema_table_name
 
 
-class BinancePortfolioMarkStorage(
-    ProjectStorageNameMixin,
-    BinanceMarketsTimeIndexMetaTableMixin,
-    ProjectBase,
-):
+class BinancePortfolioMarkStorage(BinanceMarketsTimeIndexMetaTableMixin, ProjectBase):
     """Normalized, revisioned daily marks consumed by PortfolioEngine."""
 
-    __project_storage_concept__: ClassVar[str] = "usdm_mark"
+    __tablename__ = schema_table_name(PROJECT_TABLE_APP, "usdm_mark_1d")
     __markets_base_identifier__: ClassVar[str] = "BinanceUsdmMarkTS"
     __metatable_description__ = (
         "Canonical revisioned Binance portfolio marks keyed by registered Asset. "

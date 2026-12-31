@@ -60,8 +60,9 @@ from sqlalchemy.types import Uuid
 
 from binance_connectors.account.provider_account_details import family_account_filter
 from binance_connectors.base import ProjectBase
-from binance_connectors.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
+from binance_connectors.metatables import PROJECT_TABLE_APP, BinanceMarketsMetaTableMixin
 from binance_connectors.portfolios.signal_definitions import SignalDefinitionTable
+from metatables import schema_table_name
 
 # calendar_event_signal rebalances at the configured calendar events; immediate_signal at each
 # signal observation. Both trade at the next observed price while the calendar's market is open
@@ -76,14 +77,10 @@ def utc_now() -> dt.datetime:
     return dt.datetime.now(UTC).replace(microsecond=0)
 
 
-class PortfolioRebalanceConfigurationTable(
-    ProjectStorageNameMixin,
-    BinanceMarketsMetaTableMixin,
-    ProjectBase,
-):
+class PortfolioRebalanceConfigurationTable(BinanceMarketsMetaTableMixin, ProjectBase):
     """Reusable configuration for converting signal weights into executed weights."""
 
-    __project_storage_concept__ = "portfolio_rebalance_configuration"
+    __tablename__ = schema_table_name(PROJECT_TABLE_APP, "portfolio_rebalance_configuration")
     __markets_base_identifier__ = "PortfolioRebalanceConfigurationV2"
     __metatable_description__ = (
         "One row per portfolio rebalance rule. When an analytical portfolio trades to its "
@@ -254,14 +251,10 @@ class PortfolioRebalanceConfigurationTable(
     )
 
 
-class BinancePortfolioConfigurationTable(
-    ProjectStorageNameMixin,
-    BinanceMarketsMetaTableMixin,
-    ProjectBase,
-):
+class BinancePortfolioConfigurationTable(BinanceMarketsMetaTableMixin, ProjectBase):
     """One analytical portfolio of one account, following one of its account's signals."""
 
-    __project_storage_concept__ = "portfolio_configuration"
+    __tablename__ = schema_table_name(PROJECT_TABLE_APP, "portfolio_configuration")
     __markets_base_identifier__ = "BinancePortfolioConfiguration"
     __metatable_description__ = (
         "One row per analytical portfolio valued with Binance instrument prices and built from the "
@@ -498,7 +491,7 @@ class BinancePortfolioConfigurationTable(
     )
 
 
-class EndedPortfolioTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin, ProjectBase):
+class EndedPortfolioTable(BinanceMarketsMetaTableMixin, ProjectBase):
     """A deleted portfolio whose retired ``Portfolio`` or signal ms-markets still keeps.
 
     No key names the account, so the record never blocks ms-markets' account delete; the
@@ -506,7 +499,7 @@ class EndedPortfolioTable(ProjectStorageNameMixin, BinanceMarketsMetaTableMixin,
     question 2).
     """
 
-    __project_storage_concept__ = "ended_portfolio"
+    __tablename__ = schema_table_name(PROJECT_TABLE_APP, "ended_portfolio")
     __markets_base_identifier__ = "BinanceEndedPortfolio"
     __metatable_description__ = (
         "One row per deleted Binance portfolio whose retired Main Sequence portfolio, or whose "

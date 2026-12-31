@@ -21,8 +21,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
 from binance_connectors.base import ProjectBase
-from binance_connectors.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
+from binance_connectors.metatables import PROJECT_TABLE_APP, BinanceMarketsMetaTableMixin
 from binance_connectors.provider_identity import VENUE
+from metatables import schema_table_name
 
 BINANCE_IDENTIFIER_PREFIX = "BINANCE::"
 
@@ -77,14 +78,10 @@ def trading_calendar_from_binance_class(asset_class: str) -> str:
         ) from exc
 
 
-class BinanceAssetDetailsTable(
-    ProjectStorageNameMixin,
-    BinanceMarketsMetaTableMixin,
-    ProjectBase,
-):
+class BinanceAssetDetailsTable(BinanceMarketsMetaTableMixin, ProjectBase):
     """Required Binance provider details, one row per connector-owned Asset."""
 
-    __project_storage_concept__ = "asset_binance"
+    __tablename__ = schema_table_name(PROJECT_TABLE_APP, "asset_binance")
     __markets_base_identifier__ = "BinanceAssetDetails"
     __metatable_description__ = (
         "One row per asset registered from Binance. Reference data includes "

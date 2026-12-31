@@ -23,7 +23,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import Uuid
 
 from binance_connectors.base import ProjectBase
-from binance_connectors.metatables import BinanceMarketsMetaTableMixin, ProjectStorageNameMixin
+from binance_connectors.metatables import PROJECT_TABLE_APP, BinanceMarketsMetaTableMixin
+from metatables import schema_table_name
 
 UTC = dt.timezone.utc
 
@@ -55,14 +56,10 @@ def registration_steps(action: OperationAction) -> list[dict[str, Any]]:
     ]
 
 
-class AssetRegistrationOperationTable(
-    ProjectStorageNameMixin,
-    BinanceMarketsMetaTableMixin,
-    ProjectBase,
-):
+class AssetRegistrationOperationTable(BinanceMarketsMetaTableMixin, ProjectBase):
     """One durable status record for one asset-registration plan or execution request."""
 
-    __project_storage_concept__ = "asset_registration_operation"
+    __tablename__ = schema_table_name(PROJECT_TABLE_APP, "asset_registration_operation")
     __markets_base_identifier__ = "AssetRegistrationOperation"
     __metatable_description__ = (
         "One row per asset registration request. Progress and outcome of requests to plan or "
